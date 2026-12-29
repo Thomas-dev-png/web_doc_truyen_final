@@ -41,6 +41,20 @@ const els = {
   membersList: document.getElementById('members-list'),
   latestComments: document.getElementById('latest-comments'),
 
+  // Nhận diện vai trò + phạm vi danh sách truyện
+  adminTitle: document.getElementById('admin-title'),
+  roleBadge: document.getElementById('role-badge'),
+  storyHeading: document.getElementById('story-heading'),
+  storyScope: document.getElementById('story-scope'),
+
+  // Phòng soạn thảo chương (fullscreen writer)
+  chWordCount: document.getElementById('ch-word-count'),
+  chReadTime: document.getElementById('ch-read-time'),
+  chNormalize: document.getElementById('ch-normalize'),
+  chPreviewToggle: document.getElementById('ch-preview-toggle'),
+  chapterPreview: document.getElementById('chapter-preview'),
+  chDraftNote: document.getElementById('ch-draft-note'),
+
   storyView: document.getElementById('story-view'),
   chapterView: document.getElementById('chapter-view'),
   storyList: document.getElementById('story-list'),
@@ -90,6 +104,8 @@ const els = {
 
 const state = {
   isAdmin: false,
+  userId: null,
+  scope: 'mine', // 'mine' | 'all' (chỉ admin được chuyển đổi)
   stories: [],
   currentStory: null,
   chapters: [],
@@ -476,16 +492,52 @@ els.latestComments.addEventListener('click', async (e) => {
 // ------------------------- Truyện -------------------------
 
 async function loadStories() {
-  const { stories, error } = await fetchStoriesForAdmin();
+  // Author: CHỈ tải truyện của mình (server-side + lọc chặt client-side);
+  // Admin: chuyển đổi "Truyện của tôi" / "Tất cả truyện trên web".
+  const { stories, error } = await fetchStoriesForAdmin(
+    state.scope === 'mine' && state.userId ? { authorId: state.userId } : {},
+  );
   if (error) {
     els.storyList.innerHTML = `<p class="text-red-600">Lỗi: ${escapeHtml(error.message)}</p>`;
     return;
   }
-  state.stories = stories;
+  state.stories = state.isAdmin
+    ? stories
+    : stories.filter((s) => s.author_id === state.userId);
   renderStories();
 }
 
+// Chuyển đổi phạm vi danh sách truyện (chỉ admin)
+function renderScopeToggle() {
+  if (!els.storyScope) return;
+  if (!state.isAdmin) {
+    els.storyScope.classList.add('hidden');
+    els.storyScope.innerHTML = '';
+    return;
+  }
+  els.storyScope.classList.remove('hidden');
+  const btn = (key, label) => `
+    <button type="button" data-scope="${key}" class="rounded-full px-3.5 py-1.5 text-xs font-medium transition
+      ${state.scope === key
+        ? 'bg-[#b85c48] text-white shadow-sm'
+        : 'border border-stone-300 text-stone-600 hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5'}">
+      ${label}
+    </button>`;
+  els.storyScope.innerHTML = btn('mine', 'Truyện của tôi') + btn('all', 'Tất cả truyện trên web');
+}
+
+els.storyScope?.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-scope]');
+  if (!btn || btn.dataset.scope === state.scope) return;
+  state.scope = btn.dataset.scope;
+  renderScopeToggle();
+  loadStories();
+});
+
 function renderStories() {
+  els.storyHeading.textContent = state.isAdmin
+    ? (state.scope === 'mine' ? 'Truyện của tôi' : 'Tất cả truyện trên web')
+    : 'Truyện của tôi';
   if (!state.stories.length) {
     els.storyList.innerHTML = '<p class="text-stone-500 dark:text-stone-400">Chưa có truyện nào. Bấm "Thêm truyện" để tạo.</p>';
     return;
@@ -697,6 +749,106 @@ function renderChapters() {
     </ul>`;
 }
 
+// ------------------------- Phòng soạn thảo chương -------------------------
+// Fullscreen distraction-free writer: đếm từ + thời gian đọc theo thời
+// gian thực, ✨ chuẩn hóa đoạn văn, Soạn thảo/Xem trước, tự lưu nháp
+// localStorage (tvc_chapter_draft) chống mất dữ liệu khi viết dở.
+
+const CHAPTER_DRAFT_KEY = 'tvc_chapter_draft';
+const WORDS_PER_MINUTE = 220; // tốc độ đọc tiếng Việt ước tính
+let draftTimer = null;
+let editorMode = 'edit'; // 'edit' | 'preview'
+
+function setDraftNote(message) {
+  els.chDraftNote.textContent = message;
+  els.chDraftNote.classList.toggle('hidden', !message);
+}
+
+function saveChapterDraft() {
+  if (!state.currentStory) return;
+  const content = els.chapterContent.value;
+  if (!content.trim() && !els.chapterTitle.value.trim()) return;
+  try {
+    localStorage.setItem(CHAPTER_DRAFT_KEY, JSON.stringify({
+      storyId: state.currentStory.id,
+      chapterId: els.chapterId.value || null,
+      number: els.chapterNumber.value,
+      title: els.chapterTitle.value,
+      content,
+      at: Date.now(),
+    }));
+    setDraftNote(`Đã tự lưu nháp · ${new Date().toLocaleTimeString('vi-VN')}`);
+  } catch { /* localStorage đầy/chặn -> bỏ qua */ }
+}
+
+function scheduleDraftSave() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(saveChapterDraft, 800);
+}
+
+function loadChapterDraft() {
+  try {
+    return JSON.parse(localStorage.getItem(CHAPTER_DRAFT_KEY)) || null;
+  } catch {
+    return null;
+  }
+}
+
+function clearChapterDraft() {
+  localStorage.removeItem(CHAPTER_DRAFT_KEY);
+  setDraftNote('');
+}
+
+// Số từ + thời gian đọc ước tính cập nhật theo thời gian thực
+function updateEditorStats() {
+  const words = els.chapterContent.value.trim().split(/\s+/).filter(Boolean).length;
+  els.chWordCount.textContent = `${words.toLocaleString('vi-VN')} từ`;
+  if (!words) {
+    els.chReadTime.textContent = '—';
+  } else if (words < WORDS_PER_MINUTE) {
+    els.chReadTime.textContent = '< 1 phút đọc';
+  } else {
+    els.chReadTime.textContent = `~${Math.ceil(words / WORDS_PER_MINUTE)} phút đọc`;
+  }
+}
+
+// ✨ Chuẩn hóa: xóa khoảng trắng thừa, mỗi đoạn cách nhau đúng 1 dòng trống
+function normalizeParagraphs(text) {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+/g, ' ')
+    .split('\n')
+    .map((line) => line.trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+// Xem trước đúng định dạng hiển thị ở trang đọc
+function renderChapterPreview() {
+  const title = els.chapterTitle.value.trim() || `Chương ${els.chapterNumber.value}`;
+  const paragraphs = els.chapterContent.value
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => `<p class="mb-5 leading-relaxed">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
+    .join('');
+  els.chapterPreview.innerHTML = `
+    <h2 class="text-2xl font-bold text-stone-900 dark:text-white">${escapeHtml(title)}</h2>
+    <div class="mt-4 font-serif text-[17px] leading-relaxed text-stone-700 dark:text-stone-200">
+      ${paragraphs || '<p class="opacity-60">Chương chưa có nội dung.</p>'}
+    </div>`;
+}
+
+function setEditorMode(mode) {
+  editorMode = mode;
+  const preview = mode === 'preview';
+  els.chapterContent.classList.toggle('hidden', preview);
+  els.chapterPreview.classList.toggle('hidden', !preview);
+  els.chPreviewToggle.textContent = preview ? '✏️ Soạn thảo' : '👁 Xem trước';
+  if (preview) renderChapterPreview();
+}
+
 async function openChapterModal(chapterId) {
   let chapter = null;
   if (chapterId) {
@@ -712,15 +864,60 @@ async function openChapterModal(chapterId) {
     ? Math.max(...state.chapters.map((c) => c.chapter_number)) + 1
     : 1;
 
-  els.chapterModalTitle.textContent = chapter ? 'Sửa chương' : 'Thêm chương';
+  els.chapterModalTitle.textContent = chapter ? 'Sửa chương' : 'Soạn chương mới';
   els.chapterId.value = chapter?.id || '';
   els.chapterStoryId.value = state.currentStory.id;
-  els.chapterNumber.value = chapter?.chapter_number ?? nextNumber;
-  els.chapterTitle.value = chapter?.title || '';
-  els.chapterContent.value = chapter?.content || '';
+
+  // Tự động khôi phục nháp (chỉ khi khớp truyện/chương đang soạn)
+  const draft = loadChapterDraft();
+  const draftMatches = draft
+    && draft.storyId === state.currentStory.id
+    && (chapter ? draft.chapterId === chapter.id : !draft.chapterId)
+    && (draft.content?.trim() || draft.title?.trim());
+
+  els.chapterNumber.value = draftMatches && draft.number ? draft.number : (chapter?.chapter_number ?? nextNumber);
+  els.chapterTitle.value = draftMatches ? (draft.title || chapter?.title || '') : (chapter?.title || '');
+  els.chapterContent.value = draftMatches ? (draft.content ?? chapter?.content ?? '') : (chapter?.content || '');
   els.chapterFormError.classList.add('hidden');
+  setDraftNote(draftMatches ? `Đã khôi phục nháp tự lưu — viết tiếp nhé!` : '');
+
+  setEditorMode('edit');
+  updateEditorStats();
   openModal('chapter-modal');
+  els.chapterContent.focus();
 }
+
+// Tab = thụt lề trong vùng soạn thảo
+els.chapterContent.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab') return;
+  e.preventDefault();
+  const el = e.target;
+  const { selectionStart: start, selectionEnd: end, value } = el;
+  el.value = `${value.slice(0, start)}    ${value.slice(end)}`;
+  el.selectionStart = el.selectionEnd = start + 4;
+  updateEditorStats();
+  scheduleDraftSave();
+});
+
+els.chapterContent.addEventListener('input', () => {
+  updateEditorStats();
+  scheduleDraftSave();
+});
+els.chapterTitle.addEventListener('input', scheduleDraftSave);
+els.chapterNumber.addEventListener('input', scheduleDraftSave);
+
+els.chNormalize.addEventListener('click', () => {
+  els.chapterContent.value = normalizeParagraphs(els.chapterContent.value);
+  updateEditorStats();
+  scheduleDraftSave();
+  toast('Đã chuẩn hóa đoạn văn.');
+});
+
+els.chPreviewToggle.addEventListener('click', () => {
+  setEditorMode(editorMode === 'edit' ? 'preview' : 'edit');
+});
+
+// ------------------------- Chương (CRUD) -------------------------
 
 els.btnAddChapter.addEventListener('click', () => openChapterModal(null));
 
@@ -752,6 +949,7 @@ els.chapterForm.addEventListener('submit', async (e) => {
     showFormError(els.chapterFormError, error.message);
     return;
   }
+  clearChapterDraft();
   closeModal('chapter-modal');
   toast(id ? 'Đã cập nhật chương.' : 'Đã thêm chương.');
   await loadChapters();
@@ -799,7 +997,15 @@ async function init() {
   const role = profile?.role ?? 'reader';
   const approved = profile?.is_approved === true;
   state.isAdmin = role === 'admin';
+  state.userId = user.id;
+  state.scope = state.isAdmin ? 'all' : 'mine';
   const canManage = state.isAdmin || (role === 'author' && approved);
+
+  // Nhận diện vai trò: tiêu đề trang + badge (👑 ADMIN / ✍️ Tác giả)
+  els.adminTitle.textContent = state.isAdmin ? 'Trung tâm Quản trị' : 'Phòng Sáng Tác';
+  els.roleBadge.textContent = state.isAdmin ? '👑 ADMIN' : '✍️ Tác giả';
+  els.roleBadge.classList.remove('hidden');
+  document.title = `${state.isAdmin ? 'Trung tâm Quản trị' : 'Phòng Sáng Tác'} — Tài Văn Các`;
 
   if (!canManage) {
     els.loading.classList.add('hidden');
@@ -821,6 +1027,7 @@ async function init() {
 
   els.loading.classList.add('hidden');
   els.app.classList.remove('hidden');
+  renderScopeToggle();
 
   setTab(state.isAdmin ? 'authors' : 'stories');
   if (state.isAdmin) {

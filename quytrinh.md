@@ -221,6 +221,9 @@ Schema + policies nằm trong **`sql/comments.sql`** (schema khớp code trong `
 | 27 | Ủy quyền & Thành viên | Tab mới thay "Duyệt tác giả" (chỉ admin), 3 nhóm: (a) Đang chờ duyệt — Duyệt/Từ chối; (b) Đang ủy quyền Tác giả — Thu hồi quyền về reader; (c) Tất cả Độc giả — Cấp quyền Tác giả trực tiếp. Tài khoản admin không hiện trong danh sách |
 | 28 | Giám sát hệ thống | Danh sách truyện của admin hiện **bút danh + email người đăng** (từ `fetchMembers` map `author_id → email`) + nút **Ẩn/Hiện** nhanh; tab **Bình luận mới nhất**: 20 bình luận toàn web kèm tên truyện + email + Xóa nhanh |
 | 29 | Tác giả thường trên admin | Chỉ thấy khu vực quản lý truyện/chương của mình — ẩn toàn bộ KPI, danh sách online, tab Ủy quyền và tab Bình luận |
+| 30 | Nhận diện vai trò | Header: admin thấy nút **👑 ADMIN** (viền vàng kim trên nền nhấn), tác giả đã duyệt thấy **✍️ Sáng tác**; `admin.html` hiển thị tiêu đề riêng (Trung tâm Quản trị / Phòng Sáng Tác) + badge vai trò |
+| 31 | Cô lập dữ liệu tác giả | `fetchStoriesForAdmin({ authorId })` lọc `author_id` server-side; client lọc chặt thêm; **admin** chuyển đổi **"Truyện của tôi" / "Tất cả truyện trên web"** (kèm email người đăng) |
+| 32 | Phòng soạn thảo chương | **Writer toàn màn hình**: số chương + tiêu đề lớn + vùng soạn serif rộng, **Tab thụt lề**; thanh công cụ: **đếm từ + thời gian đọc** (~220 từ/phút), **✨ Chuẩn hóa đoạn văn**, **Soạn thảo/Xem trước**, **tự lưu nháp localStorage `tvc_chapter_draft`** (mỗi 0.8s, khôi phục khi mở lại, xóa khi lưu thành công) |
 
 ## 6. User Flows
 1. **Độc giả (Guest / Reader):**
@@ -234,8 +237,8 @@ Schema + policies nằm trong **`sql/comments.sql`** (schema khớp code trong `
    - `login.html` **tự chuyển hướng** sang `?next=...` (mặc định `index.html`) nếu phát hiện người dùng đã có phiên đăng nhập hợp lệ — không hiện lại form.
    - Vào `profile.html`; nếu `is_approved = false` hiện nút **"Gửi yêu cầu làm Tác giả"** → bấm cập nhật `requested_author = true`.
 3. **Admin / Author (`admin.html` — dashboard dùng chung, quyền thật do RLS):**
-   - **Admin:** KPI tổng quan (RPC `get_admin_stats` + số online Live theo Realtime Presence), danh sách người đang online từng phiên; tab **Ủy quyền & Thành viên** (chờ duyệt: Duyệt/Từ chối · đã ủy quyền: Thu hồi · độc giả: Cấp quyền trực tiếp); tab **Quản lý Truyện** toàn hệ thống (kèm bút danh + email người đăng, nút Ẩn/Hiện nhanh); tab **Bình luận mới nhất** (20 bình luận toàn web, Xóa nhanh).
-   - **Tác giả thường:** chỉ tab **Quản lý Truyện** của mình (tạo/sửa/xóa truyện + chương, upload ảnh bìa) — ẩn mọi phần hệ thống.
+   - **Admin ("Trung tâm Quản trị", nút 👑 ADMIN ở header):** KPI tổng quan (RPC `get_admin_stats` + online Live theo Realtime Presence), danh sách người đang online; tab **Ủy quyền & Thành viên**; tab **Quản lý Truyện** toàn hệ thống với chuyển đổi **"Truyện của tôi" / "Tất cả truyện trên web"** (bút danh + email người đăng, Ẩn/Hiện nhanh); tab **Bình luận mới nhất**.
+   - **Tác giả ("Phòng Sáng Tác", nút ✍️ Sáng tác):** chỉ quản lý **truyện của chính mình** (lọc `author_id` cả server lẫn client) + **Phòng soạn thảo chương toàn màn hình** (đếm từ, thời gian đọc, chuẩn hóa đoạn văn, xem trước, tự lưu nháp, Tab thụt lề).
    - Realtime Presence track từ `layout.js` trên **mọi trang** (kênh `online-users`, mỗi tab = 1 phiên).
 
 ## 7. Giả định mặc định
@@ -243,7 +246,7 @@ Schema + policies nằm trong **`sql/comments.sql`** (schema khớp code trong `
 - Thể loại (danh sách cố định): Tiên hiệp, Đô thị, Ngôn tình, Huyền huyễn, Kiếm hiệp, Tự sáng tác, Khác.
 - `progress_status` lưu trực tiếp giá trị tiếng Việt `'Đang ra'` / `'Hoàn thành'` (hiển thị dạng badge: emerald = Hoàn thành, amber = Đang ra).
 - Bảng `comments` theo schema trong `sql/comments.sql` — nếu cấu trúc thực tế khác, sửa cột trong `api.js`.
-- LocalStorage keys: `truyen_site_theme` (theme), `truyen_theme` / `truyen_font_size` (tùy chọn đọc), **`tvc_follows`** (Theo dõi — Tủ sách), **`tvc_nominated`** (Đã đề cử), **`tvc_progress`** (đọc dở — Đọc tiếp), **`tvc_tts_rate`** (tốc độ nghe), `tvc_viewed_<id>` (sessionStorage — chặn đếm view F5).
+- LocalStorage keys: `truyen_site_theme` (theme), `truyen_theme` / `truyen_font_size` (tùy chọn đọc), **`tvc_follows`** (Theo dõi — Tủ sách), **`tvc_nominated`** (Đã đề cử), **`tvc_progress`** (đọc dở — Đọc tiếp), **`tvc_tts_rate`** (tốc độ nghe), **`tvc_chapter_draft`** (nháp soạn chương), `tvc_viewed_<id>` (sessionStorage — chặn đếm view F5).
 - Trình nghe audio dùng `speechSynthesis` của trình duyệt — cần giọng tiếng Việt cài trên máy/điện thoại; một số trình duyệt chặn tự phát không có thao tác người dùng (trang hiện gợi ý bấm 🎧).
 - **Online Presence** dùng Realtime Presence của Supabase (kênh `online-users`) — **không cần bảng DB**; mỗi tab mở = 1 phiên online, untrack khi rời trang. Nếu dự án tắt Realtime, admin ẩn danh sách online nhưng các khu vực khác vẫn chạy.
 - `chapter.title` không bắt buộc → mặc định "Chương {n}".
