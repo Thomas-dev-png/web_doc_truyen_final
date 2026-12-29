@@ -225,6 +225,8 @@ Schema + policies nằm trong **`sql/comments.sql`** (schema khớp code trong `
    - Trang chi tiết truyện: xem đầy đủ bút danh, thể loại, tình trạng, lượt xem, tổng số chương; **bình luận** dưới danh sách chương (đăng nhập để gửi; xóa bình luận của mình nếu là chủ/admin).
 2. **Xin quyền Tác giả:**
    - Đăng ký/đăng nhập bằng Email & Password.
+   - Nút **"Đăng ký làm tác giả"** ở hero trang chủ: đã đăng nhập → thẳng `profile.html`; chưa → `login.html?mode=signup&next=profile.html`.
+   - `login.html` **tự chuyển hướng** sang `?next=...` (mặc định `index.html`) nếu phát hiện người dùng đã có phiên đăng nhập hợp lệ — không hiện lại form.
    - Vào `profile.html`; nếu `is_approved = false` hiện nút **"Gửi yêu cầu làm Tác giả"** → bấm cập nhật `requested_author = true`.
 3. **Admin / Author (`admin.html` — dùng chung):**
    - Tab **Duyệt Tác giả** (chỉ admin): liệt kê user có `requested_author = true` và `is_approved = false`; bấm **"Duyệt"** → `role = 'author'`, `is_approved = true`.

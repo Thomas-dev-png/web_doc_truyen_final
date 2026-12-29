@@ -4,10 +4,21 @@
 // - Hỗ trợ ?next=<url> (sau khi thành công chuyển hướng, chỉ relative)
 // ============================================================
 
-import { signIn, signUp, authErrorMessage } from './auth.js';
+import { signIn, signUp, authErrorMessage, getCurrentUser } from './auth.js';
 
 const params = new URLSearchParams(location.search);
 const next = sanitizeNext(params.get('next'));
+
+// --- Chống vòng lặp điều hướng ---
+// Đã có phiên đăng nhập hợp lệ thì không hiển thị lại form đăng nhập/đăng
+// ký: chuyển hướng ngay sang ?next=... (mặc định index.html). Dùng
+// location.replace để nút Back không quay lại trang login.
+(async () => {
+  try {
+    const user = await getCurrentUser();
+    if (user) window.location.replace(next);
+  } catch { /* chưa đăng nhập -> hiển thị form như thường */ }
+})();
 
 const els = {
   tabLogin: document.getElementById('tab-login'),
