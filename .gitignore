@@ -1,0 +1,5 @@
+
+# Agent skills (công cụ cục bộ, không thuộc site)
+.agents/
+.claude/
+skills-lock.json

@@ -6,8 +6,21 @@
   <title>Truyện Chữ — Web đọc truyện</title>
   <meta name="description" content="Web đọc truyện chữ trực tuyến." />
 
+  <!-- Chế độ Sáng/Tối: áp dụng class 'dark' trước khi trang vẽ để không nhấp nháy -->
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('truyen_site_theme');
+        if (t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) { /* bỏ qua */ }
+    })();
+  </script>
+
   <!-- Tailwind CSS qua CDN (không cần build) -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: 'class' };</script>
 
   <style>
     /* Một chút style tùy chỉnh không nằm trong utility của Tailwind */
@@ -20,19 +33,19 @@
   </style>
 </head>
 
-<body class="min-h-screen flex flex-col bg-stone-50 text-stone-800">
+<body class="flex min-h-screen flex-col bg-stone-50 text-stone-800 transition-colors dark:bg-stone-950 dark:text-stone-100">
   <!-- Header được render bởi assets/js/layout.js -->
   <div id="site-header"></div>
 
   <!-- ===== Main ===== -->
-  <main class="flex-1 w-full max-w-6xl mx-auto px-4 py-8">
-    <div class="mb-5">
-      <h1 class="text-2xl font-bold sm:text-3xl">Danh sách truyện</h1>
-      <p id="result-meta" class="mt-1 text-sm text-stone-500">Đang tải...</p>
+  <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+    <div class="mb-6">
+      <h1 class="text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl dark:text-white">Danh sách truyện</h1>
+      <p id="result-meta" class="mt-1 text-sm text-stone-500 dark:text-stone-400">Đang tải...</p>
     </div>
 
     <!-- Lưới truyện -->
-    <div id="story-grid" class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"></div>
+    <div id="story-grid" class="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-5 md:grid-cols-4 lg:grid-cols-5"></div>
 
     <!-- Phân trang -->
     <nav id="pagination" class="mt-8 flex flex-wrap items-center justify-center gap-2" aria-label="Phân trang"></nav>

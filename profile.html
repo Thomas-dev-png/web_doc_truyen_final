@@ -6,17 +6,30 @@
   <title>Tài khoản — Truyện Chữ</title>
   <meta name="description" content="Thông tin tài khoản và trạng thái tác giả." />
 
+  <!-- Chế độ Sáng/Tối: áp dụng class 'dark' trước khi trang vẽ để không nhấp nháy -->
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('truyen_site_theme');
+        if (t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) { /* bỏ qua */ }
+    })();
+  </script>
+
   <!-- Tailwind CSS qua CDN (không cần build) -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: 'class' };</script>
 </head>
 
-<body class="min-h-screen flex flex-col bg-stone-50 text-stone-800">
+<body class="flex min-h-screen flex-col bg-stone-50 text-stone-800 transition-colors dark:bg-stone-950 dark:text-stone-100">
   <!-- Header được render bởi assets/js/layout.js -->
   <div id="site-header"></div>
 
   <!-- ===== Main ===== -->
-  <main class="flex-1 w-full max-w-3xl mx-auto px-4 py-8">
-    <h1 class="text-2xl font-bold">Tài khoản</h1>
+  <main class="mx-auto w-full max-w-3xl flex-1 px-4 py-8">
+    <h1 class="text-2xl font-bold tracking-tight text-stone-900 dark:text-white">Tài khoản</h1>
     <div id="profile-detail" class="mt-6">Đang tải...</div>
   </main>
 

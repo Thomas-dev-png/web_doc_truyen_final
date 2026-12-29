@@ -1,7 +1,9 @@
 // ============================================================
 // assets/js/layout.js
 // Header + footer dùng chung cho mọi trang (render bằng JS).
-// Tránh lặp markup/auth ở từng trang.
+// - Header sticky mờ kính, ô tìm kiếm có icon, nút chuyển Sáng/Tối.
+// - Chế độ Sáng/Tối do theme.js xử lý; mỗi trang tự áp class 'dark'
+//   trước khi vẽ qua đoạn <script> trong <head>.
 //
 // Cách dùng:
 //   await mountHeader({ search: true, onSearch: (q) => {...} });
@@ -11,6 +13,12 @@
 import { getCurrentUser, onAuthStateChange, signOut } from './auth.js';
 import { fetchMyProfile } from './api.js';
 import { escapeHtml } from './utils.js';
+import { toggleSiteTheme } from './theme.js';
+
+const ICON_SUN = `<svg class="h-4 w-4 dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>`;
+const ICON_MOON = `<svg class="hidden h-4 w-4 dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
+const ICON_SEARCH = `<svg class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`;
+const ICON_LOGOUT = `<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>`;
 
 export async function mountHeader(opts = {}) {
   const header = document.getElementById('site-header');
@@ -18,28 +26,44 @@ export async function mountHeader(opts = {}) {
 
   const { search = false } = opts;
 
-  header.className = 'sticky top-0 z-10 bg-white/90 backdrop-blur border-b border-stone-200';
+  header.className =
+    'sticky top-0 z-40 border-b border-stone-200/80 bg-white/85 shadow-sm backdrop-blur-md dark:border-stone-800 dark:bg-stone-900/85';
   header.innerHTML = `
-    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-col gap-3 sm:flex-row sm:items-center">
-      <a href="index.html" class="text-xl font-bold text-amber-700 shrink-0">📖 Truyện Chữ</a>
+    <div class="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
+      <a href="index.html" class="flex shrink-0 items-center gap-2">
+        <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-600 text-base shadow-sm" aria-hidden="true">📖</span>
+        <span class="text-lg font-bold tracking-tight text-amber-700 dark:text-amber-400">Truyện Chữ</span>
+      </a>
 
       ${
         search
           ? `
-        <form id="search-form" class="flex-1 max-w-xl" role="search">
-          <div class="flex">
+        <form id="search-form" class="flex-1 sm:max-w-xl" role="search">
+          <div class="relative">
+            ${ICON_SEARCH}
             <input id="search-input" type="search" placeholder="Tìm theo tên truyện..."
-                   class="w-full rounded-l-lg border border-stone-300 px-3 py-2 text-sm
-                          focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+                   class="w-full rounded-full border border-stone-300 bg-stone-100/70 py-2 pl-10 pr-16 text-sm text-stone-800 transition
+                          placeholder:text-stone-400 focus:border-amber-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/40
+                          dark:border-stone-700 dark:bg-stone-800/80 dark:text-stone-100 dark:focus:bg-stone-800" />
             <button type="submit"
-                   class="rounded-r-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700">Tìm</button>
+                    class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full bg-amber-600 px-3 py-1 text-xs font-medium text-white transition hover:bg-amber-700">Tìm</button>
           </div>
         </form>`
-          : `<div class="flex-1"></div>`
+          : `<div class="hidden flex-1 sm:block"></div>`
       }
 
-      <div id="auth-area" class="flex items-center gap-3 text-sm shrink-0">Đang tải...</div>
+      <div class="flex shrink-0 items-center gap-2 sm:gap-3">
+        <button type="button" id="theme-toggle" aria-label="Chuyển chế độ sáng/tối" title="Chuyển chế độ sáng/tối"
+                class="flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 text-stone-600 transition
+                       hover:bg-stone-100 hover:text-amber-700 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800 dark:hover:text-amber-400">
+          ${ICON_SUN}${ICON_MOON}
+        </button>
+        <div id="auth-area" class="flex items-center gap-2 text-sm sm:gap-3">Đang tải...</div>
+      </div>
     </div>`;
+
+  // Nút Sáng/Tối — lưu lựa chọn vào localStorage (theme.js)
+  document.getElementById('theme-toggle')?.addEventListener('click', () => toggleSiteTheme());
 
   // Ô tìm kiếm: nếu trang truyền onSearch thì dùng callback; mặc định nhảy về index.html?search=
   const form = document.getElementById('search-form');
@@ -62,8 +86,8 @@ async function renderAuthInto(container) {
   const user = await getCurrentUser();
   if (!user) {
     container.innerHTML = `
-      <a href="login.html" class="font-medium text-stone-600 hover:text-amber-700">Đăng nhập</a>
-      <a href="login.html?mode=signup" class="rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white hover:bg-amber-700">Đăng ký</a>`;
+      <a href="login.html" class="rounded-lg px-2 py-1 font-medium text-stone-600 transition hover:text-amber-700 dark:text-stone-300 dark:hover:text-amber-400">Đăng nhập</a>
+      <a href="login.html?mode=signup" class="rounded-lg bg-amber-600 px-3 py-1.5 font-medium text-white shadow-sm transition hover:bg-amber-700">Đăng ký</a>`;
     return;
   }
 
@@ -75,14 +99,19 @@ async function renderAuthInto(container) {
   const role = profile?.role ?? 'reader';
   const canManage = role === 'admin' || (role === 'author' && profile?.is_approved === true);
   const email = escapeHtml(user.email || '');
+  const initial = escapeHtml((user.email || '?').charAt(0).toUpperCase());
 
   container.innerHTML = `
-    <span class="hidden max-w-[12rem] truncate text-stone-500 sm:inline" title="${email}">${email}</span>
-    ${canManage ? `<a href="admin.html" class="font-medium text-stone-600 hover:text-amber-700">Quản lý</a>` : ''}
-    <a href="profile.html" class="font-medium text-stone-600 hover:text-amber-700">Cá nhân</a>
-    <button type="button" id="logout-btn"
-      class="rounded-lg border border-stone-300 px-3 py-1.5 font-medium text-stone-600 hover:bg-stone-100">Đăng xuất</button>
-  `;
+    <span class="hidden max-w-[10rem] truncate text-stone-500 sm:inline dark:text-stone-400" title="${email}">${email}</span>
+    ${canManage ? `<a href="admin.html" class="rounded-lg px-2 py-1 font-medium text-stone-600 transition hover:text-amber-700 dark:text-stone-300 dark:hover:text-amber-400">Quản lý</a>` : ''}
+    <a href="profile.html" aria-label="Tài khoản" title="Tài khoản (${email})"
+       class="flex h-8 w-8 items-center justify-center rounded-full bg-amber-100 text-sm font-bold text-amber-800 ring-1 ring-amber-200 transition hover:bg-amber-200 dark:bg-amber-900/50 dark:text-amber-300 dark:ring-amber-800 dark:hover:bg-amber-900">${initial}</a>
+    <button type="button" id="logout-btn" title="Đăng xuất" aria-label="Đăng xuất"
+      class="flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 text-stone-500 transition
+             hover:border-red-200 hover:bg-red-50 hover:text-red-600
+             dark:border-stone-700 dark:text-stone-400 dark:hover:border-red-900 dark:hover:bg-red-950 dark:hover:text-red-400">
+      ${ICON_LOGOUT}
+    </button>`;
 
   container.querySelector('#logout-btn')?.addEventListener('click', async () => {
     await signOut();
@@ -93,6 +122,7 @@ async function renderAuthInto(container) {
 export function mountFooter() {
   const footer = document.getElementById('site-footer');
   if (!footer) return;
-  footer.className = 'border-t border-stone-200 py-4 text-center text-xs text-stone-400';
+  footer.className =
+    'mt-auto border-t border-stone-200 bg-white/60 py-5 text-center text-xs text-stone-400 dark:border-stone-800 dark:bg-stone-900/60 dark:text-stone-500';
   footer.textContent = '© 2026 Truyện Chữ · Web đọc truyện chữ';
 }

@@ -110,9 +110,9 @@ function renderTop() {
         `).join('')}
       </div>
       <div class="flex items-center gap-1 rounded-lg border border-stone-300 p-1">
-        <button type="button" id="font-dec" class="rounded-md px-2.5 py-1 text-xs font-medium" title="Giảm cỡ chữ">A−</button>
+        <button type="button" id="font-dec" class="rounded-md px-2.5 py-1 text-xs font-medium transition hover:bg-black/5" title="Giảm cỡ chữ">A−</button>
         <span id="font-size-label" class="px-1 text-xs opacity-70">${state.fontSize}px</span>
-        <button type="button" id="font-inc" class="rounded-md px-2.5 py-1 text-xs font-medium" title="Tăng cỡ chữ">A+</button>
+        <button type="button" id="font-inc" class="rounded-md px-2.5 py-1 text-xs font-medium transition hover:bg-black/5" title="Tăng cỡ chữ">A+</button>
       </div>
     </div>
   `;

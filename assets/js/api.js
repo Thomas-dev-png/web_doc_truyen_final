@@ -192,3 +192,34 @@ export async function approveAuthor(userId) {
     .maybeSingle();
   return { profile: data, error };
 }
+
+// ============================================================
+// STORAGE — upload ảnh bìa vào bucket 'covers' (public)
+// Frontend đã nén ảnh (≤800px, JPEG) trước đó — ở đây chỉ upload blob.
+// Quyền upload do policy của bucket đảm nhiệm (xem sql/storage.sql).
+// ============================================================
+const COVER_BUCKET = 'covers';
+
+function newCoverFileName(blob) {
+  const ext = blob.type === 'image/png' ? 'png'
+    : blob.type === 'image/webp' ? 'webp' : 'jpg';
+  const id = crypto.randomUUID
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `${id}.${ext}`;
+}
+
+export async function uploadCover(blob) {
+  const path = newCoverFileName(blob);
+
+  const { error } = await supabase.storage
+    .from(COVER_BUCKET)
+    .upload(path, blob, {
+      contentType: blob.type || 'image/jpeg',
+      cacheControl: '31536000', // tên file là uuid mới mỗi lần -> cache dài hạn được
+    });
+  if (error) return { url: null, error };
+
+  const { data } = supabase.storage.from(COVER_BUCKET).getPublicUrl(path);
+  return { url: data?.publicUrl ?? null, error: null };
+}

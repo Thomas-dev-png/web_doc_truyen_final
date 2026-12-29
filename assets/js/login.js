@@ -34,8 +34,8 @@ function sanitizeNext(value) {
 }
 
 function setTabActive() {
-  const active = 'bg-white text-stone-800 shadow-sm';
-  const inactive = 'text-stone-500 hover:text-stone-700';
+  const active = 'bg-white text-stone-800 shadow-sm dark:bg-stone-900 dark:text-stone-100';
+  const inactive = 'text-stone-500 hover:text-stone-700 dark:text-stone-400 dark:hover:text-stone-200';
   const loginOn = mode === 'login';
 
   els.tabLogin.className = `rounded-md px-3 py-2 ${loginOn ? active : inactive}`;

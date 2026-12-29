@@ -5,21 +5,37 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Đăng nhập — Truyện Chữ</title>
 
+  <!-- Chế độ Sáng/Tối: áp dụng class 'dark' trước khi trang vẽ để không nhấp nháy -->
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('truyen_site_theme');
+        if (t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) { /* bỏ qua */ }
+    })();
+  </script>
+
   <!-- Tailwind CSS qua CDN (không cần build) -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: 'class' };</script>
 </head>
 
-<body class="flex min-h-screen items-center justify-center bg-stone-50 px-4 py-10">
+<body class="flex min-h-screen items-center justify-center bg-stone-50 px-4 py-10 transition-colors dark:bg-stone-950">
   <div class="w-full max-w-md">
     <!-- Thương hiệu -->
     <div class="mb-6 text-center">
-      <a href="index.html" class="text-2xl font-bold text-amber-700">📖 Truyện Chữ</a>
-      <p class="mt-1 text-sm text-stone-500">Đọc truyện chữ trực tuyến</p>
+      <a href="index.html" class="inline-flex items-center gap-2 text-2xl font-bold text-amber-700 dark:text-amber-400">
+        <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-600 text-base shadow-sm" aria-hidden="true">📖</span>
+        Truyện Chữ
+      </a>
+      <p class="mt-1 text-sm text-stone-500 dark:text-stone-400">Đọc truyện chữ trực tuyến</p>
     </div>
 
-    <div class="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
+    <div class="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm dark:border-stone-700 dark:bg-stone-900">
       <!-- Tab chuyển Đăng nhập / Đăng ký -->
-      <div class="grid grid-cols-2 gap-1 rounded-lg bg-stone-100 p-1 text-sm font-medium">
+      <div class="grid grid-cols-2 gap-1 rounded-lg bg-stone-100 p-1 text-sm font-medium dark:bg-stone-800">
         <button id="tab-login" type="button" class="rounded-md px-3 py-2">Đăng nhập</button>
         <button id="tab-signup" type="button" class="rounded-md px-3 py-2">Đăng ký</button>
       </div>
@@ -27,20 +43,22 @@
       <!-- Form đăng nhập -->
       <form id="login-form" class="mt-5 space-y-4">
         <div>
-          <label for="login-email" class="mb-1 block text-sm font-medium">Email</label>
+          <label for="login-email" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Email</label>
           <input id="login-email" type="email" required autocomplete="email"
-                 class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
-                        focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+                 class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
+                        placeholder:text-stone-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40
+                        dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
         </div>
         <div>
-          <label for="login-password" class="mb-1 block text-sm font-medium">Mật khẩu</label>
+          <label for="login-password" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Mật khẩu</label>
           <input id="login-password" type="password" required autocomplete="current-password"
-                 class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
-                        focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+                 class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
+                        placeholder:text-stone-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40
+                        dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
         </div>
         <p id="login-error" class="hidden text-sm text-red-600"></p>
         <button type="submit"
-                class="w-full rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700">
+                class="w-full rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700">
           Đăng nhập
         </button>
       </form>
@@ -48,27 +66,30 @@
       <!-- Form đăng ký -->
       <form id="signup-form" class="mt-5 hidden space-y-4">
         <div>
-          <label for="signup-email" class="mb-1 block text-sm font-medium">Email</label>
+          <label for="signup-email" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Email</label>
           <input id="signup-email" type="email" required autocomplete="email"
-                 class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
-                        focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+                 class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
+                        placeholder:text-stone-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40
+                        dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
         </div>
         <div>
-          <label for="signup-password" class="mb-1 block text-sm font-medium">Mật khẩu</label>
+          <label for="signup-password" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Mật khẩu</label>
           <input id="signup-password" type="password" required autocomplete="new-password"
-                 class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
-                        focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+                 class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
+                        placeholder:text-stone-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40
+                        dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
         </div>
         <div>
-          <label for="signup-confirm" class="mb-1 block text-sm font-medium">Nhập lại mật khẩu</label>
+          <label for="signup-confirm" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Nhập lại mật khẩu</label>
           <input id="signup-confirm" type="password" required autocomplete="new-password"
-                 class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
-                        focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+                 class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
+                        placeholder:text-stone-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40
+                        dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
         </div>
         <p id="signup-error" class="hidden text-sm text-red-600"></p>
-        <p id="signup-info" class="hidden text-sm text-emerald-700"></p>
+        <p id="signup-info" class="hidden text-sm text-emerald-700 dark:text-emerald-400"></p>
         <button type="submit"
-                class="w-full rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700">
+                class="w-full rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700">
           Đăng ký
         </button>
       </form>

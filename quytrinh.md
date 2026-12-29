@@ -7,7 +7,9 @@
 
 ## 1. Kiến trúc & Công nghệ
 - **Frontend:** HTML5, Tailwind CSS (qua CDN), JavaScript thuần (ES Modules) — không build, chạy trực tiếp.
+- **Giao diện:** tông amber/stone; **Chế độ Sáng/Tối** đồng bộ toàn trang — nút chuyển ở header (`theme.js`), lần đầu theo hệ thống (`prefers-color-scheme`), sau đó lưu `localStorage` (`truyen_site_theme`); Tailwind cấu hình `darkMode: 'class'` từng trang.
 - **Backend & Database:** Supabase (Auth + PostgreSQL), Supabase JS SDK v2 (import qua CDN `jsDelivr +esm`).
+- **Lưu ảnh bìa:** Supabase Storage — bucket `covers` (public). Ảnh được nén ngay trên trình duyệt (≤800px cạnh dài, JPEG) rồi mới upload (xem `utils.js`, `api.js`).
 - **Thông số kết nối:** `PROJECT_URL` và `PUBLISHABLE_KEY` (`sb_publishable_...`) đặt trong `assets/js/config.js`. Khoá publishable an toàn khi public; bảo mật thật sự do RLS đảm nhiệm.
 - **Deploy:** Cloudflare Pages (site tĩnh, không build — xem mục 10). Cần thêm domain vào **Supabase → Authentication → URL Configuration**.
 
@@ -17,6 +19,7 @@
 - `profiles`: `id` (uuid), `email` (text), `role` ('admin' | 'author' | 'reader'), `is_approved` (boolean), `requested_author` (boolean).
 - `stories`: `id` (uuid), `title` (text), `description` (text), `cover_url` (text), `author_id` (uuid), `status` ('pending' | 'published').
 - `chapters`: `id` (uuid), `story_id` (uuid), `chapter_number` (int), `title` (text), `content` (text).
+- **Storage:** bucket `covers` (public) chứa ảnh bìa truyện — tạo bucket + policies bằng `sql/storage.sql` (xem mục 4.5).
 
 ### 2.2 Ràng buộc & index (đề xuất, chạy khi bảng còn trống / đã dọn dữ liệu)
 ```sql
@@ -170,6 +173,12 @@ create policy chapters_delete on public.chapters for delete
                    and (s.author_id = auth.uid() or public.is_admin())));
 ```
 
+### 4.5 Storage `covers` (ảnh bìa — upload trực tiếp)
+Bucket + policies nằm gọn trong file **`sql/storage.sql`** — chạy 1 lần trong SQL Editor:
+- Bucket `covers` **public** (đọc ảnh qua URL công khai, khách không cần đăng nhập).
+- `select`: công khai. `insert`: chỉ tác giả **đã duyệt** hoặc admin (kiểm tra qua bảng `profiles`).
+- `update` / `delete`: đúng chủ file (`owner_id = auth.uid()`) hoặc admin.
+
 ## 5. Quyết định chức năng (đã thống nhất)
 | # | Điểm | Quyết định |
 |---|------|-----------|
@@ -179,7 +188,7 @@ create policy chapters_delete on public.chapters for delete
 | 4 | Admin đầu tiên | Gán thủ công bằng SQL |
 | 5 | Xác nhận email | Tắt |
 | 6 | RLS policies | Đề xuất ở mục 4 |
-| 7 | Ảnh bìa | Dán URL, không dùng Storage |
+| 7 | Ảnh bìa | **Upload trực tiếp từ máy** → Supabase Storage bucket `covers` (JPG/PNG/WebP ≤2MB, tự nén ≤800px) |
 | 8 | Trang quản lý | 1 trang dùng chung cho admin + author |
 | 9 | Chương | Full CRUD (thêm/sửa/xóa) |
 | 10 | Nội dung chương | Plain text, tách đoạn bằng dòng trống |
@@ -198,7 +207,7 @@ create policy chapters_delete on public.chapters for delete
    - Vào `profile.html`; nếu `is_approved = false` hiện nút **"Gửi yêu cầu làm Tác giả"** → bấm cập nhật `requested_author = true`.
 3. **Admin / Author (`admin.html` — dùng chung):**
    - Tab **Duyệt Tác giả** (chỉ admin): liệt kê user có `requested_author = true` và `is_approved = false`; bấm **"Duyệt"** → `role = 'author'`, `is_approved = true`.
-   - Tab **Quản lý Truyện** (admin + author đã duyệt): tạo/sửa/xóa truyện (admin: mọi truyện; author: truyện của mình); quản lý chương (thêm/sửa/xóa); chuyển `published` ↔ `pending`.
+   - Tab **Quản lý Truyện** (admin + author đã duyệt): tạo/sửa/xóa truyện (admin: mọi truyện; author: truyện của mình); **upload ảnh bìa trực tiếp từ máy** (xem trước, tự nén, lưu Storage `covers`); quản lý chương (thêm/sửa/xóa); chuyển `published` ↔ `pending`.
 
 ## 7. Giả định mặc định
 - UI tiếng Việt.
@@ -215,12 +224,14 @@ create policy chapters_delete on public.chapters for delete
 ├── login.html       đăng nhập + đăng ký                               ✅
 ├── profile.html     tài khoản, trạng thái tác giả                     ✅
 ├── admin.html       quản lý dùng chung: duyệt tác giả + truyện/chương  ✅
+├── sql/storage.sql  bucket + policies cho ảnh bìa (Supabase Storage)   ✅
 └── assets/js/
     ├── config.js    PROJECT_URL + PUBLISHABLE_KEY + supabase client    ✅
     ├── auth.js      signIn/signUp/signOut/getSession                  ✅
-    ├── api.js       tầng dữ liệu (stories/chapters/profile + CRUD)    ✅
-    ├── layout.js    header/footer + khu vực auth dùng chung           ✅
-    ├── utils.js     escapeHtml, debounce, URL helper                  ✅
+    ├── api.js       tầng dữ liệu (stories/chapters/profile/CRUD/upload ảnh bìa) ✅
+    ├── layout.js    header/footer + nút Sáng/Tối + khu vực auth        ✅
+    ├── theme.js     Chế độ Sáng/Tối (localStorage + hệ thống)         ✅
+    ├── utils.js     escapeHtml, debounce, URL helper, nén ảnh bìa     ✅
     ├── home.js      logic trang chủ                                   ✅
     ├── story.js     logic trang chi tiết truyện                       ✅
     ├── read.js      logic trang đọc                                   ✅
@@ -241,19 +252,25 @@ create policy chapters_delete on public.chapters for delete
 9. `profile.html` + `assets/js/profile.js` ✅
 10. `admin.html` + `assets/js/admin.js` ✅
 
-## 10. Deploy
-- Thêm domain (Vercel/GitHub Pages) vào **Supabase → Authentication → URL Configuration → Redirect URLs**.
-- Thay `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` trong `assets/js/config.js`.
+## 10. Deploy (Cloudflare Pages)
+Site tĩnh, không build — deploy trực tiếp từ thư mục gốc của repo:
+1. Cloudflare Dashboard → **Workers & Pages → Create → Pages → Connect to Git** → chọn repo.
+2. **Framework preset:** `None` · **Build command:** *(trống)* · **Build output directory:** *(trống)* → **Deploy**.
+3. Mỗi lần push lên `main` sẽ tự động deploy lại.
+4. Thêm domain Pages (vd `ten-site.pages.dev`) vào **Supabase → Authentication → URL Configuration**:
+   - **Site URL:** `https://ten-site.pages.dev`
+   - **Redirect URLs:** `https://ten-site.pages.dev/**` (hoặc liệt kê từng trang)
+5. `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` đã đặt trong `assets/js/config.js`.
 
 ## 11. Việc còn lại trước khi chạy thật
-1. **Chạy SQL** trong Supabase SQL Editor (mục 2.2 + 4.1 + 4.2 + 4.3 + 4.4) để tạo ràng buộc, trigger, hàm và policies.
+1. **Chạy SQL** trong Supabase SQL Editor (mục 2.2 + 4.1 + 4.2 + 4.3 + 4.4 + **4.5 — file `sql/storage.sql`**) để tạo ràng buộc, trigger, hàm, policies và bucket ảnh bìa.
 2. **Tạo admin đầu tiên:** đăng ký 1 tài khoản rồi chạy
    `update public.profiles set role = 'admin' where email = 'admin@example.com';`
 3. **Tắt Confirm email:** Supabase → Authentication → Sign In / Providers → Email → "Confirm email" = OFF.
 4. **Thay key** trong `assets/js/config.js`.
 5. **Chạy thử:** mở bằng static server (ví dụ `python3 -m http.server`) — ES Modules không chạy đúng từ `file://`.
-6. **Test luồng:** đăng ký → gửi yêu cầu tác giả → admin duyệt → tạo truyện + chương → đọc → tìm kiếm → đổi nền/cỡ chữ.
-7. **Deploy:** Vercel / GitHub Pages + thêm domain vào Supabase URL Configuration.
+6. **Test luồng:** đăng ký → gửi yêu cầu tác giả → admin duyệt → tạo truyện (**upload ảnh bìa**) + chương → đọc → tìm kiếm → đổi nền/cỡ chữ → nút Sáng/Tối ở header.
+7. **Deploy:** Cloudflare Pages (xem mục 10) + thêm domain vào Supabase URL Configuration.
 
 > Ghi chú: schema chưa có `created_at` nên danh sách truyện sắp theo `title`. Muốn "mới nhất trước",
 > thêm `created_at timestamptz default now()` vào `stories` rồi đổi `.order(...)`.
