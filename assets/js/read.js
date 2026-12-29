@@ -8,7 +8,7 @@
 
 import { mountHeader, mountFooter } from './layout.js';
 import { fetchChapterById, fetchChapterList, fetchStoryById, incrementStoryViews } from './api.js';
-import { escapeHtml, storyUrl, readUrl, saveProgress } from './utils.js';
+import { escapeHtml, storyUrl, readUrl, saveProgress, svgIcon } from './utils.js';
 
 const params = new URLSearchParams(location.search);
 const storyId = params.get('story');
@@ -121,7 +121,7 @@ document.addEventListener('keydown', (e) => {
 // ------------------------- Nghe Audio (Text-to-Speech tiếng Việt) -------------------------
 // window.speechSynthesis: chọn giọng vi-VN nếu có, đọc TỪNG CÂU — bấm trực tiếp
 // vào câu bất kỳ trên trang để nghe từ đó; câu đang đọc được highlight + tự cuộn
-// giữ giữa màn hình. Nút −5/+5 câu, ⏹ Dừng, chỉ số "Câu x / y" + thanh tiến trình
+// giữ giữa màn hình. Nút −5/+5 câu, nút Dừng, chỉ số "Câu x / y" + thanh tiến trình
 // bấm để nhảy. Mọi thao tác (tua/đổi tốc độ/chọn câu) hủy utterance hiện tại dứt
 // điểm qua generation counter — không bao giờ chồng giọng. Hết chương tự chuyển
 // chương kế tiếp (kèm ?autoplay=1). Tốc độ lưu localStorage (tvc_tts_rate).
@@ -288,14 +288,14 @@ function ttsPlay() {
     speakFrom(Math.min(tts.segIndex || 0, tts.sentences.length - 1));
   }
 
-  // Mở bằng ?autoplay=1 (từ nút 🎧): nếu trình duyệt chặn speech không có
+  // Mở bằng ?autoplay=1 (từ nút Nghe): nếu trình duyệt chặn speech không có
   // thao tác người dùng -> hiện gợi ý bấm nút để bắt đầu.
   if (params.get('autoplay') === '1') {
     setTimeout(() => {
       if (!speechSynthesis.speaking && !speechSynthesis.pending) {
         tts.state = 'idle';
         syncPlayerUI();
-        showTtsHint('Bấm 🎧 Nghe để bắt đầu đọc.');
+        showTtsHint('Bấm nút Nghe để bắt đầu đọc.');
       }
     }, 700);
   }
@@ -314,7 +314,7 @@ function ttsPause() {
   syncPlayerUI();
 }
 
-// ⏹ Dừng hẳn: hủy giọng đọc, xóa highlight, về câu đầu
+// Dừng hẳn: hủy giọng đọc, xóa highlight, về câu đầu
 function ttsStop() {
   if (!TTS_SUPPORTED) return;
   tts.state = 'idle';
@@ -409,10 +409,12 @@ function updateLyrics(index) {
 function syncPlayerUI() {
   const total = tts.sentences.length;
   const playing = tts.state === 'playing';
-  const playIcon = playing ? '⏸' : '▶';
   ['mp-play', 'v-play'].forEach((id) => {
     const btn = document.getElementById(id);
-    if (btn) btn.textContent = playIcon;
+    if (!btn) return;
+    btn.querySelector('[data-icon-play]')?.classList.toggle('hidden', playing);
+    btn.querySelector('[data-icon-pause]')?.classList.toggle('hidden', !playing);
+    btn.setAttribute('aria-label', playing ? 'Tạm dừng' : 'Phát');
   });
 
   const idx = Math.min(tts.segIndex, Math.max(0, total - 1));
@@ -453,7 +455,7 @@ function showPlayer() {
   syncPlayerUI();
 }
 
-// [✕] Dừng & đóng thanh nghe
+// Nút đóng (X): dừng & đóng thanh nghe
 function closePlayer() {
   ttsStop();
   player.visible = false;
@@ -484,7 +486,7 @@ function exitVinyl() {
 function updateModeButtons() {
   document.querySelectorAll('#mode-toggle button').forEach((btn) => {
     const active = (btn.dataset.mode === 'vinyl') === (state.mode === 'vinyl');
-    btn.className = `rounded-full px-3 py-1.5 text-xs font-medium transition ${
+    btn.className = `inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${
       active ? 'bg-[#b85c48] text-white shadow-sm' : 'opacity-70 hover:bg-black/5 dark:hover:bg-white/5'
     }`;
   });
@@ -510,15 +512,16 @@ function gotoAdjacentChapter(delta) {
 function updateSleepUI() {
   const btn = document.getElementById('v-sleep');
   if (!btn) return;
+  const clockIcon = svgIcon('clock', 'h-3.5 w-3.5');
   if (sleepTimer.mode === 'off') {
-    btn.textContent = '⏳ Hẹn giờ tắt';
+    btn.innerHTML = `${clockIcon}<span>Hẹn giờ tắt</span>`;
   } else if (sleepTimer.mode === 'chapter') {
-    btn.textContent = '⏳ Hết chương';
+    btn.innerHTML = `${clockIcon}<span>Hết chương</span>`;
   } else {
     const remain = Math.max(0, sleepTimer.endsAt - Date.now());
     const m = Math.floor(remain / 60000);
     const s = Math.floor((remain % 60000) / 1000);
-    btn.textContent = `⏳ ${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    btn.innerHTML = `${clockIcon}<span>${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}</span>`;
   }
   document.querySelectorAll('#v-sleep-menu button[data-sleep]').forEach((b) => {
     const active = b.dataset.sleep === sleepTimer.mode;
@@ -663,10 +666,10 @@ function renderTop() {
         ← ${escapeHtml(state.story?.title || 'Truyện')}
       </a>
       <div id="mode-toggle" class="flex items-center gap-1 rounded-full border border-stone-300 p-1 dark:border-white/10">
-        <button type="button" data-mode="read" class="rounded-full px-3 py-1.5 text-xs font-medium transition"
-                title="Đọc truyện với mini-player ở đáy màn hình">📖 Đọc & Nghe</button>
-        <button type="button" data-mode="vinyl" class="rounded-full px-3 py-1.5 text-xs font-medium transition"
-                title="Nghe chuyên sâu — đĩa than toàn màn hình">🎧 Đĩa Than</button>
+        <button type="button" data-mode="read" class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition"
+                title="Đọc truyện với mini-player ở đáy màn hình">${svgIcon('book', 'h-3.5 w-3.5')} Đọc & Nghe</button>
+        <button type="button" data-mode="vinyl" class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition"
+                title="Nghe chuyên sâu — đĩa than toàn màn hình">${svgIcon('disc', 'h-3.5 w-3.5')} Đĩa Than</button>
       </div>
       <div class="flex items-center gap-2">
         <select id="chapter-select" class="max-w-[8rem] rounded-lg border border-stone-300 bg-transparent dark:border-white/10 px-2 py-1.5 text-sm sm:max-w-[12rem]">
@@ -775,7 +778,7 @@ function renderBottom() {
   els.bottom.innerHTML = `
     <button id="btn-listen" type="button"
             class="flex w-full items-center justify-center gap-2 rounded-full bg-[#b85c48] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">
-      🎧 Nghe truyện
+      ${svgIcon('headphones', 'h-4 w-4')} Nghe truyện
     </button>
     <p class="mt-2 text-center text-xs opacity-50">Bấm vào bất kỳ câu nào trong bài để nghe ngay từ câu đó · phím ← → chuyển chương nhanh</p>
     <div class="mt-5 flex items-center justify-between gap-3 border-t border-stone-200 pt-5">
@@ -839,7 +842,7 @@ async function init() {
   // Lưu tiến độ đọc dở (Tủ sách: "Đọc tiếp Chương X")
   if (state.story) saveProgress(state.story, chapter);
 
-  // Tự phát audio khi mở từ nút 🎧 Nghe Audio / Nghe tiếp (?autoplay=1)
+  // Tự phát audio khi mở từ nút Nghe truyện / Nghe tiếp (?autoplay=1)
   if (params.get('autoplay') === '1') setTimeout(() => ttsPlay(), 300);
 
   renderTop();

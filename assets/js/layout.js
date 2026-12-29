@@ -12,29 +12,37 @@
 
 import { getCurrentUser, onAuthStateChange, signOut } from './auth.js';
 import { fetchMyProfile } from './api.js';
-import { escapeHtml } from './utils.js';
+import { escapeHtml, svgIcon } from './utils.js';
 import { toggleSiteTheme } from './theme.js';
 import { supabase } from './config.js';
 
 // Logo 'Tài Văn Các': mái 'các' + bảng hiệu trên nền triện màu nhấn
-const LOGO_SVG = `<svg class="h-8 w-8 drop-shadow-sm" viewBox="0 0 40 40" aria-hidden="true">
-  <defs><linearGradient id="tvc-logo-header" x1="0" y1="0" x2="1" y2="1">
-    <stop offset="0" stop-color="#d1745f"/><stop offset="1" stop-color="#b85c48"/>
-  </linearGradient></defs>
-  <rect width="40" height="40" rx="10" fill="url(#tvc-logo-header)"/>
-  <g fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M7 17.5 C11 8.5 29 8.5 33 17.5"/>
-    <path d="M7 17.5 L4.3 15.9 M33 17.5 L35.7 15.9"/>
-    <path d="M12 18 L12 28 M28 18 L28 28"/>
-    <path d="M8 28 L32 28"/>
-    <rect x="16.5" y="20.5" width="7" height="5.5" rx="1.2"/>
+const LOGO_SVG = `<svg class="h-9 w-9 shrink-0" viewBox="0 0 48 48" role="img" aria-label="Tài Văn Các" style="filter: drop-shadow(0 3px 8px rgba(184,92,72,.45))">
+  <defs>
+    <linearGradient id="tvc-logo-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#b85c48"/>
+      <stop offset=".55" stop-color="#d1745f"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#tvc-logo-grad)">
+    <path d="M36.5 3.5 37.7 7.3 41.5 8.5 37.7 9.7 36.5 13.5 35.3 9.7 31.5 8.5 35.3 7.3Z"/>
+    <path d="M10.5 7 11.3 9.7 14 10.5 11.3 11.3 10.5 14 9.7 11.3 7 10.5 9.7 9.7Z" opacity=".75"/>
+    <circle cx="16" cy="4.5" r="1.3" opacity=".85"/>
   </g>
+  <g fill="none" stroke="url(#tvc-logo-grad)" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9 17.5C15 8.5 33 8.5 39 17.5"/>
+    <path d="M9 17.5 5.8 13.8M39 17.5l3.2-3.7"/>
+    <path d="M12.5 20.5h23"/>
+  </g>
+  <path d="M24 25c-3.9-3.3-9-3.8-13.7-2.6v14.7c4.7-1.2 9.8-.7 13.7 2.6 3.9-3.3 9-3.8 13.7-2.6V22.4C33 21.2 27.9 21.7 24 25Z" fill="rgba(184,92,72,.12)" stroke="url(#tvc-logo-grad)" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M24 25v14.7" stroke="url(#tvc-logo-grad)" stroke-width="2.4" stroke-linecap="round"/>
 </svg>`;
 
-const ICON_SUN = `<svg class="h-4 w-4 dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>`;
-const ICON_MOON = `<svg class="hidden h-4 w-4 dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
-const ICON_SEARCH = `<svg class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`;
-const ICON_LOGOUT = `<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>`;
+const ICON_SUN = svgIcon('sun', 'h-4 w-4 dark:hidden');
+const ICON_MOON = svgIcon('moon', 'hidden h-4 w-4 dark:block');
+const ICON_SEARCH = svgIcon('search', 'pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400');
+const ICON_LOGOUT = svgIcon('logout', 'h-4 w-4');
 
 // Menu lọc nhanh (khớp danh sách thể loại trong utils.js GENRES)
 const HEADER_GENRES = ['Tiên hiệp', 'Đô thị', 'Ngôn tình', 'Huyền huyễn', 'Tự sáng tác'];
@@ -137,13 +145,13 @@ export async function mountHeader(opts = {}) {
   const nav = navItemsHtml(curGenre);
 
   header.className =
-    'sticky top-0 z-40 border-b border-stone-200/80 bg-white/90 backdrop-blur-md dark:border-white/10 dark:bg-[#121212]/90';
+    'sticky top-0 z-40 border-b border-stone-200/80 bg-white/90 shadow-[0_1px_12px_rgba(0,0,0,0.06)] backdrop-blur-md dark:border-white/10 dark:bg-[#121212]/90 dark:shadow-[0_4px_24px_rgba(0,0,0,0.35)]';
   header.innerHTML = `
     <div class="mx-auto max-w-6xl px-4">
       <div class="flex h-14 items-center gap-2 sm:gap-3">
         <a href="index.html" class="flex shrink-0 items-center gap-2">
           ${LOGO_SVG}
-          <span class="text-lg font-bold tracking-tight text-[#b85c48]">Tài Văn Các</span>
+          <span class="bg-gradient-to-r from-[#b85c48] via-[#d1745f] to-[#f59e0b] bg-clip-text text-xl font-bold tracking-wide text-transparent" style="font-family:'Playfair Display','Noto Serif',Georgia,serif">Tài Văn Các</span>
         </a>
 
         <nav class="hidden lg:flex items-center gap-0.5">${nav}</nav>
@@ -166,7 +174,7 @@ export async function mountHeader(opts = {}) {
         }
 
         <button type="button" id="theme-toggle" aria-label="Chuyển chế độ sáng/tối" title="Chuyển chế độ sáng/tối"
-                class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-200 text-stone-600 transition
+                class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-200 text-stone-600 shadow-sm transition hover:shadow-md hover:shadow-[#b85c48]/15
                        hover:bg-stone-100 hover:text-[#b85c48] dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">
           ${ICON_SUN}${ICON_MOON}
         </button>
@@ -205,7 +213,7 @@ async function renderAuthInto(container) {
   if (!user) {
     container.innerHTML = `
       <a href="login.html" class="rounded-full px-2.5 py-1.5 font-medium text-stone-600 transition hover:text-[#b85c48] dark:text-stone-300">Đăng nhập</a>
-      <a href="login.html?mode=signup" class="rounded-full bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">Đăng ký</a>`;
+      <a href="login.html?mode=signup" class="rounded-full bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-[0_4px_16px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d] hover:shadow-[0_6px_22px_rgba(184,92,72,0.55)]">Đăng ký</a>`;
     return;
   }
 
@@ -221,9 +229,9 @@ async function renderAuthInto(container) {
 
   container.innerHTML = `
     ${role === 'admin'
-      ? `<a href="admin.html" class="inline-flex items-center gap-1 rounded-full border border-amber-400/70 bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">👑 ADMIN</a>`
+      ? `<a href="admin.html" class="inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-[0_3px_14px_rgba(245,158,11,0.4)] ring-1 ring-amber-200/40 transition hover:bg-[#a04f3d]">${svgIcon('crown', 'h-3.5 w-3.5')} ADMIN</a>`
       : canManage
-        ? `<a href="admin.html" class="inline-flex items-center gap-1 rounded-full bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">✍️ Sáng tác</a>`
+        ? `<a href="admin.html" class="inline-flex items-center gap-1 rounded-full bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-[0_4px_16px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d]">${svgIcon('pen', 'h-3.5 w-3.5')} Sáng tác</a>`
         : ''}
     <a href="profile.html" aria-label="Tài khoản" title="Tài khoản (${email})"
        class="flex h-8 w-8 items-center justify-center rounded-full bg-[#b85c48]/10 text-sm font-bold text-[#b85c48] ring-1 ring-[#b85c48]/30 transition hover:bg-[#b85c48]/20">${initial}</a>

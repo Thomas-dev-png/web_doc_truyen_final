@@ -2,9 +2,9 @@
 // assets/js/home.js  —  logic trang chủ (index.html)
 // - Hero + Tủ sách (localStorage: theo dõi + đọc dở)
 // - Danh sách truyện dạng CARD NGANG 2 cột (desktop):
-//     trái: ảnh bìa 3:4 + huy hiệu 🎧 Audio; phải: tên, tác giả,
+//     trái: ảnh bìa 3:4 + huy hiệu Audio (tai nghe SVG); phải: tên, tác giả,
 //     thể loại, trạng thái, số chương, lượt xem, ngày đăng, mô tả,
-//     nút Đọc ngay + 🎧 Nghe Audio
+//     nút Đọc ngay (play SVG) + Nghe Audio (tai nghe SVG)
 // - Tìm kiếm (server-side, debounce) + lọc thể loại + phân trang
 //   ‹ Trang X / Y › ở góc phải tiêu đề
 // ============================================================
@@ -14,7 +14,7 @@ import { getCurrentUser } from './auth.js';
 import { fetchStories, fetchFirstChapters } from './api.js';
 import {
   escapeHtml, debounce, storyUrl, readUrl, formatViews, formatDate, GENRES,
-  getFollows, removeFollow, getReadingProgress, progressInfo,
+  getFollows, removeFollow, getReadingProgress, progressInfo, svgIcon,
 } from './utils.js';
 
 const PAGE_SIZE = 12;
@@ -45,18 +45,18 @@ function coverHtml(story) {
   const fallback = `
     <div class="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-gradient-to-br from-stone-100 to-stone-200 text-stone-400 dark:from-white/10 dark:to-white/5">
       <span class="text-3xl font-serif font-bold opacity-70">${initial}</span>
-      <span class="text-base opacity-50" aria-hidden="true">📖</span>
+      ${svgIcon('book', 'h-6 w-6 opacity-50')}
     </div>`;
   const img = story.cover_url
     ? `<img src="${escapeHtml(story.cover_url)}" alt="${escapeHtml(story.title)}" loading="lazy"
            class="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105"
            onerror="this.classList.add('hidden');" />`
     : '';
-  // Huy hiệu 🎧 Audio góc trên ảnh bìa
+  // Huy hiệu Audio (tai nghe SVG) góc trên ảnh bìa
   return `
     ${fallback}
     ${img}
-    <span class="absolute left-1.5 top-1.5 z-10 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">🎧 Audio</span>`;
+    <span class="absolute left-1.5 top-1.5 z-10 inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">${svgIcon('headphones', 'h-3 w-3')} Audio</span>`;
 }
 
 function progressPill(story) {
@@ -70,26 +70,26 @@ function cardActions(story, firstChapter) {
     // Chưa có chương -> chỉ dẫn về trang chi tiết
     return `
       <a href="${storyUrl(story.id)}"
-         class="rounded-lg bg-[#b85c48] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#a04f3d]">Xem chi tiết</a>`;
+         class="rounded-lg bg-[#b85c48] px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_4px_14px_rgba(184,92,72,0.45)] ring-1 ring-white/15 transition hover:bg-[#a04f3d]">Xem chi tiết</a>`;
   }
   return `
     <a href="${readUrl(story.id, firstChapter.id)}"
-       class="rounded-lg bg-[#b85c48] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#a04f3d]">▶ Đọc ngay</a>
+       class="inline-flex items-center gap-1.5 rounded-lg bg-[#b85c48] px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_4px_14px_rgba(184,92,72,0.45)] ring-1 ring-white/15 transition hover:bg-[#a04f3d]">${svgIcon('play', 'h-3 w-3 translate-x-[1px]')} Đọc ngay</a>
     <a href="${readUrl(story.id, firstChapter.id)}&autoplay=1"
-       class="rounded-lg border border-stone-300 px-3.5 py-1.5 text-xs font-medium text-stone-700 transition hover:bg-stone-100 dark:border-white/10 dark:text-stone-200 dark:hover:bg-white/5">🎧 Nghe Audio</a>`;
+       class="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 px-3.5 py-1.5 text-xs font-medium text-stone-700 transition hover:bg-stone-100 dark:border-white/10 dark:text-stone-200 dark:hover:bg-white/5">${svgIcon('headphones', 'h-3.5 w-3.5')} Nghe Audio</a>`;
 }
 
 function renderCard(story, firstChapter) {
   const meta1 = [
-    `<span class="inline-flex items-center gap-1">✒️ ${escapeHtml(story.author_name || 'Đang cập nhật')}</span>`,
-    story.genre ? `<span class="inline-flex items-center gap-1">🏷️ ${escapeHtml(story.genre)}</span>` : '',
+    `<span class="inline-flex items-center gap-1">${svgIcon('pen', 'h-3.5 w-3.5')} ${escapeHtml(story.author_name || 'Đang cập nhật')}</span>`,
+    story.genre ? `<span class="inline-flex items-center gap-1">${svgIcon('tag', 'h-3.5 w-3.5')} ${escapeHtml(story.genre)}</span>` : '',
     progressPill(story),
   ].filter(Boolean).join('<span class="opacity-40">·</span>');
 
   const meta2 = [
-    Number.isInteger(story.chapterCount) ? `<span class="inline-flex items-center gap-1">📖 ${story.chapterCount} chương</span>` : '',
-    story.views != null ? `<span class="inline-flex items-center gap-1">👁 ${formatViews(story.views)}</span>` : '',
-    formatDate(story.created_at) ? `<span class="inline-flex items-center gap-1">📅 ${formatDate(story.created_at)}</span>` : '',
+    Number.isInteger(story.chapterCount) ? `<span class="inline-flex items-center gap-1">${svgIcon('layers', 'h-3.5 w-3.5')} ${story.chapterCount} chương</span>` : '',
+    story.views != null ? `<span class="inline-flex items-center gap-1">${svgIcon('eye', 'h-3.5 w-3.5')} ${formatViews(story.views)}</span>` : '',
+    formatDate(story.created_at) ? `<span class="inline-flex items-center gap-1">${svgIcon('calendar', 'h-3.5 w-3.5')} ${formatDate(story.created_at)}</span>` : '',
   ].filter(Boolean).join('<span class="opacity-40">·</span>');
 
   return `
@@ -115,7 +115,7 @@ function renderGrid(stories, firstChapters) {
   if (!stories.length) {
     els.grid.innerHTML = `
       <div class="col-span-full flex flex-col items-center gap-2 py-20 text-center">
-        <span class="text-4xl opacity-40" aria-hidden="true">📚</span>
+        ${svgIcon('layers', 'h-10 w-10 opacity-40')}
         <p class="font-medium text-stone-500 dark:text-stone-400">Không tìm thấy truyện nào.</p>
         <p class="text-sm text-stone-400 dark:text-stone-500">Thử từ khóa hoặc thể loại khác nhé.</p>
       </div>`;
@@ -165,7 +165,7 @@ function shelfCard({ href, title, coverUrl, authorName, genre, sub, primaryLabel
       <a href="${href}" class="shrink-0 rounded-lg bg-[#b85c48] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#a04f3d]">${primaryLabel}</a>
       ${unfollowId
         ? `<button type="button" data-unfollow="${escapeHtml(unfollowId)}" title="Bỏ theo dõi"
-             class="shrink-0 rounded-lg px-2 py-1 text-xs text-stone-400 transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950">✕</button>`
+             class="shrink-0 rounded-lg px-2 py-1 text-xs text-stone-400 transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950">${svgIcon('x', 'h-3.5 w-3.5')}</button>`
         : ''}
     </article>`;
 }
@@ -183,7 +183,7 @@ function renderShelf() {
   if (!progressEntries.length && !follows.length) {
     els.shelf.innerHTML = `
       <p class="col-span-full rounded-xl border border-dashed border-stone-300 p-6 text-center text-sm text-stone-500 dark:border-white/10 dark:text-stone-400">
-        Chưa có gì trong tủ sách — bấm <strong>♡ Theo dõi</strong> ở trang truyện hoặc bắt đầu đọc để lưu tiến độ nhé.
+        Chưa có gì trong tủ sách — bấm <strong class="inline-flex items-center gap-1">${svgIcon('heart', 'h-3.5 w-3.5')} Theo dõi</strong> ở trang truyện hoặc bắt đầu đọc để lưu tiến độ nhé.
       </p>`;
     return;
   }
