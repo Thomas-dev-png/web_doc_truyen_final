@@ -1,10 +1,14 @@
 // ============================================================
 // assets/js/story.js  —  logic trang chi tiết truyện (story.html?id=...)
-// - Khung thông tin card tối (#1c1c1c): ảnh bìa 3:4 + tiêu đề +
-//   tag viên thuốc (tình trạng/thể loại/bút danh) + chỉ số
-//   (lượt xem · số chương) + hàng nút: Đọc ngay/Đọc tiếp,
+// - Hero truyện (card tối #1c1c1c): ảnh bìa có đổ bóng chiều sâu +
+//   tiêu đề lớn + badge trạng thái/thể loại, lưới Metadata 5 ô
+//   (✍️ Tác giả · 📅 Ngày đăng · 🔄 Cập nhật · 👁️ Lượt xem · 📚 Số chương),
+//   văn án thu gọn 4 dòng (Xem thêm/Thu gọn), hàng nút Đọc ngay/Đọc tiếp,
 //   🎧 Nghe tiếp, ♡ Theo dõi, 👍 Đề cử (localStorage)
-// - Danh sách chương, bình luận, nút ↑ cuộn lên đầu trang
+// - Đánh giá sao 1–5 (bảng story_ratings): điểm trung bình + hover chọn sao,
+//   upsert optimistic, khách bấm sao được mời đăng nhập
+// - Danh sách chương + nút đảo thứ tự (Cũ nhất/Mới nhất) + ngày đăng từng chương
+// - Bình luận, nút ↑ cuộn lên đầu trang
 // ============================================================
 
 import { mountHeader, mountFooter } from './layout.js';
@@ -12,9 +16,10 @@ import { getCurrentUser } from './auth.js';
 import {
   fetchStoryById, fetchChapterList, fetchMyProfile,
   fetchComments, createComment, deleteComment,
+  fetchStoryRatings, upsertStoryRating, summarizeRatings,
 } from './api.js';
 import {
-  escapeHtml, readUrl, formatViews, timeAgo, progressInfo, toProgressValue,
+  escapeHtml, readUrl, formatViews, timeAgo, progressInfo, toProgressValue, formatDate,
   isFollowed, toggleFollow, isNominated, toggleNominated, getProgressFor,
 } from './utils.js';
 
@@ -49,7 +54,8 @@ function coverHtml(story) {
          onerror="this.classList.add('hidden');" />`;
 }
 
-// Tag viên thuốc tình trạng: hoàn thành = xanh lá trầm, đang ra = hổ phách
+// Tag viên thuốc tình trạng kèm chấm trạng thái: hoàn thành = xanh lá trầm,
+// đang ra = hổ phách, tạm dừng = xám
 function progressTag(value) {
   if (!value) return '';
   const key = toProgressValue(value);
@@ -58,7 +64,9 @@ function progressTag(value) {
     : key === 'ongoing'
       ? 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400'
       : 'bg-stone-500/15 text-stone-600 dark:text-stone-300';
-  return `<span class="rounded-full px-3 py-1 text-xs font-semibold ${cls}">${escapeHtml(progressInfo(value).label)}</span>`;
+  const dot = key === 'completed' ? 'bg-emerald-500'
+    : key === 'ongoing' ? 'bg-amber-500 animate-pulse' : 'bg-stone-400';
+  return `<span class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${cls}"><span class="h-1.5 w-1.5 rounded-full ${dot}"></span>${escapeHtml(progressInfo(value).label)}</span>`;
 }
 
 function renderStory(story, chapters) {
@@ -69,32 +77,81 @@ function renderStory(story, chapters) {
   const tags = [
     progressTag(story.progress_status),
     story.genre ? `<span class="rounded-full border border-stone-300 px-3 py-1 text-xs font-medium text-stone-600 dark:border-white/10 dark:text-stone-300">🏷️ ${escapeHtml(story.genre)}</span>` : '',
-    story.author_name ? `<span class="rounded-full bg-[#b85c48]/10 px-3 py-1 text-xs font-semibold text-[#b85c48]">✒️ ${escapeHtml(story.author_name)}</span>` : '',
     statusBadge,
   ].filter(Boolean).join('');
 
-  const stats = [
-    story.views != null ? `<span class="inline-flex items-center gap-1.5">👁️ ${formatViews(story.views)} lượt xem</span>` : '',
-    `<span class="inline-flex items-center gap-1.5">📖 ${chapters.length} chương</span>`,
-  ].filter(Boolean).join('<span class="opacity-40 dark:opacity-30">·</span>');
+  // ---- Metadata: ngày đăng (created_at) + cập nhật (chương mới nhất / updated_at)
+  const publishedDate = formatDate(story.created_at) || '—';
+  const latestChapterAt = chapters.reduce((max, c) => {
+    const t = new Date(c.created_at).getTime();
+    return Number.isNaN(t) ? max : Math.max(max, t);
+  }, 0);
+  const updatedRaw = latestChapterAt ? new Date(latestChapterAt).toISOString() : (story.updated_at || '');
+  const updatedDate = formatDate(updatedRaw) || '—';
+  const updatedRel = updatedRaw ? timeAgo(updatedRaw) : '';
+  const authorName = story.author_name?.trim() || 'Ẩn danh';
+
+  const metaItem = (icon, label, value, valueCls = '') => `
+    <div class="min-w-0 rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2.5 dark:border-white/10 dark:bg-white/5" title="${escapeHtml(value)}">
+      <p class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-stone-400 dark:text-stone-500">
+        <span aria-hidden="true">${icon}</span>${label}
+      </p>
+      <p class="mt-1 truncate text-sm font-semibold text-stone-800 dark:text-stone-100 ${valueCls}">${escapeHtml(value)}</p>
+    </div>`;
 
   els.detail.innerHTML = `
     <div class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c] sm:p-6">
       <div class="flex flex-col gap-5 sm:flex-row sm:gap-7">
-        <div class="relative aspect-[3/4] w-full max-w-[13rem] shrink-0 self-start overflow-hidden rounded-2xl border border-stone-200 bg-stone-100 shadow-lg dark:border-white/10 dark:bg-white/5 sm:w-52">
-          ${coverHtml(story)}
+        <div class="relative w-full max-w-[13rem] shrink-0 self-start sm:w-52">
+          <div aria-hidden="true" class="absolute -inset-3 rounded-[2rem] bg-[#b85c48]/20 blur-2xl"></div>
+          <div class="relative aspect-[3/4] w-full overflow-hidden rounded-2xl border border-stone-200 bg-stone-100 shadow-[0_25px_50px_-12px_rgba(0,0,0,0.45)] ring-1 ring-black/10 dark:border-white/10 dark:bg-white/5 dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.75)]">
+            ${coverHtml(story)}
+          </div>
         </div>
         <div class="min-w-0 flex-1">
-          <h1 class="text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl dark:text-white">${escapeHtml(story.title)}</h1>
-          <div class="mt-3 flex flex-wrap items-center gap-2">${tags}</div>
-          <p class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-stone-500 dark:text-stone-400">${stats}</p>
-          <p class="mt-3 whitespace-pre-line leading-relaxed text-stone-600 dark:text-stone-300">${escapeHtml(story.description || 'Chưa có mô tả.')}</p>
+          ${tags ? `<div class="flex flex-wrap items-center gap-2">${tags}</div>` : ''}
+          <h1 class="mt-3 text-3xl font-bold leading-tight tracking-tight text-stone-900 sm:text-4xl dark:text-white">${escapeHtml(story.title)}</h1>
+          <div class="mt-4">
+            <p id="story-desc" class="line-clamp-4 whitespace-pre-line leading-relaxed text-stone-600 dark:text-stone-300">${escapeHtml(story.description || 'Chưa có mô tả.')}</p>
+            <button type="button" id="story-desc-toggle"
+                    class="mt-1.5 hidden text-xs font-semibold text-[#b85c48] transition hover:text-[#a04f3d] hover:underline">Xem thêm</button>
+          </div>
           <div id="story-actions" class="mt-5 flex flex-wrap items-center gap-2.5"></div>
         </div>
+      </div>
+
+      <div class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        ${metaItem('✍️', 'Tác giả', authorName, 'text-[#b85c48] dark:text-[#d1745f]')}
+        ${metaItem('📅', 'Ngày đăng', publishedDate)}
+        ${metaItem('🔄', 'Cập nhật', updatedDate)}
+        ${metaItem('👁️', 'Lượt xem', story.views != null ? formatViews(story.views) : '0')}
+        ${metaItem('📚', 'Tổng số chương', String(chapters.length))}
+      </div>
+      ${updatedRel && updatedDate !== '—' ? `<p class="mt-2 text-right text-xs text-stone-400">Cập nhật ${escapeHtml(updatedRel)}</p>` : ''}
+
+      <div id="story-rating" class="mt-5 rounded-2xl border border-stone-200 bg-stone-50/70 p-4 dark:border-white/10 dark:bg-white/5 sm:p-5">
+        <p class="text-sm text-stone-400">Đang tải đánh giá…</p>
       </div>
     </div>`;
 
   renderActions();
+  setupDescToggle();
+  renderRating();
+}
+
+// Văn án dài quá 4 dòng -> hiện nút Xem thêm/Thu gọn (đo overflow sau khi vẽ)
+function setupDescToggle() {
+  const desc = document.getElementById('story-desc');
+  const btn = document.getElementById('story-desc-toggle');
+  if (!desc || !btn) return;
+  requestAnimationFrame(() => {
+    const overflow = desc.scrollHeight > desc.clientHeight + 4;
+    btn.classList.toggle('hidden', !overflow);
+  });
+  btn.addEventListener('click', () => {
+    const clamped = desc.classList.toggle('line-clamp-4');
+    btn.textContent = clamped ? 'Xem thêm' : 'Thu gọn';
+  });
 }
 
 // Hàng nút: Đọc ngay/Đọc tiếp Chương X + 🎧 Nghe tiếp + Theo dõi + Đề cử
@@ -142,8 +199,13 @@ function renderActions() {
   container.innerHTML = primary + followBtn + nominateBtn;
 }
 
-// Theo dõi / Đề cử (nút render động -> dùng delegation)
+// Theo dõi / Đề cử / sao đánh giá (nút render động -> dùng delegation)
 els.detail?.addEventListener('click', (e) => {
+  const starBtn = e.target.closest('button[data-rate-star]');
+  if (starBtn) {
+    handleRateClick(Number(starBtn.dataset.rateStar));
+    return;
+  }
   const btn = e.target.closest('button[data-action]');
   if (!btn || !storyData.story) return;
   if (btn.dataset.action === 'follow') toggleFollow(storyData.story);
@@ -151,16 +213,202 @@ els.detail?.addEventListener('click', (e) => {
   renderActions();
 });
 
+// ------------------------- Đánh giá sao 1–5 (story_ratings) -------------------------
+
+function applyRatingsSummary() {
+  const { average, count } = summarizeRatings(ratingState.ratings);
+  ratingState.average = average;
+  ratingState.count = count;
+}
+
+// Sao trung bình hiển thị theo tỉ lệ % (vd 4.9 -> vàng 98%)
+function averageStarsHtml(average) {
+  const pct = Math.max(0, Math.min(100, (Number(average) || 0) * 20));
+  return `
+    <span class="relative inline-block text-xl leading-none" role="img" aria-label="Điểm trung bình ${pct.toFixed(0)}%">
+      <span class="block whitespace-nowrap text-stone-300 dark:text-stone-600">★★★★★</span>
+      <span class="absolute left-0 top-0 block overflow-hidden whitespace-nowrap text-[#f59e0b]" style="width:${pct}%">★★★★★</span>
+    </span>`;
+}
+
+function paintStars() {
+  const limit = ratingState.hover || ratingState.myRating;
+  document.querySelectorAll('[data-rate-star]').forEach((btn) => {
+    const v = Number(btn.dataset.rateStar);
+    btn.style.color = v <= limit ? '#f59e0b' : '';
+    btn.style.opacity = ratingState.submitting ? '0.6' : '';
+  });
+}
+
+function renderRating() {
+  const container = document.getElementById('story-rating');
+  if (!container) return;
+
+  const avgText = ratingState.count ? ratingState.average.toFixed(1) : '0.0';
+  const starsDisabled = ratingState.loading || ratingState.submitting || !ratingState.available;
+
+  const hintHtml = ratingState.loading
+    ? `<p class="mt-2 text-xs text-stone-400">Đang tải đánh giá…</p>`
+    : ratingState.notice
+      ? `<p class="mt-2 text-xs ${ratingState.noticeIsError ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'}">${escapeHtml(ratingState.notice)}</p>`
+      : !ratingState.user
+        ? `<p class="mt-2 text-xs text-stone-400"><a href="login.html?next=${encodeURIComponent(`story.html?id=${storyId || ''}`)}" class="font-semibold text-[#b85c48] hover:underline">Đăng nhập</a> để đánh giá truyện này.</p>`
+        : `<p class="mt-2 text-xs text-stone-400">${ratingState.myRating ? `Bạn đã đánh giá ${ratingState.myRating}★ — bấm sao khác để cập nhật.` : 'Di chuột để chọn sao, bấm để gửi đánh giá.'}</p>`;
+
+  container.innerHTML = `
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <p class="text-[11px] font-semibold uppercase tracking-wide text-stone-400 dark:text-stone-500">⭐ Đánh giá độc giả</p>
+        <div class="mt-1.5 flex flex-wrap items-center gap-2">
+          ${averageStarsHtml(ratingState.average)}
+          <span class="text-lg font-bold text-stone-900 dark:text-white">${ratingState.available ? avgText : '—'}</span>
+          <span class="text-sm text-stone-400">(${ratingState.count} đánh giá)</span>
+        </div>
+        ${!ratingState.loading && ratingState.count === 0 && ratingState.available
+          ? '<p class="mt-1 text-xs text-stone-400">Chưa có đánh giá nào — hãy là người đầu tiên!</p>' : ''}
+      </div>
+      <div>
+        <p class="text-sm font-medium text-stone-700 dark:text-stone-200">Đánh giá của bạn</p>
+        <div id="rating-stars" class="mt-1 flex items-center gap-1" role="radiogroup" aria-label="Chọn số sao đánh giá">
+          ${[1, 2, 3, 4, 5].map((i) => `
+            <button type="button" data-rate-star="${i}" ${starsDisabled ? 'disabled' : ''}
+                    class="text-2xl text-stone-300 transition hover:text-[#f59e0b] disabled:cursor-not-allowed dark:text-stone-600"
+                    title="${i} sao" aria-label="${i} sao">★</button>`).join('')}
+        </div>
+        ${hintHtml}
+      </div>
+    </div>`;
+
+  paintStars();
+}
+
+// Hover sao: tô preview tới sao đang rê; rời cụm sao -> về điểm của mình
+els.detail?.addEventListener('mouseover', (e) => {
+  const btn = e.target.closest('button[data-rate-star]');
+  if (btn && !btn.disabled) {
+    ratingState.hover = Number(btn.dataset.rateStar) || 0;
+    paintStars();
+  }
+});
+els.detail?.addEventListener('mouseout', (e) => {
+  if (!e.target.closest('button[data-rate-star]')) return;
+  if (!e.relatedTarget?.closest?.('#rating-stars')) {
+    ratingState.hover = 0;
+    paintStars();
+  }
+});
+
+async function loadRatings() {
+  ratingState.loading = true;
+  renderRating();
+  if (!ratingState.user) {
+    try { ratingState.user = await getCurrentUser(); } catch { /* khách */ }
+  }
+
+  const { ratings, average, count, error } = await fetchStoryRatings(storyId);
+  ratingState.loading = false;
+  if (error) {
+    ratingState.available = false;
+    ratingState.notice = 'Chưa tải được đánh giá sao cho truyện này.';
+    ratingState.noticeIsError = true;
+    renderRating();
+    return;
+  }
+  ratingState.ratings = ratings;
+  ratingState.average = average;
+  ratingState.count = count;
+  ratingState.myRating = ratingState.user
+    ? (ratings.find((r) => r.user_id === ratingState.user.id)?.rating || 0)
+    : 0;
+  renderRating();
+}
+
+async function handleRateClick(value) {
+  if (!Number.isInteger(value) || value < 1 || value > 5) return;
+  if (ratingState.loading || ratingState.submitting) return;
+  if (!ratingState.available) {
+    ratingState.notice = 'Chưa tải được đánh giá sao cho truyện này.';
+    ratingState.noticeIsError = true;
+    renderRating();
+    return;
+  }
+  if (!ratingState.user) {
+    ratingState.notice = 'Đăng nhập để đánh giá truyện này.';
+    ratingState.noticeIsError = false;
+    renderRating();
+    return;
+  }
+
+  // Cập nhật lạc quan (optimistic): điểm trung bình đổi ngay, lỗi thì hoàn tác
+  const userId = ratingState.user.id;
+  const prev = {
+    ratings: ratingState.ratings.map((r) => ({ ...r })),
+    myRating: ratingState.myRating,
+  };
+  ratingState.ratings = [
+    ...ratingState.ratings.filter((r) => r.user_id !== userId),
+    { user_id: userId, rating: value },
+  ];
+  ratingState.myRating = value;
+  applyRatingsSummary();
+  ratingState.submitting = true;
+  ratingState.notice = '';
+  renderRating();
+
+  const { error } = await upsertStoryRating({ story_id: storyId, user_id: userId, rating: value });
+  ratingState.submitting = false;
+  if (error) {
+    ratingState.ratings = prev.ratings;
+    ratingState.myRating = prev.myRating;
+    applyRatingsSummary();
+    ratingState.notice = `Lỗi gửi đánh giá: ${error.message}`;
+    ratingState.noticeIsError = true;
+  } else {
+    ratingState.notice = `Đã lưu đánh giá ${value}★. Cảm ơn bạn!`;
+    ratingState.noticeIsError = false;
+  }
+  renderRating();
+}
+
+// Ngoại hình nút đảo thứ tự chương (Cũ nhất / Mới nhất)
+function updateChapterSortButtons() {
+  document.querySelectorAll('[data-chapter-sort]').forEach((btn) => {
+    const active = btn.dataset.chapterSort === storyData.chapterSort;
+    btn.className = `rounded-full px-3 py-1.5 text-xs font-medium transition ${
+      active ? 'bg-[#b85c48] text-white shadow-sm' : 'opacity-70 hover:bg-black/5 dark:hover:bg-white/5'
+    }`;
+  });
+}
+
+// Đảo thứ tự hiển thị danh sách chương
+document.getElementById('chapter-sort')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-chapter-sort]');
+  if (!btn) return;
+  storyData.chapterSort = btn.dataset.chapterSort === 'desc' ? 'desc' : 'asc';
+  updateChapterSortButtons();
+  renderChapters(storyData.chapters);
+});
+
 function renderChapters(chapters) {
+  const countLabel = document.getElementById('chapter-count-label');
+  if (countLabel) countLabel.textContent = chapters.length ? `(${chapters.length} chương)` : '';
+
   if (!chapters.length) {
     els.chapters.innerHTML =
       `<p class="rounded-xl border border-dashed border-white/20 py-8 text-center text-stone-500 dark:text-stone-400">Chưa có chương nào.</p>`;
     return;
   }
+
+  const sorted = [...chapters].sort((a, b) =>
+    storyData.chapterSort === 'desc'
+      ? (b.chapter_number || 0) - (a.chapter_number || 0)
+      : (a.chapter_number || 0) - (b.chapter_number || 0));
+
   els.chapters.innerHTML = `
     <ol class="divide-y divide-stone-100 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:divide-white/5 dark:border-white/10 dark:bg-[#1c1c1c]">
-      ${chapters.map((c) => {
+      ${sorted.map((c) => {
         const label = c.title?.trim() || `Chương ${c.chapter_number}`;
+        const date = formatDate(c.created_at);
         return `
           <li>
             <a href="${readUrl(storyId, c.id)}" class="group flex items-center justify-between gap-3 px-4 py-3.5 transition hover:bg-[#b85c48]/5 sm:px-5">
@@ -168,7 +416,10 @@ function renderChapters(chapters) {
                 <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-stone-100 text-xs font-semibold text-stone-500 transition group-hover:bg-[#b85c48]/15 group-hover:text-[#b85c48] dark:bg-white/5 dark:text-stone-400">${c.chapter_number}</span>
                 <span class="truncate font-medium text-stone-700 group-hover:text-[#b85c48] dark:text-stone-200">${escapeHtml(label)}</span>
               </span>
-              <span class="shrink-0 text-stone-300 transition group-hover:translate-x-0.5 group-hover:text-[#b85c48] dark:text-stone-600" aria-hidden="true">→</span>
+              <span class="flex shrink-0 items-center gap-2.5">
+                ${date ? `<span class="text-xs text-stone-400 dark:text-stone-500">${date}</span>` : ''}
+                <span class="text-stone-300 transition group-hover:translate-x-0.5 group-hover:text-[#b85c48] dark:text-stone-600" aria-hidden="true">→</span>
+              </span>
             </a>
           </li>`;
       }).join('')}
@@ -354,6 +605,7 @@ async function init() {
   storyData.chapters = chapterError ? [] : chapters;
   storyData.firstChapterId = storyData.chapters[0]?.id || null;
 
+  updateChapterSortButtons();
   renderStory(story, storyData.chapters);
 
   if (chapterError) {
@@ -371,7 +623,9 @@ async function init() {
     } catch { /* quyền mặc định: không phải admin */ }
   }
 
+  ratingState.user = commentState.user; // để loadRatings biết sao của mình
   renderComments();
+  loadRatings(); // fire & forget: trỏ đánh giá tự cập nhật khi tải xong
   await loadComments();
 }
 
