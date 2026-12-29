@@ -14,7 +14,7 @@ import { getCurrentUser } from './auth.js';
 import { fetchStories, fetchFirstChapters } from './api.js';
 import {
   escapeHtml, debounce, storyUrl, readUrl, formatViews, formatDate, GENRES,
-  getFollows, removeFollow, getReadingProgress,
+  getFollows, removeFollow, getReadingProgress, progressInfo,
 } from './utils.js';
 
 const PAGE_SIZE = 12;
@@ -61,12 +61,8 @@ function coverHtml(story) {
 
 function progressPill(story) {
   if (!story.progress_status) return '';
-  const cls = story.progress_status === 'Hoàn thành'
-    ? 'bg-emerald-600/90'
-    : story.progress_status === 'Đang ra'
-      ? 'bg-[#b85c48]/90'
-      : 'bg-stone-500/90';
-  return `<span class="rounded-full px-2 py-0.5 text-[10px] font-semibold text-white ${cls}">${escapeHtml(story.progress_status)}</span>`;
+  const info = progressInfo(story.progress_status);
+  return `<span class="rounded-full px-2 py-0.5 text-[10px] font-semibold text-white ${info.cls}">${escapeHtml(info.label)}</span>`;
 }
 
 function cardActions(story, firstChapter) {

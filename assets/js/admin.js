@@ -16,7 +16,7 @@ import {
   fetchAllComments, deleteComment,
   uploadCover,
 } from './api.js';
-import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo } from './utils.js';
+import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue } from './utils.js';
 
 const els = {
   loading: document.getElementById('admin-loading'),
@@ -558,7 +558,7 @@ function renderStories() {
             <p class="font-medium">${escapeHtml(s.title)} ${badge}</p>
             <p class="mt-0.5 text-xs text-stone-400 dark:text-stone-500">
               ${s.author_name ? `✒️ ${escapeHtml(s.author_name)}` : ''}${ownerEmail ? `${s.author_name ? ' · ' : ''}📧 ${escapeHtml(ownerEmail)}` : ''}
-              ${(s.genre || s.progress_status) ? ` · ${escapeHtml([s.genre, s.progress_status].filter(Boolean).join(' · '))}` : ''}
+              ${(s.genre || s.progress_status) ? ` · ${escapeHtml([s.genre, progressInfo(s.progress_status).label].filter(Boolean).join(' · '))}` : ''}
             </p>
           </div>
           <div class="flex gap-2">
@@ -592,7 +592,7 @@ function openStoryModal(story) {
   els.storyDescription.value = story?.description || '';
   els.storyAuthorName.value = story?.author_name || '';
   ensureSelectOption(els.storyGenre, story?.genre || '');
-  ensureSelectOption(els.storyProgress, story?.progress_status || '');
+  ensureSelectOption(els.storyProgress, toProgressValue(story?.progress_status || '')); // map legacy tiếng Việt -> enum DB
   els.storyStatus.value = story?.status || 'published';
   els.storyFormError.classList.add('hidden');
 

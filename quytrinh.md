@@ -19,7 +19,7 @@
 
 ### 2.1 Schema hiện có
 - `profiles`: `id` (uuid), `email` (text), `role` ('admin' | 'author' | 'reader'), `is_approved` (boolean), `requested_author` (boolean).
-- `stories`: `id` (uuid), `title` (text), `description` (text), `cover_url` (text), `author_id` (uuid), `status` ('pending' | 'published'), `author_name` (text — bút danh), `genre` (text), `progress_status` (text — 'Đang ra' | 'Hoàn thành'), `views` (int — lượt xem), `created_at` (timestamptz — ngày đăng; **nếu chưa có cột**, chạy: `alter table public.stories add column if not exists created_at timestamptz not null default now();` — trang chủ tự ẩn cột ngày nếu thiếu).
+- `stories`: `id` (uuid), `title` (text), `description` (text), `cover_url` (text), `author_id` (uuid), `status` ('pending' | 'published'), `author_name` (text — bút danh), `genre` (text), `progress_status` (text — **enum tiếng Anh theo CHECK**: 'ongoing' | 'completed' | 'paused', UI hiển thị tiếng Việt qua `progressInfo`), `views` (int — lượt xem), `created_at` (timestamptz — ngày đăng; **nếu chưa có cột**, chạy: `alter table public.stories add column if not exists created_at timestamptz not null default now();` — trang chủ tự ẩn cột ngày nếu thiếu).
 - `chapters`: `id` (uuid), `story_id` (uuid), `chapter_number` (int), `title` (text), `content` (text).
 - `comments` (mới): `id` (uuid), `story_id` (uuid), `user_id` (uuid), `email` (text), `content` (text), `created_at` (timestamptz) — RLS xem mục 4.6.
 - **Storage:** bucket `covers` (public) chứa ảnh bìa truyện — tạo bucket + policies bằng `sql/storage.sql` (xem mục 4.5).
@@ -224,7 +224,7 @@ Schema + policies nằm trong **`sql/comments.sql`** (schema khớp code trong `
 | 30 | Nhận diện vai trò | Header: admin thấy nút **👑 ADMIN** (viền vàng kim trên nền nhấn), tác giả đã duyệt thấy **✍️ Sáng tác**; `admin.html` hiển thị tiêu đề riêng (Trung tâm Quản trị / Phòng Sáng Tác) + badge vai trò |
 | 31 | Cô lập dữ liệu tác giả | `fetchStoriesForAdmin({ authorId })` lọc `author_id` server-side; client lọc chặt thêm; **admin** chuyển đổi **"Truyện của tôi" / "Tất cả truyện trên web"** (kèm email người đăng) |
 | 32 | Phòng soạn thảo chương | **Writer toàn màn hình**: số chương + tiêu đề lớn + vùng soạn serif rộng, **Tab thụt lề**; thanh công cụ: **đếm từ + thời gian đọc** (~220 từ/phút), **✨ Chuẩn hóa đoạn văn**, **Soạn thảo/Xem trước**, **tự lưu nháp localStorage `tvc_chapter_draft`** (mỗi 0.8s, khôi phục khi mở lại, xóa khi lưu thành công) |
-| 33 | Fix CHECK constraint | DB có ràng buộc `stories_progress_status_check` — `''` luôn vi phạm CHECK nên chuẩn hóa `'' → NULL` trước khi ghi; nếu giá trị không nằm trong danh sách cho phép → **retry 1 lần không gửi progress_status** (NULL luôn qua CHECK) để truyện vẫn lưu được + toast cảnh báo cho admin (xem `normalizeProgress`/`PROGRESS_WARNING` trong `api.js`) |
+| 33 | Fix CHECK constraint | DB có ràng buộc `stories_progress_status_check` nhận **enum tiếng Anh** `ongoing`/`completed`/`paused` — form cũ gửi tiếng Việt/`''` nên vi phạm. Fix: `toProgressValue` (utils.js) map mọi giá trị (kể cả legacy tiếng Việt: 'Đang ra', 'Hoàn thành', 'Tạm dừng', 'Đang tiến hành', 'Full'…) → enum trước khi ghi; `''`/không nhận diện được → NULL; nếu vẫn vấp CHECK → **retry 1 lần không gửi progress_status** để truyện vẫn lưu được + toast cảnh báo (xem `api.js`) |
 
 ## 6. User Flows
 1. **Độc giả (Guest / Reader):**
@@ -245,7 +245,7 @@ Schema + policies nằm trong **`sql/comments.sql`** (schema khớp code trong `
 ## 7. Giả định mặc định
 - UI tiếng Việt.
 - Thể loại (danh sách cố định): Tiên hiệp, Đô thị, Ngôn tình, Huyền huyễn, Kiếm hiệp, Tự sáng tác, Khác.
-- `progress_status` lưu trực tiếp giá trị tiếng Việt `'Đang ra'` / `'Hoàn thành'` (hiển thị dạng badge: emerald = Hoàn thành, amber = Đang ra).
+- `progress_status` trong DB là **enum tiếng Anh** theo CHECK `stories_progress_status_check`: `'ongoing'` (Đang ra) | `'completed'` (Hoàn thành) | `'paused'` (Tạm dừng). Form gửi giá trị enum; UI hiển thị tiếng Việt qua `progressInfo`/`toProgressValue` trong `utils.js`; dữ liệu legacy tiếng Việt được tự map; `''`/không hợp lệ → NULL (kèm retry không gửi cột nếu vẫn vấp CHECK — quyết định #33). Badge: emerald = Hoàn thành, đỏ san hô/hổ phách = Đang ra, xám = Tạm dừng.
 - Bảng `comments` theo schema trong `sql/comments.sql` — nếu cấu trúc thực tế khác, sửa cột trong `api.js`.
 - LocalStorage keys: `truyen_site_theme` (theme), `truyen_theme` / `truyen_font_size` (tùy chọn đọc), **`tvc_follows`** (Theo dõi — Tủ sách), **`tvc_nominated`** (Đã đề cử), **`tvc_progress`** (đọc dở — Đọc tiếp), **`tvc_tts_rate`** (tốc độ nghe), **`tvc_chapter_draft`** (nháp soạn chương), `tvc_viewed_<id>` (sessionStorage — chặn đếm view F5).
 - Trình nghe audio dùng `speechSynthesis` của trình duyệt — cần giọng tiếng Việt cài trên máy/điện thoại; một số trình duyệt chặn tự phát không có thao tác người dùng (trang hiện gợi ý bấm 🎧).

@@ -8,6 +8,7 @@
 // ============================================================
 
 import { supabase } from './config.js';
+import { toProgressValue } from './utils.js';
 
 // ============================================================
 // TRUYỆN — danh sách trang chủ (chỉ 'published')
@@ -99,9 +100,10 @@ export async function fetchStoriesForAdmin({ authorId = null } = {}) {
 const PROGRESS_CHECK_RE = /stories_progress_status_check/i;
 const PROGRESS_WARNING = 'Truyện đã lưu nhưng "Tình trạng" bị bỏ trống vì không khớp ràng buộc stories_progress_status_check của database. Kiểm tra danh sách giá trị cho phép của cột progress_status trong Supabase (Database → stories → Check constraints) và cập nhật lại form.';
 
+// Map mọi giá trị (kể cả legacy tiếng Việt) về enum tiếng Anh của DB;
+// không nhận diện được / chuỗi rỗng -> NULL (CHECK luôn chấp nhận NULL).
 function normalizeProgress(v) {
-  const t = (v || '').trim();
-  return t || null; // '' -> NULL (CHECK luôn chấp nhận NULL)
+  return toProgressValue(v) || null;
 }
 
 function isProgressCheckError(error) {

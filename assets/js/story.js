@@ -14,7 +14,7 @@ import {
   fetchComments, createComment, deleteComment,
 } from './api.js';
 import {
-  escapeHtml, readUrl, formatViews, timeAgo,
+  escapeHtml, readUrl, formatViews, timeAgo, progressInfo, toProgressValue,
   isFollowed, toggleFollow, isNominated, toggleNominated, getProgressFor,
 } from './utils.js';
 
@@ -49,15 +49,16 @@ function coverHtml(story) {
          onerror="this.classList.add('hidden');" />`;
 }
 
-// Tag viên thuốc tình trạng: Hoàn thành = xanh lá trầm, Đang ra = hổ phách
+// Tag viên thuốc tình trạng: hoàn thành = xanh lá trầm, đang ra = hổ phách
 function progressTag(value) {
   if (!value) return '';
-  const cls = value === 'Hoàn thành'
+  const key = toProgressValue(value);
+  const cls = key === 'completed'
     ? 'bg-emerald-700/15 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400'
-    : value === 'Đang ra'
+    : key === 'ongoing'
       ? 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400'
       : 'bg-stone-500/15 text-stone-600 dark:text-stone-300';
-  return `<span class="rounded-full px-3 py-1 text-xs font-semibold ${cls}">${escapeHtml(value)}</span>`;
+  return `<span class="rounded-full px-3 py-1 text-xs font-semibold ${cls}">${escapeHtml(progressInfo(value).label)}</span>`;
 }
 
 function renderStory(story, chapters) {

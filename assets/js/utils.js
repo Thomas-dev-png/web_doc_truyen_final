@@ -104,6 +104,39 @@ export function formatBytes(bytes) {
 // ============================================================
 export const GENRES = ['Tiên hiệp', 'Đô thị', 'Ngôn tình', 'Huyền huyễn', 'Kiếm hiệp', 'Tự sáng tác', 'Khác'];
 
+// ------------------------------------------------------------
+// progress_status trong DB là enum tiếng Anh theo CHECK constraint
+// stories_progress_status_check: 'ongoing' | 'completed' | 'paused'.
+// UI luôn hiển thị tiếng Việt; dữ liệu legacy tiếng Việt cũng map được.
+// ------------------------------------------------------------
+const PROGRESS_LABELS = {
+  ongoing: { label: 'Đang ra', cls: 'bg-[#b85c48]/90' },
+  completed: { label: 'Hoàn thành', cls: 'bg-emerald-600/90' },
+  paused: { label: 'Tạm dừng', cls: 'bg-stone-500/90' },
+};
+
+const PROGRESS_LEGACY = {
+  'đang ra': 'ongoing',
+  'đang tiến hành': 'ongoing',
+  'hoàn thành': 'completed',
+  'hoàn tất': 'completed',
+  full: 'completed',
+  'tạm dừng': 'paused',
+  'tạm hoãn': 'paused',
+};
+
+// Chuỗi bất kỳ -> giá trị enum hợp lệ cho DB ('' nếu không nhận diện được)
+export function toProgressValue(value) {
+  const key = (value || '').trim().toLowerCase();
+  if (key in PROGRESS_LABELS) return key;
+  return PROGRESS_LEGACY[key] || '';
+}
+
+// Giá trị DB/legacy -> { label tiếng Việt, class màu badge }
+export function progressInfo(value) {
+  return PROGRESS_LABELS[toProgressValue(value)] || { label: (value || '').trim(), cls: 'bg-stone-500/90' };
+}
+
 // Định dạng lượt xem: 930 -> "930", 12400 -> "12.4k", 1300000 -> "1.3M"
 export function formatViews(n) {
   const v = Number(n) || 0;
