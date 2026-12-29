@@ -45,6 +45,9 @@ const els = {
   bottom: document.getElementById('reader-bottom'),
 };
 
+// Thanh tiến độ cuộn (read.html)
+const progressBar = document.getElementById('reading-progress');
+
 // ------------------------- Tùy chọn nền / cỡ chữ -------------------------
 
 function applyTheme() {
@@ -82,6 +85,34 @@ function setFont(size) {
   localStorage.setItem(FONT_KEY, String(state.fontSize));
   applyFont();
 }
+
+// ------------------------- Thanh tiến độ cuộn -------------------------
+
+function updateReadingProgress() {
+  if (!progressBar) return;
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  const progress = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+  progressBar.style.transform = `scaleX(${progress})`;
+}
+
+window.addEventListener('scroll', updateReadingProgress, { passive: true });
+window.addEventListener('resize', updateReadingProgress);
+window.addEventListener('load', updateReadingProgress);
+
+// ------------------------- Phím tắt chuyển chương -------------------------
+
+function goToSiblingChapter(offset) {
+  const target = state.chapters[state.index + offset];
+  if (target) window.location.href = readUrl(storyId, target.id);
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const tag = e.target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); goToSiblingChapter(-1); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); goToSiblingChapter(1); }
+});
 
 // ------------------------- Render -------------------------
 
@@ -165,6 +196,7 @@ function renderBottom() {
       <a href="${storyUrl(storyId)}" class="text-sm opacity-70 hover:opacity-100">Danh sách chương</a>
       <div>${navLink(next, 'Chương sau →')}</div>
     </div>
+    <p class="mt-3 text-center text-xs opacity-50">Mẹo: bấm phím ← → để chuyển chương nhanh</p>
   `;
 }
 
@@ -213,6 +245,7 @@ async function init() {
   renderTop();
   renderChapter();
   renderBottom();
+  updateReadingProgress();
 }
 
 init();

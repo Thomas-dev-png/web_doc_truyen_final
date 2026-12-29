@@ -46,11 +46,19 @@ function coverHtml(story) {
 }
 
 function renderCard(story) {
+  // Huy hiệu số chương (fetchStories đếm qua embed chapters(count);
+  // nếu DB chưa có quan hệ thì chapterCount = null -> ẩn huy hiệu)
+  const count = story.chapterCount;
+  const badge = Number.isInteger(count) && count > 0
+    ? `<span class="absolute bottom-2 right-2 z-10 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">${count} chương</span>`
+    : '';
+
   return `
     <a href="${storyUrl(story.id)}" class="group block">
       <div class="relative aspect-[3/4] overflow-hidden rounded-xl border border-stone-200 bg-stone-100 shadow-sm transition duration-200
                   group-hover:-translate-y-1 group-hover:shadow-lg dark:border-stone-700 dark:bg-stone-800">
         ${coverHtml(story)}
+        ${badge}
       </div>
       <h3 class="mt-2.5 line-clamp-2 font-semibold leading-snug text-stone-800 transition group-hover:text-amber-700 dark:text-stone-100 dark:group-hover:text-amber-400">${escapeHtml(story.title)}</h3>
       <p class="mt-0.5 line-clamp-2 text-sm text-stone-500 dark:text-stone-400">${escapeHtml(story.description || '')}</p>
@@ -155,7 +163,9 @@ async function loadStories() {
     return;
   }
 
-  renderGrid(stories);
+  // Chuẩn bị số chương cho huy hiệu trên card (embed chapters(count))
+  const enriched = stories.map((s) => ({ ...s, chapterCount: s.chapters?.[0]?.count ?? null }));
+  renderGrid(enriched);
   renderMeta(count);
   renderPagination(state.page, total);
 }

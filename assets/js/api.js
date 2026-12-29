@@ -11,26 +11,35 @@ import { supabase } from './config.js';
 
 // ============================================================
 // TRUYỆN — danh sách trang chủ (chỉ 'published')
+// Kèm số chương mỗi truyện qua embed `chapters(count)`. Nếu quan hệ
+// chapters.story_id -> stories.id chưa có (chưa chạy SQL mục 2.2 của
+// quytrinh.md) thì tự thử lại không đếm — danh sách vẫn hoạt động,
+// chỉ ẩn huy hiệu số chương.
 // ============================================================
+const STORY_COLS = 'id, title, description, cover_url, author_id, status';
+
 export async function fetchStories({ search = '', page = 1, pageSize = 12 } = {}) {
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
 
-  let query = supabase
-    .from('stories')
-    .select('id, title, description, cover_url, author_id, status', { count: 'exact' })
-    .eq('status', 'published');
+  const buildQuery = (cols) => {
+    let query = supabase.from('stories').select(cols, { count: 'exact' }).eq('status', 'published');
 
-  const keyword = search.trim();
-  if (keyword) {
-    // Escape ký tự đặc biệt của LIKE (%, _, \) để tìm kiếm đúng nghĩa đen.
-    const escaped = keyword.replace(/[\\%_]/g, (c) => `\\${c}`);
-    query = query.ilike('title', `%${escaped}%`);
+    const keyword = search.trim();
+    if (keyword) {
+      // Escape ký tự đặc biệt của LIKE (%, _, \) để tìm kiếm đúng nghĩa đen.
+      const escaped = keyword.replace(/[\\%_]/g, (c) => `\\${c}`);
+      query = query.ilike('title', `%${escaped}%`);
+    }
+
+    return query.order('title', { ascending: true }).range(from, to);
+  };
+
+  let { data, error, count } = await buildQuery(`${STORY_COLS}, chapters(count)`);
+  if (error) {
+    ({ data, error, count } = await buildQuery(STORY_COLS));
   }
 
-  query = query.order('title', { ascending: true }).range(from, to);
-
-  const { data, error, count } = await query;
   return { stories: data ?? [], count: count ?? 0, error };
 }
 
