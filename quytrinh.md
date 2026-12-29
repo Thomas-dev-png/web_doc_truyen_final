@@ -224,6 +224,7 @@ Schema + policies nằm trong **`sql/comments.sql`** (schema khớp code trong `
 | 30 | Nhận diện vai trò | Header: admin thấy nút **👑 ADMIN** (viền vàng kim trên nền nhấn), tác giả đã duyệt thấy **✍️ Sáng tác**; `admin.html` hiển thị tiêu đề riêng (Trung tâm Quản trị / Phòng Sáng Tác) + badge vai trò |
 | 31 | Cô lập dữ liệu tác giả | `fetchStoriesForAdmin({ authorId })` lọc `author_id` server-side; client lọc chặt thêm; **admin** chuyển đổi **"Truyện của tôi" / "Tất cả truyện trên web"** (kèm email người đăng) |
 | 32 | Phòng soạn thảo chương | **Writer toàn màn hình**: số chương + tiêu đề lớn + vùng soạn serif rộng, **Tab thụt lề**; thanh công cụ: **đếm từ + thời gian đọc** (~220 từ/phút), **✨ Chuẩn hóa đoạn văn**, **Soạn thảo/Xem trước**, **tự lưu nháp localStorage `tvc_chapter_draft`** (mỗi 0.8s, khôi phục khi mở lại, xóa khi lưu thành công) |
+| 33 | Fix CHECK constraint | DB có ràng buộc `stories_progress_status_check` — `''` luôn vi phạm CHECK nên chuẩn hóa `'' → NULL` trước khi ghi; nếu giá trị không nằm trong danh sách cho phép → **retry 1 lần không gửi progress_status** (NULL luôn qua CHECK) để truyện vẫn lưu được + toast cảnh báo cho admin (xem `normalizeProgress`/`PROGRESS_WARNING` trong `api.js`) |
 
 ## 6. User Flows
 1. **Độc giả (Guest / Reader):**

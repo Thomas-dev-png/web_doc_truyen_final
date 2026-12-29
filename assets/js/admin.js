@@ -648,12 +648,18 @@ els.storyForm.addEventListener('submit', async (e) => {
     fields.cover_url = cover.existingUrl;
   }
 
-  const { error } = id ? await updateStory(id, fields) : await createStory(fields);
+  const { error, warning } = id ? await updateStory(id, fields) : await createStory(fields);
   setStorySaving(false);
   if (error) {
-    showFormError(els.storyFormError, error.message);
+    const hint = /stories_progress_status_check/i.test(error.message)
+      ? ' — giá trị "Tình trạng" không nằm trong danh sách cho phép của database (stories_progress_status_check).'
+      : /stories_status_check/i.test(error.message)
+        ? ' — giá trị "Trạng thái" không nằm trong danh sách cho phép của database (stories_status_check).'
+        : '';
+    showFormError(els.storyFormError, `${error.message}${hint}`);
     return;
   }
+  if (warning) toast(warning);
   closeModal('story-modal');
   toast(id ? 'Đã cập nhật truyện.' : 'Đã thêm truyện.');
   await loadStories();

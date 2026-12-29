@@ -89,6 +89,25 @@ export async function fetchStoriesForAdmin({ authorId = null } = {}) {
   return { stories: data ?? [], error };
 }
 
+// ------------------------------------------------------------
+// progress_status có CHECK constraint trong DB (stories_progress_status_check).
+// - Chuỗi rỗng '' luôn VI PHẠM CHECK (CHECK chỉ chấp nhận NULL, không chấp nhận
+//   '') -> chuẩn hóa '' thành NULL trước khi ghi.
+// - Nếu giá trị không nằm trong danh sách cho phép của DB -> retry 1 lần KHÔNG
+//   gửi progress_status để truyện vẫn lưu được, kèm cảnh báo cho admin.
+// ------------------------------------------------------------
+const PROGRESS_CHECK_RE = /stories_progress_status_check/i;
+const PROGRESS_WARNING = 'Truyện đã lưu nhưng "Tình trạng" bị bỏ trống vì không khớp ràng buộc stories_progress_status_check của database. Kiểm tra danh sách giá trị cho phép của cột progress_status trong Supabase (Database → stories → Check constraints) và cập nhật lại form.';
+
+function normalizeProgress(v) {
+  const t = (v || '').trim();
+  return t || null; // '' -> NULL (CHECK luôn chấp nhận NULL)
+}
+
+function isProgressCheckError(error) {
+  return !!error && PROGRESS_CHECK_RE.test(error.message || '');
+}
+
 export async function createStory({
   title, description, cover_url, status = 'published',
   author_name = '', genre = '', progress_status = '',
@@ -96,20 +115,26 @@ export async function createStory({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { story: null, error: new Error('Chưa đăng nhập.') };
 
-  const { data, error } = await supabase
-    .from('stories')
-    .insert({
-      title: title.trim(),
-      description: (description || '').trim(),
-      cover_url: (cover_url || '').trim(),
-      status,
-      author_name: (author_name || '').trim(),
-      genre: (genre || '').trim(),
-      progress_status: (progress_status || '').trim(),
-      author_id: user.id, // RLS insert yêu cầu author_id = auth.uid()
-    })
-    .select()
-    .maybeSingle();
+  const payload = {
+    title: title.trim(),
+    description: (description || '').trim(),
+    cover_url: (cover_url || '').trim(),
+    status,
+    author_name: (author_name || '').trim(),
+    genre: (genre || '').trim(),
+    progress_status: normalizeProgress(progress_status),
+    author_id: user.id, // RLS insert yêu cầu author_id = auth.uid()
+  };
+  let { data, error } = await supabase.from('stories').insert(payload)
+    .select().maybeSingle();
+  if (payload.progress_status && isProgressCheckError(error)) {
+    // Giá trị không nằm trong CHECK constraint -> retry KHÔNG gửi
+    // progress_status (NULL luôn qua CHECK) để truyện vẫn được lưu.
+    const retry = await supabase.from('stories').insert({ ...payload, progress_status: null })
+      .select().maybeSingle();
+    if (!retry.error) return { story: retry.data, error: null, warning: PROGRESS_WARNING };
+    ({ data, error } = retry);
+  }
   return { story: data, error };
 }
 
@@ -121,14 +146,24 @@ export async function updateStory(id, fields) {
   if ('status' in fields) payload.status = fields.status;
   if ('author_name' in fields) payload.author_name = (fields.author_name || '').trim();
   if ('genre' in fields) payload.genre = (fields.genre || '').trim();
-  if ('progress_status' in fields) payload.progress_status = (fields.progress_status || '').trim();
+  if ('progress_status' in fields) payload.progress_status = normalizeProgress(fields.progress_status);
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('stories')
     .update(payload)
     .eq('id', id)
     .select()
     .maybeSingle();
+  if (payload.progress_status && isProgressCheckError(error)) {
+    const retry = await supabase
+      .from('stories')
+      .update({ ...payload, progress_status: null })
+      .eq('id', id)
+      .select()
+      .maybeSingle();
+    if (!retry.error) return { story: retry.data, error: null, warning: PROGRESS_WARNING };
+    ({ data, error } = retry);
+  }
   return { story: data, error };
 }
 
