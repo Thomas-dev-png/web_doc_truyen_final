@@ -21,9 +21,12 @@
   <!-- Tailwind CSS qua CDN (không cần build) -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>tailwind.config = { darkMode: 'class' };</script>
+  <style>
+    html, body { overflow-x: hidden; max-width: 100%; }
+  </style>
 </head>
 
-<body class="flex min-h-screen items-center justify-center bg-stone-50 px-4 py-10 transition-colors dark:bg-[#121212]">
+<body class="flex min-h-screen items-center justify-center overflow-x-hidden bg-stone-50 px-4 py-10 transition-colors dark:bg-[#121212]">
   <div class="w-full max-w-md">
     <!-- Thương hiệu -->
     <div class="mb-6 text-center">

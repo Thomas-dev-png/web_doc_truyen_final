@@ -54,9 +54,12 @@
       50% { opacity: .75; transform: scale(1.05); }
     }
   </style>
+  <style>
+    html, body { overflow-x: hidden; max-width: 100%; }
+  </style>
 </head>
 
-<body class="flex min-h-screen flex-col bg-stone-50 text-stone-800 transition-colors dark:bg-[#121212] dark:text-stone-100">
+<body class="flex min-h-screen flex-col overflow-x-hidden bg-stone-50 text-stone-800 transition-colors dark:bg-[#121212] dark:text-stone-100">
   <!-- Thanh tiến độ cuộn (read.js cập nhật theo % đã đọc) -->
   <div id="reading-progress" class="fixed left-0 top-0 z-[60] h-0.5 w-full origin-left bg-gradient-to-r from-[#b85c48] via-[#c96a55] to-[#d98b76]" style="transform: scaleX(0);"></div>
 
@@ -93,26 +96,29 @@
         <div id="mp-cover-fallback"
              class="h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#d1745f] to-[#b85c48] text-lg text-white ring-1 ring-black/10"
              style="display:flex"><svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg></div>
-        <div class="hidden w-40 min-w-0 shrink-0 lg:block">
-          <p id="mp-chapter" class="truncate text-xs font-semibold">—</p>
-          <p id="mp-story" class="truncate text-[11px] opacity-60">—</p>
+        <div id="mp-meta" title="Mở Chế độ Đĩa Than"
+             class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 lg:w-40 lg:flex-none lg:shrink-0">
+          <div class="min-w-0 flex-1">
+            <p id="mp-chapter" class="truncate text-xs font-semibold">—</p>
+            <p id="mp-story" class="truncate text-[11px] opacity-60">—</p>
+          </div>
         </div>
-        <div class="flex min-w-0 flex-1 items-center gap-2">
+        <div class="hidden min-w-0 flex-1 items-center gap-2 sm:flex">
           <input id="mp-progress" type="range" min="0" max="0" value="0" step="1"
                  class="min-w-0 flex-1 cursor-pointer" title="Bấm/kéo để nhảy tới câu bất kỳ" aria-label="Tiến độ đọc" />
           <span id="mp-progress-label" class="hidden whitespace-nowrap text-xs opacity-70 sm:block">—</span>
         </div>
         <div class="flex shrink-0 items-center gap-0.5 sm:gap-1">
           <button id="mp-back5" type="button"
-                  class="flex h-9 w-9 items-center justify-center rounded-full text-xs font-semibold transition hover:bg-black/5 dark:hover:bg-white/10" title="Lùi 5 câu" aria-label="Lùi 5 câu"><svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11.5 19 3 12 11.5 5"/><polygon points="20.5 19 12 12 20.5 5"/></svg></button>
+                  class="hidden h-9 w-9 items-center justify-center rounded-full text-xs font-semibold transition hover:bg-black/5 dark:hover:bg-white/10 sm:flex" title="Lùi 5 câu" aria-label="Lùi 5 câu"><svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11.5 19 3 12 11.5 5"/><polygon points="20.5 19 12 12 20.5 5"/></svg></button>
           <button id="mp-play" type="button"
                   class="flex h-10 w-10 items-center justify-center rounded-full bg-[#b85c48] text-white shadow-[0_6px_20px_rgba(184,92,72,0.55)] ring-1 ring-white/25 transition hover:shadow-[0_8px_26px_rgba(184,92,72,0.65)] hover:bg-[#a04f3d]" title="Phát / Tạm dừng"><svg data-icon-play class="h-5 w-5 translate-x-[2px]" viewBox="0 0 24 24" fill="#ffffff" stroke="#ffffff" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><polygon points="7 4.5 19.5 12 7 19.5"/></svg><svg data-icon-pause class="hidden h-5 w-5" viewBox="0 0 24 24" fill="#ffffff" stroke="#ffffff" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4.5" width="4" height="15" rx="1.6"/><rect x="14" y="4.5" width="4" height="15" rx="1.6"/></svg></button>
           <button id="mp-fwd5" type="button"
-                  class="flex h-9 w-9 items-center justify-center rounded-full text-xs font-semibold transition hover:bg-black/5 dark:hover:bg-white/10" title="Tiến 5 câu" aria-label="Tiến 5 câu"><svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12.5 5 21 12 12.5 19"/><polygon points="3.5 5 12 12 3.5 19"/></svg></button>
+                  class="hidden h-9 w-9 items-center justify-center rounded-full text-xs font-semibold transition hover:bg-black/5 dark:hover:bg-white/10 sm:flex" title="Tiến 5 câu" aria-label="Tiến 5 câu"><svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12.5 5 21 12 12.5 19"/><polygon points="3.5 5 12 12 3.5 19"/></svg></button>
           <button id="mp-rate" type="button"
-                  class="min-w-[2.6rem] rounded-full px-1 py-1.5 text-xs font-semibold transition hover:bg-black/5 dark:hover:bg-white/10" title="Đổi tốc độ đọc">1x</button>
+                  class="hidden min-w-[2.6rem] rounded-full px-1 py-1.5 text-xs font-semibold transition hover:bg-black/5 dark:hover:bg-white/10 sm:flex" title="Đổi tốc độ đọc">1x</button>
           <button id="mp-expand" type="button"
-                  class="flex h-9 w-9 items-center justify-center rounded-full text-sm transition hover:bg-black/5 dark:hover:bg-white/10" title="Mở Chế độ Đĩa Than" aria-label="Mở Chế độ Đĩa Than"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>
+                  class="hidden h-9 w-9 items-center justify-center rounded-full text-sm transition hover:bg-black/5 dark:hover:bg-white/10 sm:flex" title="Mở Chế độ Đĩa Than" aria-label="Mở Chế độ Đĩa Than"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>
           <button id="mp-close" type="button"
                   class="flex h-9 w-9 items-center justify-center rounded-full text-sm transition hover:bg-black/5 dark:hover:bg-white/10" title="Dừng & đóng thanh nghe" aria-label="Dừng & đóng thanh nghe"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
         </div>

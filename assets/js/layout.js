@@ -43,6 +43,8 @@ const ICON_SUN = svgIcon('sun', 'h-4 w-4 dark:hidden');
 const ICON_MOON = svgIcon('moon', 'hidden h-4 w-4 dark:block');
 const ICON_SEARCH = svgIcon('search', 'pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400');
 const ICON_LOGOUT = svgIcon('logout', 'h-4 w-4');
+const ICON_MENU = svgIcon('menu', 'h-5 w-5');
+const ICON_CLOSE = svgIcon('x', 'h-5 w-5');
 
 // Menu lọc nhanh (khớp danh sách thể loại trong utils.js GENRES)
 const HEADER_GENRES = ['Tiên hiệp', 'Đô thị', 'Ngôn tình', 'Huyền huyễn', 'Tự sáng tác'];
@@ -58,6 +60,10 @@ const PRESENCE_SID_KEY = 'tvc_presence_sid';
 
 const onlineCallbacks = new Set();
 let onlineState = {}; // presence key -> tracked state
+
+// Danh tính hiện tại trên header (dùng cả cho vùng desktop và drawer mobile)
+let authCache = { user: null, profile: null, isAdmin: false, canManage: false, name: '', emailMasked: '' };
+let mobileMenuOpen = false;
 
 function onlineList() {
   return Object.entries(onlineState)
@@ -154,14 +160,14 @@ export async function mountHeader(opts = {}) {
           <span class="bg-gradient-to-r from-[#b85c48] via-[#d1745f] to-[#f59e0b] bg-clip-text text-xl font-bold tracking-wide text-transparent" style="font-family:'Playfair Display','Noto Serif',Georgia,serif">Tài Văn Các</span>
         </a>
 
-        <nav class="hidden lg:flex items-center gap-0.5">${nav}</nav>
+        <nav class="hidden md:flex items-center gap-0.5">${nav}</nav>
 
         <div class="flex-1"></div>
 
         ${
           search
             ? `
-        <form id="search-form" class="hidden shrink-0 sm:block" role="search">
+        <form id="search-form" class="hidden shrink-0 md:block" role="search">
           <div class="relative">
             ${ICON_SEARCH}
             <input id="search-input" type="search" placeholder="Tìm truyện..."
@@ -180,13 +186,36 @@ export async function mountHeader(opts = {}) {
         </button>
 
         <div id="auth-area" class="flex shrink-0 items-center gap-2 text-sm">Đang tải...</div>
+
+        <button type="button" id="menu-toggle" aria-label="Mở menu" aria-expanded="false" aria-controls="mobile-menu" title="Menu"
+                class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-200 text-stone-600 shadow-sm transition hover:shadow-md hover:text-[#b85c48] hover:bg-stone-100 md:hidden dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">
+          ${ICON_MENU}
+        </button>
       </div>
 
-      <nav class="flex items-center gap-0.5 overflow-x-auto pb-2 lg:hidden">${nav}</nav>
+      <!-- Mobile Menu Drawer: thả xuống dưới header, chỉ hiện trên điện thoại -->
+      <div id="mobile-menu-backdrop" class="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm md:hidden transition-opacity duration-200 opacity-0 pointer-events-none"></div>
+      <div id="mobile-menu" class="md:hidden transition-all duration-200 ease-out opacity-0 -translate-y-2 pointer-events-none">
+        <div class="mx-auto max-w-6xl px-4 pb-4 pt-2">
+          <div id="mobile-menu-content" class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xl dark:border-white/10 dark:bg-[#1c1c1c]">
+            <div class="flex items-center justify-between border-b border-stone-200 px-4 py-2.5 dark:border-white/10">
+              <span class="text-sm font-semibold text-stone-700 dark:text-stone-200">Menu</span>
+              <button type="button" id="mobile-menu-close" aria-label="Đóng menu"
+                      class="flex h-8 w-8 items-center justify-center rounded-full text-stone-500 transition hover:bg-stone-100 hover:text-[#b85c48] dark:hover:bg-white/5">${ICON_CLOSE}</button>
+            </div>
+            <div class="p-4">
+              <div id="mobile-menu-body">Đang tải...</div>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>`;
 
   // Nút Sáng/Tối — lưu lựa chọn vào localStorage (theme.js)
   document.getElementById('theme-toggle')?.addEventListener('click', () => toggleSiteTheme());
+
+  // Menu Mobile (Hamburger) — drawer thả xuống trên điện thoại (<768px)
+  bindMobileMenu(opts);
 
   // Presence online: mọi trang đều track (email/khách + trang đang xem)
   trackPresence();
@@ -211,9 +240,11 @@ async function renderAuthInto(container) {
 
   const user = await getCurrentUser();
   if (!user) {
+    authCache = { user: null, profile: null, isAdmin: false, canManage: false, name: '', emailMasked: '' };
     container.innerHTML = `
       <a href="login.html" class="rounded-full px-2.5 py-1.5 font-medium text-stone-600 transition hover:text-[#b85c48] dark:text-stone-300">Đăng nhập</a>
       <a href="login.html?mode=signup" class="rounded-full bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-[0_4px_16px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d] hover:shadow-[0_6px_22px_rgba(184,92,72,0.55)]">Đăng ký</a>`;
+    if (mobileMenuOpen) renderMobileMenu();
     return;
   }
 
@@ -224,25 +255,30 @@ async function renderAuthInto(container) {
 
   const role = profile?.role ?? 'reader';
   const canManage = role === 'admin' || (role === 'author' && profile?.is_approved === true);
-  const { name } = formatUserIdentity(profile, user.email || '');
-  const emailMasked = formatUserIdentity(profile, user.email || '').email;
+  const identity = formatUserIdentity(profile, user.email || '');
+  const name = identity.name;
+  const emailMasked = identity.email;
   const isAdmin = role === 'admin';
 
+  // Lưu cache để drawer mobile dùng + re-render drawer nếu đang mở
+  authCache = { user, profile, isAdmin, canManage, name, emailMasked };
+
+  // Mobile (<768px): chỉ avatar thu gọn; desktop: badge + avatar + tên + đăng xuất
   container.innerHTML = `
     ${isAdmin
-      ? `<a href="admin.html" class="inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-[0_3px_14px_rgba(245,158,11,0.4)] ring-1 ring-amber-200/40 transition hover:bg-[#a04f3d]">${svgIcon('crown', 'h-3.5 w-3.5')} ADMIN</a>`
+      ? `<a href="admin.html" class="hidden items-center gap-1 rounded-full border border-amber-300/80 bg-[#b85c48] px-3 py-1.5 font-semibold text-white shadow-[0_3px_14px_rgba(245,158,11,0.4)] ring-1 ring-amber-200/40 transition hover:bg-[#a04f3d] md:inline-flex">${svgIcon('crown', 'h-3.5 w-3.5')} ADMIN</a>`
       : canManage
-        ? `<a href="admin.html" class="inline-flex items-center gap-1 rounded-full bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-[0_4px_16px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d]">${svgIcon('pen', 'h-3.5 w-3.5')} Sáng tác</a>`
+        ? `<a href="admin.html" class="hidden items-center gap-1 rounded-full bg-[#b85c48] px-3 py-1.5 font-semibold text-white shadow-[0_4px_16px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d] md:inline-flex">${svgIcon('pen', 'h-3.5 w-3.5')} Sáng tác</a>`
         : ''}
     <a href="profile.html" aria-label="Tài khoản" title="Tài khoản (${emailMasked || name})"
-       class="flex items-center gap-1.5 rounded-full py-1 pl-0.5 pr-2 transition hover:bg-white/5 dark:hover:bg-white/5">
+       class="flex items-center rounded-full py-1 pl-0.5 pr-2 transition hover:bg-white/5 dark:hover:bg-white/5">
       ${avatarHtml(profile, user.email || '', { size: 'h-8 w-8', ringGold: isAdmin })}
-      <span class="max-w-[7rem] truncate text-sm font-medium text-stone-700 dark:text-stone-200">${escapeHtml(name)}</span>
+      <span class="hidden max-w-[7rem] truncate text-sm font-medium text-stone-700 dark:text-stone-200 md:inline">${escapeHtml(name)}</span>
     </a>
     <button type="button" id="logout-btn" title="Đăng xuất" aria-label="Đăng xuất"
-      class="flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 text-stone-500 transition
+      class="hidden h-9 w-9 items-center justify-center rounded-full border border-stone-200 text-stone-500 transition
              hover:border-red-200 hover:bg-red-50 hover:text-red-600
-             dark:border-white/10 dark:text-stone-400 dark:hover:border-red-900 dark:hover:bg-red-950 dark:hover:text-red-400">
+             dark:border-white/10 dark:text-stone-400 dark:hover:border-red-900 dark:hover:bg-red-950 dark:hover:text-red-400 md:inline-flex">
       ${ICON_LOGOUT}
     </button>`;
 
@@ -250,10 +286,115 @@ async function renderAuthInto(container) {
     await signOut();
     window.location.reload();
   });
+
+  if (mobileMenuOpen) renderMobileMenu();
 }
 
-// Tải lại vùng đăng nhập (avatar/tên) trên header — profile.js dùng sau khi
-// người dùng đổi avatar/tên để header sync ngay không cần reload trang.
+// Nội dung drawer Mobile: thẻ tài khoản + tìm kiếm + thể loại + đăng xuất
+function renderMobileMenu() {
+  const body = document.getElementById('mobile-menu-body');
+  if (!body) return;
+  const { user, profile, isAdmin, canManage, name, emailMasked } = authCache;
+
+  if (!user) {
+    body.innerHTML = `
+      <div class="flex flex-col gap-2">
+        <a href="login.html" class="rounded-lg border border-stone-300 px-4 py-2.5 text-center text-sm font-medium text-stone-700 transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/10 dark:text-stone-300">Đăng nhập</a>
+        <a href="login.html?mode=signup" class="rounded-lg bg-[#b85c48] px-4 py-2.5 text-center text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">Đăng ký</a>
+      </div>
+      ${searchFormHtml()}
+      <nav class="mt-3 flex flex-col gap-0.5">${navItemsHtml('')}</nav>
+    `;
+    bindMobileSearch(body, window._headerOnSearch);
+    return;
+  }
+
+  body.innerHTML = `
+    <div class="flex items-center gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3 dark:border-white/10 dark:bg-white/5">
+      ${avatarHtml(profile, user.email || '', { size: 'h-11 w-11', ringGold: isAdmin })}
+      <div class="min-w-0 flex-1">
+        <p class="flex items-center gap-1.5 truncate font-semibold text-stone-800 dark:text-stone-100">
+          ${escapeHtml(name)}
+          ${isAdmin
+            ? `<span class="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-300/80 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">${svgIcon('crown', 'h-3 w-3')} ADMIN</span>`
+            : canManage
+              ? `<span class="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#b85c48] px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">${svgIcon('pen', 'h-3 w-3')} SÁNG TÁC</span>`
+              : ''}
+        </p>
+        <p class="truncate text-xs text-stone-400">${escapeHtml(emailMasked || '')}</p>
+      </div>
+    </div>
+    ${isAdmin || canManage
+      ? `<a href="admin.html" class="mt-3 block rounded-lg bg-[#b85c48] px-4 py-2.5 text-center text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">${svgIcon('pen', 'h-4 w-4')} Vào trang quản lý</a>`
+      : ''}
+    ${searchFormHtml()}
+    <nav class="mt-3 flex flex-col gap-0.5">${navItemsHtml('')}</nav>
+    <button type="button" id="mobile-logout-btn" class="mt-3 w-full rounded-lg border border-stone-200 px-4 py-2.5 text-sm font-medium text-red-600 transition hover:bg-red-50 dark:border-white/10 dark:hover:bg-red-950">${svgIcon('logout', 'h-4 w-4')} Đăng xuất</button>
+  `;
+
+  document.getElementById('mobile-logout-btn')?.addEventListener('click', async () => {
+    await signOut();
+    window.location.reload();
+  });
+  bindMobileSearch(body, window._headerOnSearch);
+}
+
+// Tìm kiếm trong drawer mobile (cùng logic submit như desktop)
+function searchFormHtml() {
+  return `
+    <form id="mobile-search-form" class="mt-3" role="search">
+      <div class="relative">
+        ${ICON_SEARCH}
+        <input id="mobile-search-input" type="search" placeholder="Tìm truyện..."
+               class="w-full rounded-full border border-stone-300 bg-white py-2 pl-9 pr-3 text-sm text-stone-800 transition placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100" />
+      </div>
+    </form>`;
+}
+
+function bindMobileSearch(scope, onSearch) {
+  const form = scope.querySelector('#mobile-search-form');
+  if (!form) return;
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = scope.querySelector('#mobile-search-input').value.trim();
+    if (typeof onSearch === 'function') onSearch(q);
+    else window.location.href = 'index.html' + (q ? `?search=${encodeURIComponent(q)}` : '');
+  });
+}
+
+// Điều khiển mở/đóng drawer Mobile (Hamburger)
+function bindMobileMenu(opts) {
+  const toggle = document.getElementById('menu-toggle');
+  const close = document.getElementById('mobile-menu-close');
+  const backdrop = document.getElementById('mobile-menu-backdrop');
+  const menu = document.getElementById('mobile-menu');
+  if (!toggle || !menu) return;
+
+  window._headerOnSearch = opts?.onSearch;
+
+  const open = () => {
+    mobileMenuOpen = true;
+    menu.classList.remove('opacity-0', '-translate-y-2', 'pointer-events-none');
+    menu.classList.add('opacity-100', 'translate-y-0');
+    backdrop.classList.remove('opacity-0', 'pointer-events-none');
+    backdrop.classList.add('opacity-100');
+    toggle.setAttribute('aria-expanded', 'true');
+    renderMobileMenu();
+  };
+  const closeMenu = () => {
+    mobileMenuOpen = false;
+    menu.classList.remove('opacity-100', 'translate-y-0');
+    menu.classList.add('opacity-0', '-translate-y-2', 'pointer-events-none');
+    backdrop.classList.remove('opacity-100');
+    backdrop.classList.add('opacity-0', 'pointer-events-none');
+    toggle.setAttribute('aria-expanded', 'false');
+  };
+  toggle.addEventListener('click', () => { mobileMenuOpen ? closeMenu() : open(); });
+  close?.addEventListener('click', closeMenu);
+  backdrop?.addEventListener('click', closeMenu);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && mobileMenuOpen) closeMenu(); });
+}
+
 export function refreshHeaderAuth() {
   renderAuthInto(document.getElementById('auth-area'));
 }
