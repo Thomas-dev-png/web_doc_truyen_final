@@ -2,9 +2,9 @@
 // assets/js/story.js  —  logic trang chi tiết truyện (story.html?id=...)
 // - Hero truyện (card tối #1c1c1c): ảnh bìa có đổ bóng chiều sâu +
 //   tiêu đề lớn + badge trạng thái/thể loại, lưới Metadata 5 ô
-//   (✍️ Tác giả · 📅 Ngày đăng · 🔄 Cập nhật · 👁️ Lượt xem · 📚 Số chương),
+//   (Tác giả · Ngày đăng · Cập nhật · Lượt xem · Số chương — icon SVG),
 //   văn án thu gọn 4 dòng (Xem thêm/Thu gọn), hàng nút Đọc ngay/Đọc tiếp,
-//   🎧 Nghe tiếp, ♡ Theo dõi, 👍 Đề cử (localStorage)
+//   Nghe tiếp (tai nghe SVG), Theo dõi (tim SVG), Đề cử (localStorage)
 // - Đánh giá sao 1–5 (bảng story_ratings): điểm trung bình + hover chọn sao,
 //   upsert optimistic, khách bấm sao được mời đăng nhập
 // - Danh sách chương + nút đảo thứ tự (Cũ nhất/Mới nhất) + ngày đăng từng chương
@@ -19,7 +19,7 @@ import {
   fetchStoryRatings, upsertStoryRating, summarizeRatings,
 } from './api.js';
 import {
-  escapeHtml, readUrl, formatViews, timeAgo, progressInfo, toProgressValue, formatDate,
+  escapeHtml, readUrl, formatViews, timeAgo, progressInfo, toProgressValue, formatDate, svgIcon,
   isFollowed, toggleFollow, isNominated, toggleNominated, getProgressFor,
 } from './utils.js';
 
@@ -42,7 +42,7 @@ function coverHtml(story) {
   const fallback = `
     <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-stone-100 to-stone-200 text-stone-400 dark:from-white/10 dark:to-white/5">
       <span class="text-6xl font-serif font-bold opacity-70">${initial}</span>
-      <span class="text-2xl opacity-50" aria-hidden="true">📖</span>
+      ${svgIcon('book', 'h-10 w-10 opacity-50')}
     </div>`;
   if (!story.cover_url) return fallback;
   // Fallback TRƯỚC, ảnh SAU, cả hai absolute inset-0: ảnh luôn vẽ đè lên
@@ -76,7 +76,7 @@ function renderStory(story, chapters) {
 
   const tags = [
     progressTag(story.progress_status),
-    story.genre ? `<span class="rounded-full border border-stone-300 px-3 py-1 text-xs font-medium text-stone-600 dark:border-white/10 dark:text-stone-300">🏷️ ${escapeHtml(story.genre)}</span>` : '',
+    story.genre ? `<span class="inline-flex items-center gap-1.5 rounded-full border border-stone-300 px-3 py-1 text-xs font-medium text-stone-600 dark:border-white/10 dark:text-stone-300">${svgIcon('tag', 'h-3 w-3')} ${escapeHtml(story.genre)}</span>` : '',
     statusBadge,
   ].filter(Boolean).join('');
 
@@ -94,7 +94,7 @@ function renderStory(story, chapters) {
   const metaItem = (icon, label, value, valueCls = '') => `
     <div class="min-w-0 rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2.5 dark:border-white/10 dark:bg-white/5" title="${escapeHtml(value)}">
       <p class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-stone-400 dark:text-stone-500">
-        <span aria-hidden="true">${icon}</span>${label}
+        <span class="inline-flex shrink-0" aria-hidden="true">${icon}</span>${label}
       </p>
       <p class="mt-1 truncate text-sm font-semibold text-stone-800 dark:text-stone-100 ${valueCls}">${escapeHtml(value)}</p>
     </div>`;
@@ -121,11 +121,11 @@ function renderStory(story, chapters) {
       </div>
 
       <div class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        ${metaItem('✍️', 'Tác giả', authorName, 'text-[#b85c48] dark:text-[#d1745f]')}
-        ${metaItem('📅', 'Ngày đăng', publishedDate)}
-        ${metaItem('🔄', 'Cập nhật', updatedDate)}
-        ${metaItem('👁️', 'Lượt xem', story.views != null ? formatViews(story.views) : '0')}
-        ${metaItem('📚', 'Tổng số chương', String(chapters.length))}
+        ${metaItem(svgIcon('pen', 'h-3.5 w-3.5'), 'Tác giả', authorName, 'text-[#b85c48] dark:text-[#d1745f]')}
+        ${metaItem(svgIcon('calendar', 'h-3.5 w-3.5'), 'Ngày đăng', publishedDate)}
+        ${metaItem(svgIcon('refresh', 'h-3.5 w-3.5'), 'Cập nhật', updatedDate)}
+        ${metaItem(svgIcon('eye', 'h-3.5 w-3.5'), 'Lượt xem', story.views != null ? formatViews(story.views) : '0')}
+        ${metaItem(svgIcon('layers', 'h-3.5 w-3.5'), 'Tổng số chương', String(chapters.length))}
       </div>
       ${updatedRel && updatedDate !== '—' ? `<p class="mt-2 text-right text-xs text-stone-400">Cập nhật ${escapeHtml(updatedRel)}</p>` : ''}
 
@@ -154,7 +154,7 @@ function setupDescToggle() {
   });
 }
 
-// Hàng nút: Đọc ngay/Đọc tiếp Chương X + 🎧 Nghe tiếp + Theo dõi + Đề cử
+// Hàng nút: Đọc ngay/Đọc tiếp Chương X + Nghe tiếp + Theo dõi + Đề cử (icon SVG)
 function renderActions() {
   const container = document.getElementById('story-actions');
   if (!container || !storyData.story) return;
@@ -168,12 +168,12 @@ function renderActions() {
 
   const primary = targetChapterId
     ? `<a href="${readUrl(story.id, targetChapterId)}"
-         class="inline-flex items-center gap-2 rounded-full bg-[#b85c48] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d] hover:shadow-md">
-         ${savedValid ? `▶ Đọc tiếp Chương ${saved.chapterNumber}` : '▶ Đọc ngay'}
+         class="inline-flex items-center gap-2 rounded-full bg-[#b85c48] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_6px_20px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d] hover:shadow-[0_8px_26px_rgba(184,92,72,0.55)]">
+         ${svgIcon('play', 'h-3.5 w-3.5 translate-x-[1px]')} ${savedValid ? `Đọc tiếp Chương ${saved.chapterNumber}` : 'Đọc ngay'}
        </a>
        <a href="${readUrl(story.id, targetChapterId)}&autoplay=1"
          class="inline-flex items-center gap-2 rounded-full border border-stone-300 px-5 py-2.5 text-sm font-medium text-stone-700 transition hover:bg-stone-100 dark:border-white/10 dark:text-stone-200 dark:hover:bg-white/5">
-         🎧 ${savedValid ? 'Nghe tiếp' : 'Nghe Audio'}
+         ${svgIcon('headphones', 'h-4 w-4')} ${savedValid ? 'Nghe tiếp' : 'Nghe Audio'}
        </a>`
     : '';
 
@@ -185,7 +185,7 @@ function renderActions() {
       class="inline-flex items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-medium transition ${followed
         ? 'border-[#b85c48] bg-[#b85c48]/10 text-[#b85c48]'
         : 'border-stone-300 text-stone-600 hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5'}">
-      ${followed ? '♥ Đã theo dõi' : '♡ Theo dõi'}
+      ${followed ? `${svgIcon('heart', 'h-4 w-4 fill-current')} Đã theo dõi` : `${svgIcon('heart', 'h-4 w-4')} Theo dõi`}
     </button>`;
 
   const nominateBtn = `
@@ -193,7 +193,7 @@ function renderActions() {
       class="inline-flex items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-medium transition ${nominated
         ? 'border-emerald-600 bg-emerald-600/10 text-emerald-700 dark:text-emerald-400'
         : 'border-stone-300 text-stone-600 hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5'}">
-      ${nominated ? '✅ Đã đề cử' : '👍 Đề cử'}
+      ${nominated ? `${svgIcon('check', 'h-4 w-4')} Đã đề cử` : `${svgIcon('thumbsUp', 'h-4 w-4')} Đề cử`}
     </button>`;
 
   container.innerHTML = primary + followBtn + nominateBtn;
@@ -224,10 +224,11 @@ function applyRatingsSummary() {
 // Sao trung bình hiển thị theo tỉ lệ % (vd 4.9 -> vàng 98%)
 function averageStarsHtml(average) {
   const pct = Math.max(0, Math.min(100, (Number(average) || 0) * 20));
+  const row = [1, 2, 3, 4, 5].map(() => svgIcon('star', 'h-5 w-5 shrink-0')).join('');
   return `
-    <span class="relative inline-block text-xl leading-none" role="img" aria-label="Điểm trung bình ${pct.toFixed(0)}%">
-      <span class="block whitespace-nowrap text-stone-300 dark:text-stone-600">★★★★★</span>
-      <span class="absolute left-0 top-0 block overflow-hidden whitespace-nowrap text-[#f59e0b]" style="width:${pct}%">★★★★★</span>
+    <span class="relative inline-flex" role="img" aria-label="Điểm trung bình ${pct.toFixed(0)}%">
+      <span class="flex gap-0.5 text-stone-300 dark:text-stone-600">${row}</span>
+      <span class="absolute inset-y-0 left-0 overflow-hidden" style="width:${pct}%"><span class="flex gap-0.5 text-[#f59e0b]">${row}</span></span>
     </span>`;
 }
 
@@ -253,12 +254,12 @@ function renderRating() {
       ? `<p class="mt-2 text-xs ${ratingState.noticeIsError ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'}">${escapeHtml(ratingState.notice)}</p>`
       : !ratingState.user
         ? `<p class="mt-2 text-xs text-stone-400"><a href="login.html?next=${encodeURIComponent(`story.html?id=${storyId || ''}`)}" class="font-semibold text-[#b85c48] hover:underline">Đăng nhập</a> để đánh giá truyện này.</p>`
-        : `<p class="mt-2 text-xs text-stone-400">${ratingState.myRating ? `Bạn đã đánh giá ${ratingState.myRating}★ — bấm sao khác để cập nhật.` : 'Di chuột để chọn sao, bấm để gửi đánh giá.'}</p>`;
+        : `<p class="mt-2 text-xs text-stone-400">${ratingState.myRating ? `Bạn đã đánh giá ${ratingState.myRating} sao — bấm sao khác để cập nhật.` : 'Di chuột để chọn sao, bấm để gửi đánh giá.'}</p>`;
 
   container.innerHTML = `
     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <p class="text-[11px] font-semibold uppercase tracking-wide text-stone-400 dark:text-stone-500">⭐ Đánh giá độc giả</p>
+        <p class="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-stone-400 dark:text-stone-500">${svgIcon('star', 'h-3.5 w-3.5 text-[#f59e0b]')} Đánh giá độc giả</p>
         <div class="mt-1.5 flex flex-wrap items-center gap-2">
           ${averageStarsHtml(ratingState.average)}
           <span class="text-lg font-bold text-stone-900 dark:text-white">${ratingState.available ? avgText : '—'}</span>
@@ -272,8 +273,8 @@ function renderRating() {
         <div id="rating-stars" class="mt-1 flex items-center gap-1" role="radiogroup" aria-label="Chọn số sao đánh giá">
           ${[1, 2, 3, 4, 5].map((i) => `
             <button type="button" data-rate-star="${i}" ${starsDisabled ? 'disabled' : ''}
-                    class="text-2xl text-stone-300 transition hover:text-[#f59e0b] disabled:cursor-not-allowed dark:text-stone-600"
-                    title="${i} sao" aria-label="${i} sao">★</button>`).join('')}
+                    class="p-0.5 text-stone-300 transition hover:text-[#f59e0b] disabled:cursor-not-allowed dark:text-stone-600"
+                    title="${i} sao" aria-label="${i} sao">${svgIcon('star', 'pointer-events-none h-6 w-6')}</button>`).join('')}
         </div>
         ${hintHtml}
       </div>
@@ -364,7 +365,7 @@ async function handleRateClick(value) {
     ratingState.notice = `Lỗi gửi đánh giá: ${error.message}`;
     ratingState.noticeIsError = true;
   } else {
-    ratingState.notice = `Đã lưu đánh giá ${value}★. Cảm ơn bạn!`;
+    ratingState.notice = `Đã lưu đánh giá ${value} sao. Cảm ơn bạn!`;
     ratingState.noticeIsError = false;
   }
   renderRating();
@@ -569,7 +570,7 @@ els.comments?.addEventListener('click', async (e) => {
 function mountScrollTop() {
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.innerHTML = '↑';
+  btn.innerHTML = svgIcon('arrowUp', 'h-4 w-4');
   btn.setAttribute('aria-label', 'Cuộn lên đầu trang');
   btn.className =
     'fixed bottom-5 right-5 z-50 hidden h-10 w-10 items-center justify-center rounded-full bg-[#b85c48] text-lg font-bold text-white shadow-lg transition hover:bg-[#a04f3d]';
