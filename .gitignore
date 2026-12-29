@@ -1,0 +1,4 @@
+# font tải tự động khi build PDF (xem docs/README.md)
+docs/.build/
+__pycache__/
+*.pyc
