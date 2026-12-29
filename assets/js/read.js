@@ -115,19 +115,30 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ------------------------- Nghe Audio (Text-to-Speech tiếng Việt) -------------------------
-// window.speechSynthesis: chọn giọng vi-VN nếu có, đọc từng đoạn để đổi
-// tốc độ/tạm dừng chính xác, hết chương tự chuyển chương kế tiếp (kèm
-// ?autoplay=1 để tiếp tục nghe). Tốc độ lưu localStorage (tvc_tts_rate).
+// window.speechSynthesis: chọn giọng vi-VN nếu có, đọc TỪNG CÂU — bấm trực tiếp
+// vào câu bất kỳ trên trang để nghe từ đó; câu đang đọc được highlight + tự cuộn
+// giữ giữa màn hình. Nút −5/+5 câu, ⏹ Dừng, chỉ số "Câu x / y" + thanh tiến trình
+// bấm để nhảy. Mọi thao tác (tua/đổi tốc độ/chọn câu) hủy utterance hiện tại dứt
+// điểm qua generation counter — không bao giờ chồng giọng. Hết chương tự chuyển
+// chương kế tiếp (kèm ?autoplay=1). Tốc độ lưu localStorage (tvc_tts_rate).
 
 const TTS_SUPPORTED = 'speechSynthesis' in window;
 const TTS_RATE_KEY = 'tvc_tts_rate';
+const TTS_RATES = [0.75, 1, 1.25, 1.5, 2];
+const TTS_SENTENCE_MAX = 280; // câu dài hơn sẽ tách nhỏ tại dấu phẩy cho TTS ổn định
+
+// Tốc độ lưu từ bản cũ (1/1.2/1.5) có thể không nằm trong bộ mới -> snap gần nhất
+const storedRate = Number(localStorage.getItem(TTS_RATE_KEY)) || 1;
+const snappedRate = TTS_RATES.reduce((a, b) =>
+  (Math.abs(b - storedRate) < Math.abs(a - storedRate) ? b : a), 1);
 
 const tts = {
   state: 'idle', // idle | playing | paused
-  segments: [],
-  segIndex: 0,
-  rate: Math.min(1.5, Math.max(1, Number(localStorage.getItem(TTS_RATE_KEY)) || 1)),
+  sentences: [], // các câu của chương, theo thứ tự render trên trang
+  segIndex: 0,   // chỉ số câu hiện tại
+  rate: snappedRate,
   voice: null,
+  generation: 0, // tăng mỗi lần hủy utterance -> bỏ qua sự kiện onend/onerror cũ
 };
 
 function ttsPickVoice() {
@@ -140,23 +151,57 @@ if (TTS_SUPPORTED) {
   speechSynthesis.onvoiceschanged = ttsPickVoice;
 }
 
-// Tách nội dung chương thành các đoạn ngắn (~200 ký tự) theo câu
-function splitSegments(text) {
-  const clean = String(text || '').replace(/\s+/g, ' ').trim();
-  if (!clean) return [];
-  const parts = clean.split(/(?<=[.!?…:;])\s+/);
-  const segments = [];
-  let current = '';
-  for (const part of parts) {
-    if ((current + ' ' + part).trim().length > 200) {
-      if (current) segments.push(current.trim());
-      current = part;
-    } else {
-      current = (current + ' ' + part).trim();
-    }
+// Hủy giọng đọc hiện tại dứt điểm (mọi nút tua/chọn câu/đổi tốc độ đều gọi)
+function ttsInvalidate() {
+  tts.generation += 1;
+  speechSynthesis.cancel();
+}
+
+// Highlight câu đang đọc + cuộn mượt giữ giữa màn hình
+function ttsHighlight(index) {
+  document.querySelectorAll('.tts-sentence.tts-active')
+    .forEach((el) => el.classList.remove('tts-active'));
+  const el = document.querySelector(`.tts-sentence[data-sentence-index="${index}"]`);
+  if (el) {
+    el.classList.add('tts-active');
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
-  if (current) segments.push(current);
-  return segments.length ? segments : [clean];
+}
+
+function ttsClearHighlight() {
+  document.querySelectorAll('.tts-sentence.tts-active')
+    .forEach((el) => el.classList.remove('tts-active'));
+}
+
+// Tách 1 đoạn văn thành các câu hoàn chỉnh (giữ dấu xuống dòng dạng cờ brAfter);
+// câu không có dấu câu nhưng quá dài được tách nhỏ tại dấu phẩy/khoảng trắng.
+function softSplit(text) {
+  if (text.length <= TTS_SENTENCE_MAX) return [text];
+  const chunks = [];
+  let rest = text;
+  while (rest.length > TTS_SENTENCE_MAX) {
+    let cut = rest.lastIndexOf(', ', TTS_SENTENCE_MAX);
+    if (cut < 80) cut = rest.lastIndexOf(' ', TTS_SENTENCE_MAX);
+    if (cut < 80) cut = TTS_SENTENCE_MAX;
+    chunks.push(rest.slice(0, cut + 1).trim());
+    rest = rest.slice(cut + 1).trim();
+  }
+  if (rest) chunks.push(rest);
+  return chunks;
+}
+
+function splitSentences(par) {
+  const NL = '\u0001'; // marker tạm thay ký tự xuống dòng trong đoạn
+  const marked = String(par).replace(/\r/g, '').replace(/\n+/g, ` ${NL} `);
+  const out = [];
+  for (const piece of marked.split(/(?<=[.!?…]["”"»']?)\s+/)) {
+    const startsNL = piece.startsWith(NL);
+    if (startsNL && out.length) out[out.length - 1].brAfter = true; // \n giữa 2 câu
+    const text = piece.split(NL).join(' ').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    softSplit(text).forEach((t) => out.push({ text: t, brAfter: false }));
+  }
+  return out;
 }
 
 function showTtsHint(message) {
@@ -169,34 +214,66 @@ function showTtsHint(message) {
 
 function ttsUpdateUI() {
   const btn = document.getElementById('tts-play');
-  if (!btn) return;
-  btn.textContent =
-    tts.state === 'playing' ? '⏸ Tạm dừng'
-      : tts.state === 'paused' ? '▶ Tiếp tục'
-        : '🎧 Nghe';
+  if (btn) {
+    btn.textContent =
+      tts.state === 'playing' ? '⏸ Tạm dừng'
+        : tts.state === 'paused' ? '▶ Tiếp tục'
+          : '🎧 Nghe';
+  }
+  const total = tts.sentences.length;
+  const label = document.getElementById('tts-progress-label');
+  const range = document.getElementById('tts-progress');
+  const wrap = document.getElementById('tts-progress-wrap');
+  if (label) label.textContent = total ? `Câu ${Math.min(tts.segIndex + 1, total)} / ${total}` : '—';
+  if (range) {
+    range.max = String(Math.max(0, total - 1));
+    range.value = String(Math.min(tts.segIndex, Math.max(0, total - 1)));
+  }
+  if (wrap) {
+    wrap.classList.toggle('hidden', !total);
+    wrap.classList.toggle('flex', !!total);
+  }
 }
 
-// Đọc từ đoạn i; hết chương (đang phát) -> tự chuyển chương kế tiếp
+// Đọc từ câu i; hết chương (đang phát) -> tự chuyển chương kế tiếp.
+// generation guard: mọi utterance cũ bị hủy đều bỏ qua sự kiện onend/onerror
+// -> không bao giờ dẫn tới chồng giọng hoặc nhảy 2 câu cùng lúc.
 function speakFrom(index) {
   if (!TTS_SUPPORTED) return;
-  speechSynthesis.cancel();
+  ttsInvalidate();
+  const gen = tts.generation;
+  const wasSpeaking = speechSynthesis.speaking || speechSynthesis.pending;
 
-  if (index >= tts.segments.length) {
+  if (index >= tts.sentences.length) {
     tts.state = 'idle';
+    ttsClearHighlight();
     ttsUpdateUI();
     const next = state.chapters[state.index + 1];
     if (next) window.location.href = readUrl(storyId, next.id) + '&autoplay=1';
     return;
   }
+  if (index < 0) index = 0;
 
   tts.segIndex = index;
-  const utterance = new SpeechSynthesisUtterance(tts.segments[index]);
+  ttsHighlight(index);
+  const utterance = new SpeechSynthesisUtterance(tts.sentences[index]);
   utterance.lang = 'vi-VN';
   utterance.rate = tts.rate;
   if (tts.voice) utterance.voice = tts.voice;
-  utterance.onend = () => { if (tts.state === 'playing') speakFrom(index + 1); };
-  utterance.onerror = () => { if (tts.state === 'playing') speakFrom(index + 1); };
-  speechSynthesis.speak(utterance);
+  utterance.onend = () => {
+    if (gen === tts.generation && tts.state === 'playing') speakFrom(index + 1);
+  };
+  utterance.onerror = () => {
+    if (gen === tts.generation && tts.state === 'playing') speakFrom(index + 1);
+  };
+  // Chrome: speak() gọi ngay sau cancel() khi đang có giọng đọc có thể bị nuốt
+  // -> đợi một nhịp nhỏ rồi mới phát (chống kẹt bộ đọc tiếng Việt).
+  if (wasSpeaking) {
+    setTimeout(() => { if (gen === tts.generation) speechSynthesis.speak(utterance); }, 80);
+  } else {
+    speechSynthesis.speak(utterance);
+  }
+  ttsUpdateUI();
 }
 
 function ttsPlay() {
@@ -204,14 +281,20 @@ function ttsPlay() {
     showTtsHint('Trình duyệt không hỗ trợ đọc giọng nói.');
     return;
   }
+  if (!tts.sentences.length) {
+    showTtsHint('Chương này chưa có nội dung để đọc.');
+    return;
+  }
   if (tts.state === 'playing') { ttsPause(); return; }
 
-  if (tts.state === 'paused' && speechSynthesis.paused) {
+  const resumeDesktop = tts.state === 'paused' && speechSynthesis.paused;
+  tts.state = 'playing';
+  if (resumeDesktop) {
     speechSynthesis.resume(); // desktop: tiếp tục đúng chỗ đang dừng
   } else {
-    speakFrom(tts.segIndex || 0); // mobile/cancel: đọc lại từ đoạn hiện tại
+    // mobile/cancel: đọc lại từ câu hiện tại
+    speakFrom(Math.min(tts.segIndex || 0, tts.sentences.length - 1));
   }
-  tts.state = 'playing';
 
   // Mở bằng ?autoplay=1 (từ nút 🎧): nếu trình duyệt chặn speech không có
   // thao tác người dùng -> hiện gợi ý bấm nút để bắt đầu.
@@ -230,22 +313,59 @@ function ttsPlay() {
 function ttsPause() {
   if (!TTS_SUPPORTED) return;
   tts.state = 'paused';
+  ttsInvalidate(); // hủy utterance đang đọc + bỏ qua sự kiện cũ
   speechSynthesis.pause();
-  // Một số trình duyệt (mobile) không pause được -> cancel, nhớ đoạn hiện tại
+  // Một số trình duyệt (mobile) không pause được -> cancel, nhớ câu hiện tại
   setTimeout(() => {
     if (speechSynthesis.speaking && !speechSynthesis.paused) speechSynthesis.cancel();
   }, 120);
   ttsUpdateUI();
 }
 
+// ⏹ Dừng hẳn: hủy giọng đọc, xóa highlight, về câu đầu
+function ttsStop() {
+  if (!TTS_SUPPORTED) return;
+  tts.state = 'idle';
+  tts.segIndex = 0;
+  ttsInvalidate();
+  ttsClearHighlight();
+  ttsUpdateUI();
+}
+
+// Tua lùi/tiến n câu (−5 / +5); đang phát hoặc tạm dừng đều phát lại từ vị trí mới
+function ttsSkip(delta) {
+  if (!TTS_SUPPORTED || !tts.sentences.length) return;
+  const target = Math.max(0, Math.min(tts.sentences.length - 1, tts.segIndex + delta));
+  tts.state = 'playing';
+  speakFrom(target);
+  ttsUpdateUI();
+}
+
+// Nhảy tới câu bất kỳ (bấm vào câu trên trang hoặc kéo thanh tiến trình)
+function ttsJumpTo(index) {
+  if (!TTS_SUPPORTED || !tts.sentences.length) return;
+  if (!Number.isInteger(index)) return;
+  tts.state = 'playing';
+  speakFrom(Math.max(0, Math.min(tts.sentences.length - 1, index)));
+  ttsUpdateUI();
+}
+
 function setTtsRate(rate) {
-  tts.rate = Math.min(1.5, Math.max(1, Number(rate) || 1));
+  tts.rate = Math.min(2, Math.max(0.75, Number(rate) || 1));
   localStorage.setItem(TTS_RATE_KEY, String(tts.rate));
   if (tts.state !== 'idle') {
     tts.state = 'playing';
-    speakFrom(tts.segIndex); // đọc lại đoạn hiện tại với tốc độ mới
+    speakFrom(tts.segIndex); // đọc lại câu hiện tại với tốc độ mới
   }
 }
+
+// Bấm trực tiếp vào câu bất kỳ trên trang để nghe ngay từ câu đó
+els.content.addEventListener('click', (e) => {
+  const span = e.target.closest('.tts-sentence');
+  if (!span) return;
+  const idx = Number(span.dataset.sentenceIndex);
+  if (Number.isInteger(idx)) ttsJumpTo(idx);
+});
 
 // Rời trang (chuyển chương/đóng tab) -> dừng hẳn giọng đọc
 window.addEventListener('pagehide', () => {
@@ -284,12 +404,22 @@ function renderTop() {
         <button type="button" id="font-inc" class="rounded-md px-2.5 py-1 text-xs font-medium transition hover:bg-black/5" title="Tăng cỡ chữ">A+</button>
       </div>
       <div id="tts-controls" class="flex items-center gap-1 rounded-lg border border-stone-300 p-1 dark:border-white/10">
+        <button type="button" id="tts-back5" class="rounded-md px-2 py-1 text-xs font-medium transition hover:bg-black/5" title="Lùi 5 câu">−5</button>
         <button type="button" id="tts-play" class="rounded-md px-2.5 py-1 text-xs font-medium transition hover:bg-black/5" title="Đọc truyện thành giọng nói">🎧 Nghe</button>
+        <button type="button" id="tts-fwd5" class="rounded-md px-2 py-1 text-xs font-medium transition hover:bg-black/5" title="Tiến 5 câu">+5</button>
+        <button type="button" id="tts-stop" class="rounded-md px-2 py-1 text-xs font-medium transition hover:bg-black/5" title="Dừng hẳn và về câu đầu">⏹</button>
         <select id="tts-rate" class="rounded-md bg-transparent px-1 py-0.5 text-xs" title="Tốc độ đọc" aria-label="Tốc độ đọc">
+          <option value="0.75">0.75x</option>
           <option value="1">1x</option>
-          <option value="1.2">1.2x</option>
+          <option value="1.25">1.25x</option>
           <option value="1.5">1.5x</option>
+          <option value="2">2x</option>
         </select>
+        <span id="tts-progress-wrap" class="hidden items-center gap-1.5 px-1">
+          <span id="tts-progress-label" class="whitespace-nowrap text-xs opacity-70">—</span>
+          <input id="tts-progress" type="range" min="0" max="0" value="0" step="1"
+                 class="w-24 cursor-pointer" title="Bấm/kéo để nhảy tới câu bất kỳ" aria-label="Tiến độ đọc" />
+        </span>
         <span id="tts-hint" class="hidden px-1 text-xs opacity-60"></span>
       </div>
     </div>
@@ -306,12 +436,20 @@ function renderTop() {
   document.getElementById('font-dec')?.addEventListener('click', () => setFont(state.fontSize - 2));
   document.getElementById('font-inc')?.addEventListener('click', () => setFont(state.fontSize + 2));
 
-  // Nút nghe + chọn tốc độ
+  // Nút nghe, tua −5/+5 câu, Dừng, tốc độ + thanh tiến trình
   document.getElementById('tts-play')?.addEventListener('click', ttsPlay);
+  document.getElementById('tts-back5')?.addEventListener('click', () => ttsSkip(-5));
+  document.getElementById('tts-fwd5')?.addEventListener('click', () => ttsSkip(5));
+  document.getElementById('tts-stop')?.addEventListener('click', ttsStop);
   const rateSelect = document.getElementById('tts-rate');
   if (rateSelect) {
     rateSelect.value = String(tts.rate);
     rateSelect.addEventListener('change', () => setTtsRate(rateSelect.value));
+  }
+  const progressRange = document.getElementById('tts-progress');
+  if (progressRange) {
+    // 'change' (thả tay) thay vì 'input' -> không spam cancel/speak khi đang kéo
+    progressRange.addEventListener('change', () => ttsJumpTo(Number(progressRange.value)));
   }
   ttsUpdateUI();
 
@@ -322,17 +460,28 @@ function renderChapter() {
   const chapter = state.chapter;
   const label = chapter.title?.trim() || `Chương ${chapter.chapter_number}`;
 
-  // Chuẩn bị nội dung cho trình nghe audio
-  tts.segments = splitSegments(chapter.content);
+  // Chuẩn bị nội dung cho trình nghe audio (tách câu + bọc span highlight)
+  tts.sentences = [];
   tts.segIndex = 0;
   tts.state = 'idle';
 
-  // Plain text: đoạn cách nhau bằng 1 dòng trống; xuống dòng đơn -> <br>
+  // Plain text: đoạn cách nhau bằng 1 dòng trống -> <p>; mỗi câu bọc trong
+  // <span class="tts-sentence" data-sentence-index> để bấm/highlight theo giọng đọc;
+  // xuống dòng đơn giữa 2 câu -> <br> (giữ nguyên cấu trúc đoạn văn).
   const paragraphs = String(chapter.content || '')
     .split(/\n\s*\n/)
     .map((p) => p.trim())
     .filter(Boolean)
-    .map((p) => `<p class="mb-5 leading-relaxed">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
+    .map((p) => {
+      const sentences = splitSentences(p);
+      const spans = sentences.map(({ text, brAfter }, k) => {
+        const idx = tts.sentences.length + k;
+        return `<span class="tts-sentence" data-sentence-index="${idx}">${escapeHtml(text)}</span>`
+          + (brAfter && k < sentences.length - 1 ? '<br>' : '');
+      }).join(' ');
+      tts.sentences.push(...sentences.map((s) => s.text));
+      return `<p class="mb-5 leading-relaxed">${spans}</p>`;
+    })
     .join('');
 
   els.content.innerHTML = `
@@ -341,6 +490,7 @@ function renderChapter() {
       ${paragraphs || '<p class="opacity-60">Chương này chưa có nội dung.</p>'}
     </div>
   `;
+  ttsUpdateUI();
 }
 
 function renderBottom() {
