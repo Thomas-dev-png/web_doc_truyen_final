@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Truyện Chữ — Web đọc truyện</title>
-  <meta name="description" content="Web đọc truyện chữ trực tuyến." />
+  <title>Tài Văn Các — Không gian đọc truyện chữ</title>
+  <meta name="description" content="Tài Văn Các — không gian đọc truyện chữ trực tuyến: khám phá tác phẩm, đọc miễn phí và viết nên câu chuyện của bạn." />
+  <link rel="icon" type="image/svg+xml" href="./assets/img/favicon.svg" />
 
   <!-- Chế độ Sáng/Tối: áp dụng class 'dark' trước khi trang vẽ để không nhấp nháy -->
   <script>
@@ -23,6 +24,9 @@
   <script>tailwind.config = { darkMode: 'class' };</script>
 
   <style>
+    /* Cuộn mượt khi bấm nút hero xuống danh sách */
+    html { scroll-behavior: smooth; }
+
     /* Một chút style tùy chỉnh không nằm trong utility của Tailwind */
     .line-clamp-2 {
       display: -webkit-box;
@@ -39,8 +43,32 @@
 
   <!-- ===== Main ===== -->
   <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
-    <div class="mb-6">
-      <h1 class="text-2xl font-bold tracking-tight text-stone-900 sm:text-3xl dark:text-white">Danh sách truyện</h1>
+    <!-- ===== Hero banner ===== -->
+    <section class="relative mt-2 overflow-hidden rounded-2xl border border-stone-200 bg-gradient-to-br from-amber-50 via-stone-100 to-stone-200 px-6 py-9 shadow-sm sm:px-10 sm:py-11 dark:border-stone-800 dark:from-stone-900 dark:via-stone-900 dark:to-stone-800">
+      <div class="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-amber-300/40 blur-3xl dark:bg-amber-500/10" aria-hidden="true"></div>
+      <div class="pointer-events-none absolute -bottom-24 -left-16 h-48 w-48 rounded-full bg-orange-200/40 blur-3xl dark:bg-amber-700/10" aria-hidden="true"></div>
+
+      <div class="relative max-w-2xl">
+        <p class="text-xs font-semibold uppercase tracking-[0.22em] text-amber-700 dark:text-amber-400">Tài Văn Các · Thư các truyện chữ</p>
+        <h1 class="mt-3 text-2xl font-bold leading-snug tracking-tight text-stone-900 sm:text-3xl dark:text-white">
+          Đọc truyện chữ — trọn vẹn từng chương
+        </h1>
+        <p class="mt-3 text-sm leading-relaxed text-stone-600 sm:text-base dark:text-stone-300">
+          Không gian đọc tĩnh tại: khám phá tác phẩm từ cộng đồng tác giả, đọc ngay không cần tài khoản,
+          và bắt đầu viết nên câu chuyện của chính bạn.
+        </p>
+        <div class="mt-6 flex flex-wrap gap-3">
+          <a href="#danh-sach-truyen"
+             class="rounded-lg bg-amber-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700">Khám phá truyện</a>
+          <a href="login.html?mode=signup"
+             class="rounded-lg border border-stone-300 bg-white/70 px-5 py-2.5 text-sm font-medium text-stone-700 transition hover:bg-white dark:border-stone-700 dark:bg-stone-800/70 dark:text-stone-200 dark:hover:bg-stone-800">Đăng ký làm tác giả</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Danh sách truyện ===== -->
+    <div id="danh-sach-truyen" class="mb-6 mt-10 scroll-mt-24">
+      <h2 class="text-xl font-bold tracking-tight text-stone-900 sm:text-2xl dark:text-white">Danh sách truyện</h2>
       <p id="result-meta" class="mt-1 text-sm text-stone-500 dark:text-stone-400">Đang tải...</p>
     </div>
 

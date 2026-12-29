@@ -20,6 +20,21 @@ const ICON_MOON = `<svg class="hidden h-4 w-4 dark:block" viewBox="0 0 24 24" fi
 const ICON_SEARCH = `<svg class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`;
 const ICON_LOGOUT = `<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>`;
 
+// Logo 'Tài Văn Các': mái 'các' + bảng hiệu trên nền triện amber
+const LOGO_SVG = `<svg class="h-9 w-9 drop-shadow-sm" viewBox="0 0 40 40" aria-hidden="true">
+  <defs><linearGradient id="tvc-logo-header" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#f59e0b"/><stop offset="1" stop-color="#b45309"/>
+  </linearGradient></defs>
+  <rect width="40" height="40" rx="10" fill="url(#tvc-logo-header)"/>
+  <g fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 17.5 C11 8.5 29 8.5 33 17.5"/>
+    <path d="M7 17.5 L4.3 15.9 M33 17.5 L35.7 15.9"/>
+    <path d="M12 18 L12 28 M28 18 L28 28"/>
+    <path d="M8 28 L32 28"/>
+    <rect x="16.5" y="20.5" width="7" height="5.5" rx="1.2"/>
+  </g>
+</svg>`;
+
 export async function mountHeader(opts = {}) {
   const header = document.getElementById('site-header');
   if (!header) return;
@@ -30,9 +45,12 @@ export async function mountHeader(opts = {}) {
     'sticky top-0 z-40 border-b border-stone-200/80 bg-white/85 shadow-sm backdrop-blur-md dark:border-stone-800 dark:bg-stone-900/85';
   header.innerHTML = `
     <div class="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
-      <a href="index.html" class="flex shrink-0 items-center gap-2">
-        <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-600 text-base shadow-sm" aria-hidden="true">📖</span>
-        <span class="text-lg font-bold tracking-tight text-amber-700 dark:text-amber-400">Truyện Chữ</span>
+      <a href="index.html" class="flex shrink-0 items-center gap-2.5">
+        ${LOGO_SVG}
+        <span class="flex flex-col leading-none">
+          <span class="text-lg font-bold tracking-tight text-amber-700 dark:text-amber-400">Tài Văn Các</span>
+          <span class="mt-0.5 hidden text-[10px] uppercase tracking-[0.18em] text-stone-400 sm:block">Thư các truyện chữ</span>
+        </span>
       </a>
 
       ${
@@ -124,5 +142,5 @@ export function mountFooter() {
   if (!footer) return;
   footer.className =
     'mt-auto border-t border-stone-200 bg-white/60 py-5 text-center text-xs text-stone-400 dark:border-stone-800 dark:bg-stone-900/60 dark:text-stone-500';
-  footer.textContent = '© 2026 Truyện Chữ · Web đọc truyện chữ';
+  footer.textContent = '© 2026 Tài Văn Các · Không gian đọc truyện chữ';
 }

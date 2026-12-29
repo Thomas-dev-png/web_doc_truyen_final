@@ -7,6 +7,7 @@
 
 ## 1. Kiến trúc & Công nghệ
 - **Frontend:** HTML5, Tailwind CSS (qua CDN), JavaScript thuần (ES Modules) — không build, chạy trực tiếp.
+- **Thương hiệu:** **Tài Văn Các** — logo SVG biểu tượng "các" (mái cong + bảng hiệu, tông amber) + favicon `assets/img/favicon.svg`; tên hiển thị ở header, footer và toàn bộ thẻ `<title>`.
 - **Giao diện:** tông amber/stone; **Chế độ Sáng/Tối** đồng bộ toàn trang — nút chuyển ở header (`theme.js`), lần đầu theo hệ thống (`prefers-color-scheme`), sau đó lưu `localStorage` (`truyen_site_theme`); Tailwind cấu hình `darkMode: 'class'` từng trang.
 - **Backend & Database:** Supabase (Auth + PostgreSQL), Supabase JS SDK v2 (import qua CDN `jsDelivr +esm`).
 - **Lưu ảnh bìa:** Supabase Storage — bucket `covers` (public). Ảnh được nén ngay trên trình duyệt (≤800px cạnh dài, JPEG) rồi mới upload (xem `utils.js`, `api.js`).
@@ -196,12 +197,15 @@ Bucket + policies nằm gọn trong file **`sql/storage.sql`** — chạy 1 lầ
 | 12 | Quên mật khẩu | Không |
 | 13 | Tiến độ/bookmark | Không |
 | 14 | `pending` | Admin/tác giả chuyển `published` ↔ `pending` |
+| 15 | Hero banner | Trang chủ có hero gọn, sang trọng (tông amber/stone, hỗ trợ dark mode) |
+| 16 | Huy hiệu số chương trên card | Đếm qua embed `chapters(count)`; tự ẩn nếu DB chưa chạy SQL quan hệ (mục 2.2) |
+| 17 | Trải nghiệm đọc | Thanh tiến độ cuộn ở mép trên + phím **← / →** chuyển chương Trước/Sau |
 
 ## 6. User Flows
 1. **Độc giả (Guest / Reader):**
-   - Xem danh sách truyện `published` ở trang chủ, tìm kiếm theo tên (server-side `ilike`), phân trang.
+   - Trang chủ có **hero banner** giới thiệu; danh sách truyện `published`, tìm kiếm theo tên (server-side `ilike`), phân trang; thẻ truyện có **huy hiệu số chương**.
    - Bấm vào truyện → xem giới thiệu + danh sách chương → bấm đọc chương.
-   - Trang đọc: chuyển chương **Trước/Sau**, đổi màu nền (Trắng / Vàng giấy / Tối), tăng/giảm cỡ chữ → lưu vào `localStorage`.
+   - Trang đọc: chuyển chương **Trước/Sau** (bấm nút hoặc phím **← / →**), đổi màu nền (Trắng / Vàng giấy / Tối), tăng/giảm cỡ chữ, **thanh tiến độ cuộn** → lưu tùy chọn vào `localStorage`.
 2. **Xin quyền Tác giả:**
    - Đăng ký/đăng nhập bằng Email & Password.
    - Vào `profile.html`; nếu `is_approved = false` hiện nút **"Gửi yêu cầu làm Tác giả"** → bấm cập nhật `requested_author = true`.
@@ -218,13 +222,14 @@ Bucket + policies nằm gọn trong file **`sql/storage.sql`** — chạy 1 lầ
 
 ## 8. Cấu trúc file (hoàn chỉnh)
 ```
-├── index.html       trang chủ: listing + search + phân trang          ✅
+├── index.html       trang chủ: hero + listing + search + phân trang   ✅
 ├── story.html       chi tiết truyện + danh sách chương                ✅
-├── read.html        đọc chương: prev/next, đổi nền, cỡ chữ           ✅
+├── read.html        đọc chương: prev/next, đổi nền, cỡ chữ, thanh tiến độ, phím ← → ✅
 ├── login.html       đăng nhập + đăng ký                               ✅
 ├── profile.html     tài khoản, trạng thái tác giả                     ✅
 ├── admin.html       quản lý dùng chung: duyệt tác giả + truyện/chương  ✅
 ├── sql/storage.sql  bucket + policies cho ảnh bìa (Supabase Storage)   ✅
+├── assets/img/favicon.svg  logo "Tài Văn Các" (favicon)                ✅
 └── assets/js/
     ├── config.js    PROJECT_URL + PUBLISHABLE_KEY + supabase client    ✅
     ├── auth.js      signIn/signUp/signOut/getSession                  ✅
