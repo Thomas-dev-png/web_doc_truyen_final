@@ -23,7 +23,7 @@
 - `chapters`: `id` (uuid), `story_id` (uuid), `chapter_number` (int), `title` (text), `content` (text).
 - `comments` (mới): `id` (uuid), `story_id` (uuid), `user_id` (uuid), `email` (text), `content` (text), `created_at` (timestamptz) — RLS xem mục 4.6.
 - **Storage:** bucket `covers` (public) chứa ảnh bìa truyện — tạo bucket + policies bằng `sql/storage.sql` (xem mục 4.5).
-- **RPC:** `increment_story_views(p_story_id)` — tăng `views` cho truyện (đã tạo trên Supabase).
+- **RPC:** `increment_story_views(p_story_id)` — tăng `views` cho truyện; `get_admin_stats()` — thống kê tổng quan cho dashboard admin (shape trả về được code chuẩn hóa linh hoạt: object hoặc mảng 1 dòng, tên cột phổ biến — xem `pickNum` trong `admin.js`).
 
 ### 2.2 Ràng buộc & index (đề xuất, chạy khi bảng còn trống / đã dọn dữ liệu)
 ```sql
@@ -216,6 +216,11 @@ Schema + policies nằm trong **`sql/comments.sql`** (schema khớp code trong `
 | 22 | Card ngang trang chủ | Lưới 2 cột (desktop): cover 3:4 + huy hiệu 🎧 Audio; phải: tên, Tác giả · Thể loại · Trạng thái, Số chương · Lượt xem · Ngày đăng (DD/MM/YYYY), mô tả 2 dòng, nút **Đọc ngay** + **🎧 Nghe Audio**; tiêu đề kèm dòng phụ "Vừa đọc vừa nghe — trải nghiệm truyện theo cách mới"; phân trang `‹ Trang X / Y ›` góc phải |
 | 23 | Trang chi tiết 2.0 | Card tối `#1c1c1c`: cover trái + tiêu đề lớn, tag viên thuốc (trạng thái xanh lá trầm/hổ phách, thể loại, bút danh), chỉ số 👁 lượt xem · 📖 số chương; nút **Đọc ngay/Đọc tiếp Chương X** + **🎧 Nghe tiếp** (màu nhấn), **♡ Theo dõi** (Tủ sách), **👍 Đề cử** (localStorage); nút tròn **↑** cuộn đầu trang |
 | 24 | Nghe Audio | `window.speechSynthesis` giọng vi-VN: Nghe/Tạm dừng, tốc độ 1x–1.5x (lưu localStorage), hết chương **tự chuyển chương kế tiếp**; mở từ nút 🎧 kèm `?autoplay=1` tự phát; **tự lưu chương đang đọc** vào `localStorage` cho "Đọc tiếp" |
+| 25 | Admin Dashboard — Online | Supabase **Realtime Presence** channel `online-users` (`layout.js` track mọi phiên: email hoặc 'Khách vãng lai' + trang đang xem; `admin.js` hiển thị số Live + danh sách từng phiên, chấm xanh nhấp nháy) — chỉ admin thấy |
+| 26 | KPI tổng quan | RPC **`get_admin_stats`** (đã tạo trên Supabase) → 4 thẻ: Đang Online (Live), Tổng Truyện/Chương, Tổng Lượt Xem, Thành Viên/Tác Giả. Code chuẩn hóa tên cột linh hoạt; `views` format qua `formatViews` |
+| 27 | Ủy quyền & Thành viên | Tab mới thay "Duyệt tác giả" (chỉ admin), 3 nhóm: (a) Đang chờ duyệt — Duyệt/Từ chối; (b) Đang ủy quyền Tác giả — Thu hồi quyền về reader; (c) Tất cả Độc giả — Cấp quyền Tác giả trực tiếp. Tài khoản admin không hiện trong danh sách |
+| 28 | Giám sát hệ thống | Danh sách truyện của admin hiện **bút danh + email người đăng** (từ `fetchMembers` map `author_id → email`) + nút **Ẩn/Hiện** nhanh; tab **Bình luận mới nhất**: 20 bình luận toàn web kèm tên truyện + email + Xóa nhanh |
+| 29 | Tác giả thường trên admin | Chỉ thấy khu vực quản lý truyện/chương của mình — ẩn toàn bộ KPI, danh sách online, tab Ủy quyền và tab Bình luận |
 
 ## 6. User Flows
 1. **Độc giả (Guest / Reader):**
@@ -228,9 +233,10 @@ Schema + policies nằm trong **`sql/comments.sql`** (schema khớp code trong `
    - Nút **"Đăng ký làm tác giả"** ở hero trang chủ: đã đăng nhập → thẳng `profile.html`; chưa → `login.html?mode=signup&next=profile.html`.
    - `login.html` **tự chuyển hướng** sang `?next=...` (mặc định `index.html`) nếu phát hiện người dùng đã có phiên đăng nhập hợp lệ — không hiện lại form.
    - Vào `profile.html`; nếu `is_approved = false` hiện nút **"Gửi yêu cầu làm Tác giả"** → bấm cập nhật `requested_author = true`.
-3. **Admin / Author (`admin.html` — dùng chung):**
-   - Tab **Duyệt Tác giả** (chỉ admin): liệt kê user có `requested_author = true` và `is_approved = false`; bấm **"Duyệt"** → `role = 'author'`, `is_approved = true`.
-   - Tab **Quản lý Truyện** (admin + author đã duyệt): tạo/sửa/xóa truyện (admin: mọi truyện; author: truyện của mình); **upload ảnh bìa trực tiếp từ máy** (xem trước, tự nén, lưu Storage `covers`); quản lý chương (thêm/sửa/xóa); chuyển `published` ↔ `pending`.
+3. **Admin / Author (`admin.html` — dashboard dùng chung, quyền thật do RLS):**
+   - **Admin:** KPI tổng quan (RPC `get_admin_stats` + số online Live theo Realtime Presence), danh sách người đang online từng phiên; tab **Ủy quyền & Thành viên** (chờ duyệt: Duyệt/Từ chối · đã ủy quyền: Thu hồi · độc giả: Cấp quyền trực tiếp); tab **Quản lý Truyện** toàn hệ thống (kèm bút danh + email người đăng, nút Ẩn/Hiện nhanh); tab **Bình luận mới nhất** (20 bình luận toàn web, Xóa nhanh).
+   - **Tác giả thường:** chỉ tab **Quản lý Truyện** của mình (tạo/sửa/xóa truyện + chương, upload ảnh bìa) — ẩn mọi phần hệ thống.
+   - Realtime Presence track từ `layout.js` trên **mọi trang** (kênh `online-users`, mỗi tab = 1 phiên).
 
 ## 7. Giả định mặc định
 - UI tiếng Việt.
@@ -239,6 +245,7 @@ Schema + policies nằm trong **`sql/comments.sql`** (schema khớp code trong `
 - Bảng `comments` theo schema trong `sql/comments.sql` — nếu cấu trúc thực tế khác, sửa cột trong `api.js`.
 - LocalStorage keys: `truyen_site_theme` (theme), `truyen_theme` / `truyen_font_size` (tùy chọn đọc), **`tvc_follows`** (Theo dõi — Tủ sách), **`tvc_nominated`** (Đã đề cử), **`tvc_progress`** (đọc dở — Đọc tiếp), **`tvc_tts_rate`** (tốc độ nghe), `tvc_viewed_<id>` (sessionStorage — chặn đếm view F5).
 - Trình nghe audio dùng `speechSynthesis` của trình duyệt — cần giọng tiếng Việt cài trên máy/điện thoại; một số trình duyệt chặn tự phát không có thao tác người dùng (trang hiện gợi ý bấm 🎧).
+- **Online Presence** dùng Realtime Presence của Supabase (kênh `online-users`) — **không cần bảng DB**; mỗi tab mở = 1 phiên online, untrack khi rời trang. Nếu dự án tắt Realtime, admin ẩn danh sách online nhưng các khu vực khác vẫn chạy.
 - `chapter.title` không bắt buộc → mặc định "Chương {n}".
 - `chapter_number` duy nhất mỗi truyện, sắp xếp tăng dần.
 - Phân trang 12 truyện/trang (hoặc nút "Xem thêm").

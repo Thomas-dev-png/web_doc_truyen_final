@@ -14,6 +14,7 @@ import { getCurrentUser, onAuthStateChange, signOut } from './auth.js';
 import { fetchMyProfile } from './api.js';
 import { escapeHtml } from './utils.js';
 import { toggleSiteTheme } from './theme.js';
+import { supabase } from './config.js';
 
 // Logo 'Tài Văn Các': mái 'các' + bảng hiệu trên nền triện màu nhấn
 const LOGO_SVG = `<svg class="h-8 w-8 drop-shadow-sm" viewBox="0 0 40 40" aria-hidden="true">
@@ -37,6 +38,79 @@ const ICON_LOGOUT = `<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke
 
 // Menu lọc nhanh (khớp danh sách thể loại trong utils.js GENRES)
 const HEADER_GENRES = ['Tiên hiệp', 'Đô thị', 'Ngôn tình', 'Huyền huyễn', 'Tự sáng tác'];
+
+// ============================================================
+// ONLINE — Supabase Realtime Presence (channel 'online-users')
+// Mọi người mở web đều track: email (hoặc 'Khách vãng lai') + trang
+// đang xem. admin.js dùng subscribeOnlineUsers() để hiển thị số
+// online Live và danh sách từng phiên. Presence không cần bảng DB.
+// ============================================================
+const PRESENCE_CHANNEL = 'online-users';
+const PRESENCE_SID_KEY = 'tvc_presence_sid';
+
+const onlineCallbacks = new Set();
+let onlineState = {}; // presence key -> tracked state
+
+function onlineList() {
+  return Object.entries(onlineState)
+    .map(([key, arr]) => ({ key, ...(Array.isArray(arr) ? arr[0] : arr) }))
+    .sort((a, b) => String(a.email || '').localeCompare(String(b.email || ''), 'vi'));
+}
+
+function notifyOnline() {
+  const list = onlineList();
+  for (const cb of onlineCallbacks) {
+    try { cb(list); } catch { /* callback lỗi không phá presence */ }
+  }
+}
+
+// Đăng ký nhận danh sách người đang online (trả về hàm hủy đăng ký)
+export function subscribeOnlineUsers(callback) {
+  onlineCallbacks.add(callback);
+  callback(onlineList());
+  return () => onlineCallbacks.delete(callback);
+}
+
+// Track trạng thái hiện tại vào kênh presence (gọi từ mountHeader)
+async function trackPresence() {
+  if (!supabase?.channel) return; // client cũ/không realtime -> bỏ qua
+
+  // Khóa phiên ổn định trong 1 tab (mỗi tab = 1 phiên online)
+  let sid = sessionStorage.getItem(PRESENCE_SID_KEY);
+  if (!sid) {
+    sid = crypto.randomUUID?.() || `s-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    try { sessionStorage.setItem(PRESENCE_SID_KEY, sid); } catch { /* private mode */ }
+  }
+
+  let user = null;
+  try { user = await getCurrentUser(); } catch { /* chưa đăng nhập */ }
+
+  const pageFile = (location.pathname.split('/').pop() || '').replace(/\.html$/, '') || 'index';
+  const state = {
+    email: user?.email || 'Khách vãng lai',
+    page: pageFile,
+    title: (document.title || '').split('—')[0].trim(),
+    at: Date.now(),
+  };
+
+  const channel = supabase.channel(PRESENCE_CHANNEL, {
+    config: { presence: { key: sid } },
+  });
+
+  channel
+    .on('presence', { event: 'sync' }, () => {
+      onlineState = channel.presenceState();
+      notifyOnline();
+    })
+    .subscribe((status) => {
+      if (status === 'SUBSCRIBED') channel.track(state);
+    });
+
+  // Rời trang (chuyển trang/đóng tab) -> untrack để danh sách cập nhật ngay
+  window.addEventListener('pagehide', () => {
+    try { channel.untrack(); } catch { /* bỏ qua */ }
+  });
+}
 
 function navItemsHtml(activeGenre) {
   const item = (href, label, active) =>
@@ -105,6 +179,9 @@ export async function mountHeader(opts = {}) {
 
   // Nút Sáng/Tối — lưu lựa chọn vào localStorage (theme.js)
   document.getElementById('theme-toggle')?.addEventListener('click', () => toggleSiteTheme());
+
+  // Presence online: mọi trang đều track (email/khách + trang đang xem)
+  trackPresence();
 
   // Ô tìm kiếm: nếu trang truyền onSearch thì dùng callback; mặc định nhảy về index.html?search=
   const form = document.getElementById('search-form');

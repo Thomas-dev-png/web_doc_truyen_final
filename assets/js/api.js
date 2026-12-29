@@ -222,14 +222,54 @@ export async function fetchAuthorRequests() {
 }
 
 // Duyệt tác giả: role='author', is_approved=true (chỉ admin — RLS + trigger chặn).
+// Đồng thời xóa cờ yêu cầu để dữ liệu sạch.
 export async function approveAuthor(userId) {
   const { data, error } = await supabase
     .from('profiles')
-    .update({ role: 'author', is_approved: true })
+    .update({ role: 'author', is_approved: true, requested_author: false })
     .eq('id', userId)
     .select()
     .maybeSingle();
   return { profile: data, error };
+}
+
+// Từ chối yêu cầu làm tác giả: chỉ xóa cờ requested_author (giữ role reader).
+export async function rejectAuthor(userId) {
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ requested_author: false })
+    .eq('id', userId)
+    .select()
+    .maybeSingle();
+  return { profile: data, error };
+}
+
+// Thu hồi quyền tác giả: về lại reader, tắt duyệt + xóa cờ yêu cầu.
+export async function revokeAuthor(userId) {
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ role: 'reader', is_approved: false, requested_author: false })
+    .eq('id', userId)
+    .select()
+    .maybeSingle();
+  return { profile: data, error };
+}
+
+// Toàn bộ thành viên (chỉ admin đọc được qua RLS profiles_select_own_or_admin).
+export async function fetchMembers() {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, email, role, is_approved, requested_author')
+    .order('email', { ascending: true });
+  return { members: data ?? [], error };
+}
+
+// Thống kê tổng quan (chỉ admin — RPC get_admin_stats đã tạo trên Supabase).
+// Shape trả về có thể là object hoặc mảng 1 dòng; normalize ở phía gọi.
+export async function getAdminStats() {
+  const { data, error } = await supabase.rpc('get_admin_stats');
+  const stats = Array.isArray(data) ? (data[0] ?? null) : (data ?? null);
+  return { stats, error };
 }
 
 // ============================================================
@@ -299,4 +339,27 @@ export async function createComment({ story_id, user_id, email, content }) {
 export async function deleteComment(id) {
   const { error } = await supabase.from('comments').delete().eq('id', id);
   return { error };
+}
+
+// Bình luận mới nhất toàn web (chỉ admin — dùng ở tab giám sát).
+// Không dùng embed FK (tránh phụ thuộc tên quan hệ): lấy 20 bình luận
+// rồi tra tiêu đề truyện bằng 1 query thứ hai theo story_id.
+export async function fetchAllComments(limit = 20) {
+  const { data, error } = await supabase
+    .from('comments')
+    .select('id, story_id, user_id, email, content, created_at')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) return { comments: [], titles: {}, error };
+
+  const storyIds = [...new Set((data ?? []).map((c) => c.story_id).filter(Boolean))];
+  const titles = {};
+  if (storyIds.length) {
+    const { data: stories, error: storyError } = await supabase
+      .from('stories')
+      .select('id, title')
+      .in('id', storyIds);
+    if (!storyError) for (const s of stories ?? []) titles[s.id] = s.title;
+  }
+  return { comments: data ?? [], titles, error: null };
 }
