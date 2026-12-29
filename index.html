@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Tài Văn Các — Không gian đọc truyện chữ</title>
-  <meta name="description" content="Tài Văn Các — không gian đọc truyện chữ trực tuyến: khám phá tác phẩm, đọc miễn phí và viết nên câu chuyện của bạn." />
+  <meta name="description" content="Tài Văn Các — không gian đọc truyện chữ trực tuyến: khám phá tác phẩm, đọc và nghe truyện miễn phí." />
   <link rel="icon" type="image/svg+xml" href="./assets/img/favicon.svg" />
 
   <!-- Chế độ Sáng/Tối: áp dụng class 'dark' trước khi trang vẽ để không nhấp nháy -->
@@ -24,7 +24,7 @@
   <script>tailwind.config = { darkMode: 'class' };</script>
 
   <style>
-    /* Cuộn mượt khi bấm nút hero xuống danh sách */
+    /* Cuộn mượt khi bấm menu/hero */
     html { scroll-behavior: smooth; }
 
     /* Một chút style tùy chỉnh không nằm trong utility của Tailwind */
@@ -37,19 +37,19 @@
   </style>
 </head>
 
-<body class="flex min-h-screen flex-col bg-stone-50 text-stone-800 transition-colors dark:bg-stone-950 dark:text-stone-100">
+<body class="flex min-h-screen flex-col bg-stone-50 text-stone-800 transition-colors dark:bg-[#121212] dark:text-stone-100">
   <!-- Header được render bởi assets/js/layout.js -->
   <div id="site-header"></div>
 
   <!-- ===== Main ===== -->
   <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
     <!-- ===== Hero banner ===== -->
-    <section class="relative mt-2 overflow-hidden rounded-2xl border border-stone-200 bg-gradient-to-br from-amber-50 via-stone-100 to-stone-200 px-6 py-9 shadow-sm sm:px-10 sm:py-11 dark:border-stone-800 dark:from-stone-900 dark:via-stone-900 dark:to-stone-800">
-      <div class="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-amber-300/40 blur-3xl dark:bg-amber-500/10" aria-hidden="true"></div>
-      <div class="pointer-events-none absolute -bottom-24 -left-16 h-48 w-48 rounded-full bg-orange-200/40 blur-3xl dark:bg-amber-700/10" aria-hidden="true"></div>
+    <section class="relative mt-2 overflow-hidden rounded-2xl border border-stone-200 bg-white px-6 py-9 shadow-sm sm:px-10 sm:py-11 dark:border-white/10 dark:bg-[#1c1c1c]">
+      <div class="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-[#b85c48]/10 blur-3xl" aria-hidden="true"></div>
+      <div class="pointer-events-none absolute -bottom-24 -left-16 h-48 w-48 rounded-full bg-[#d1745f]/10 blur-3xl" aria-hidden="true"></div>
 
       <div class="relative max-w-2xl">
-        <p class="text-xs font-semibold uppercase tracking-[0.22em] text-amber-700 dark:text-amber-400">Tài Văn Các · Thư các truyện chữ</p>
+        <p class="text-xs font-semibold uppercase tracking-[0.22em] text-[#b85c48]">Tài Văn Các · Thư các truyện chữ</p>
         <h1 class="mt-3 text-2xl font-bold leading-snug tracking-tight text-stone-900 sm:text-3xl dark:text-white">
           Đọc truyện chữ — trọn vẹn từng chương
         </h1>
@@ -59,25 +59,41 @@
         </p>
         <div class="mt-6 flex flex-wrap gap-3">
           <a href="#danh-sach-truyen"
-             class="rounded-lg bg-amber-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700">Khám phá truyện</a>
+             class="rounded-full bg-[#b85c48] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">Khám phá truyện</a>
           <a href="login.html?mode=signup"
-             class="rounded-lg border border-stone-300 bg-white/70 px-5 py-2.5 text-sm font-medium text-stone-700 transition hover:bg-white dark:border-stone-700 dark:bg-stone-800/70 dark:text-stone-200 dark:hover:bg-stone-800">Đăng ký làm tác giả</a>
+             class="rounded-full border border-stone-300 bg-white/70 px-5 py-2.5 text-sm font-medium text-stone-700 transition hover:bg-white dark:border-white/10 dark:bg-white/5 dark:text-stone-200 dark:hover:bg-white/10">Đăng ký làm tác giả</a>
         </div>
       </div>
     </section>
 
+    <!-- ===== Tủ sách (Theo dõi + Đọc dở — localStorage) ===== -->
+    <section id="tu-sach" class="mt-8 scroll-mt-24">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xl font-bold tracking-tight text-stone-900 dark:text-white">Tủ sách</h2>
+        <span class="text-xs text-stone-400">Truyện bạn theo dõi &amp; đọc dở</span>
+      </div>
+      <div id="shelf" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2"></div>
+    </section>
+
     <!-- ===== Danh sách truyện ===== -->
     <div id="danh-sach-truyen" class="mb-6 mt-10 scroll-mt-24">
-      <h2 class="text-xl font-bold tracking-tight text-stone-900 sm:text-2xl dark:text-white">Danh sách truyện</h2>
-      <p id="result-meta" class="mt-1 text-sm text-stone-500 dark:text-stone-400">Đang tải...</p>
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-bold tracking-tight text-stone-900 sm:text-2xl dark:text-white">Danh sách truyện</h2>
+          <p class="mt-1 text-sm text-stone-500 dark:text-stone-400">Vừa đọc vừa nghe — trải nghiệm truyện theo cách mới</p>
+          <p id="result-meta" class="mt-0.5 text-xs text-stone-400 dark:text-stone-500">Đang tải...</p>
+        </div>
+        <!-- Phân trang góc phải: ‹ Trang X / Y › (home.js render) -->
+        <div id="header-pagination" class="flex items-center gap-1"></div>
+      </div>
       <!-- Bộ lọc thể loại (home.js render chips) -->
       <div id="genre-filter" class="mt-4 flex flex-wrap gap-2"></div>
     </div>
 
-    <!-- Lưới truyện -->
-    <div id="story-grid" class="grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-5 md:grid-cols-4 lg:grid-cols-5"></div>
+    <!-- Lưới truyện: card ngang, 2 cột trên desktop -->
+    <div id="story-grid" class="grid grid-cols-1 gap-4 lg:grid-cols-2"></div>
 
-    <!-- Phân trang -->
+    <!-- Phân trang (dưới) -->
     <nav id="pagination" class="mt-8 flex flex-wrap items-center justify-center gap-2" aria-label="Phân trang"></nav>
   </main>
 

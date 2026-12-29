@@ -8,7 +8,7 @@
 
 import { mountHeader, mountFooter } from './layout.js';
 import { fetchChapterById, fetchChapterList, fetchStoryById, incrementStoryViews } from './api.js';
-import { escapeHtml, storyUrl, readUrl } from './utils.js';
+import { escapeHtml, storyUrl, readUrl, saveProgress } from './utils.js';
 
 const params = new URLSearchParams(location.search);
 const storyId = params.get('story');
@@ -62,7 +62,7 @@ function updateThemeButtons() {
   document.querySelectorAll('#theme-buttons button').forEach((btn) => {
     const active = btn.dataset.theme === state.theme;
     btn.className = `rounded-md px-2.5 py-1 text-xs font-medium ${
-      active ? 'bg-amber-600 text-white' : 'hover:bg-black/5'
+      active ? 'bg-[#b85c48] text-white' : 'hover:bg-black/5'
     }`;
   });
 }
@@ -114,6 +114,144 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowRight') { e.preventDefault(); goToSiblingChapter(1); }
 });
 
+// ------------------------- Nghe Audio (Text-to-Speech tiếng Việt) -------------------------
+// window.speechSynthesis: chọn giọng vi-VN nếu có, đọc từng đoạn để đổi
+// tốc độ/tạm dừng chính xác, hết chương tự chuyển chương kế tiếp (kèm
+// ?autoplay=1 để tiếp tục nghe). Tốc độ lưu localStorage (tvc_tts_rate).
+
+const TTS_SUPPORTED = 'speechSynthesis' in window;
+const TTS_RATE_KEY = 'tvc_tts_rate';
+
+const tts = {
+  state: 'idle', // idle | playing | paused
+  segments: [],
+  segIndex: 0,
+  rate: Math.min(1.5, Math.max(1, Number(localStorage.getItem(TTS_RATE_KEY)) || 1)),
+  voice: null,
+};
+
+function ttsPickVoice() {
+  if (!TTS_SUPPORTED) return;
+  const voices = speechSynthesis.getVoices();
+  tts.voice = voices.find((v) => v.lang?.toLowerCase().startsWith('vi')) || null;
+}
+if (TTS_SUPPORTED) {
+  ttsPickVoice();
+  speechSynthesis.onvoiceschanged = ttsPickVoice;
+}
+
+// Tách nội dung chương thành các đoạn ngắn (~200 ký tự) theo câu
+function splitSegments(text) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const parts = clean.split(/(?<=[.!?…:;])\s+/);
+  const segments = [];
+  let current = '';
+  for (const part of parts) {
+    if ((current + ' ' + part).trim().length > 200) {
+      if (current) segments.push(current.trim());
+      current = part;
+    } else {
+      current = (current + ' ' + part).trim();
+    }
+  }
+  if (current) segments.push(current);
+  return segments.length ? segments : [clean];
+}
+
+function showTtsHint(message) {
+  const hint = document.getElementById('tts-hint');
+  if (hint) {
+    hint.textContent = message;
+    hint.classList.remove('hidden');
+  }
+}
+
+function ttsUpdateUI() {
+  const btn = document.getElementById('tts-play');
+  if (!btn) return;
+  btn.textContent =
+    tts.state === 'playing' ? '⏸ Tạm dừng'
+      : tts.state === 'paused' ? '▶ Tiếp tục'
+        : '🎧 Nghe';
+}
+
+// Đọc từ đoạn i; hết chương (đang phát) -> tự chuyển chương kế tiếp
+function speakFrom(index) {
+  if (!TTS_SUPPORTED) return;
+  speechSynthesis.cancel();
+
+  if (index >= tts.segments.length) {
+    tts.state = 'idle';
+    ttsUpdateUI();
+    const next = state.chapters[state.index + 1];
+    if (next) window.location.href = readUrl(storyId, next.id) + '&autoplay=1';
+    return;
+  }
+
+  tts.segIndex = index;
+  const utterance = new SpeechSynthesisUtterance(tts.segments[index]);
+  utterance.lang = 'vi-VN';
+  utterance.rate = tts.rate;
+  if (tts.voice) utterance.voice = tts.voice;
+  utterance.onend = () => { if (tts.state === 'playing') speakFrom(index + 1); };
+  utterance.onerror = () => { if (tts.state === 'playing') speakFrom(index + 1); };
+  speechSynthesis.speak(utterance);
+}
+
+function ttsPlay() {
+  if (!TTS_SUPPORTED) {
+    showTtsHint('Trình duyệt không hỗ trợ đọc giọng nói.');
+    return;
+  }
+  if (tts.state === 'playing') { ttsPause(); return; }
+
+  if (tts.state === 'paused' && speechSynthesis.paused) {
+    speechSynthesis.resume(); // desktop: tiếp tục đúng chỗ đang dừng
+  } else {
+    speakFrom(tts.segIndex || 0); // mobile/cancel: đọc lại từ đoạn hiện tại
+  }
+  tts.state = 'playing';
+
+  // Mở bằng ?autoplay=1 (từ nút 🎧): nếu trình duyệt chặn speech không có
+  // thao tác người dùng -> hiện gợi ý bấm nút để bắt đầu.
+  if (params.get('autoplay') === '1') {
+    setTimeout(() => {
+      if (!speechSynthesis.speaking && !speechSynthesis.pending) {
+        tts.state = 'idle';
+        ttsUpdateUI();
+        showTtsHint('Bấm 🎧 Nghe để bắt đầu đọc.');
+      }
+    }, 700);
+  }
+  ttsUpdateUI();
+}
+
+function ttsPause() {
+  if (!TTS_SUPPORTED) return;
+  tts.state = 'paused';
+  speechSynthesis.pause();
+  // Một số trình duyệt (mobile) không pause được -> cancel, nhớ đoạn hiện tại
+  setTimeout(() => {
+    if (speechSynthesis.speaking && !speechSynthesis.paused) speechSynthesis.cancel();
+  }, 120);
+  ttsUpdateUI();
+}
+
+function setTtsRate(rate) {
+  tts.rate = Math.min(1.5, Math.max(1, Number(rate) || 1));
+  localStorage.setItem(TTS_RATE_KEY, String(tts.rate));
+  if (tts.state !== 'idle') {
+    tts.state = 'playing';
+    speakFrom(tts.segIndex); // đọc lại đoạn hiện tại với tốc độ mới
+  }
+}
+
+// Rời trang (chuyển chương/đóng tab) -> dừng hẳn giọng đọc
+window.addEventListener('pagehide', () => {
+  if (TTS_SUPPORTED) speechSynthesis.cancel();
+});
+
 // ------------------------- Render -------------------------
 
 function renderTop() {
@@ -129,21 +267,30 @@ function renderTop() {
       <a href="${storyUrl(storyId)}" class="text-sm font-medium opacity-70 hover:opacity-100">
         ← ${escapeHtml(state.story?.title || 'Truyện')}
       </a>
-      <select id="chapter-select" class="max-w-[14rem] rounded-lg border border-stone-300 bg-transparent px-2 py-1.5 text-sm">
+      <select id="chapter-select" class="max-w-[14rem] rounded-lg border border-stone-300 bg-transparent dark:border-white/10 px-2 py-1.5 text-sm">
         ${options || '<option>—</option>'}
       </select>
     </div>
 
     <div class="mt-4 flex flex-wrap items-center gap-2">
-      <div id="theme-buttons" class="flex items-center gap-1 rounded-lg border border-stone-300 p-1">
+      <div id="theme-buttons" class="flex items-center gap-1 rounded-lg border border-stone-300 p-1 dark:border-white/10">
         ${Object.entries(THEMES).map(([key, t]) => `
           <button type="button" data-theme="${key}" class="rounded-md px-2.5 py-1 text-xs font-medium">${t.label}</button>
         `).join('')}
       </div>
-      <div class="flex items-center gap-1 rounded-lg border border-stone-300 p-1">
+      <div class="flex items-center gap-1 rounded-lg border border-stone-300 p-1 dark:border-white/10">
         <button type="button" id="font-dec" class="rounded-md px-2.5 py-1 text-xs font-medium transition hover:bg-black/5" title="Giảm cỡ chữ">A−</button>
         <span id="font-size-label" class="px-1 text-xs opacity-70">${state.fontSize}px</span>
         <button type="button" id="font-inc" class="rounded-md px-2.5 py-1 text-xs font-medium transition hover:bg-black/5" title="Tăng cỡ chữ">A+</button>
+      </div>
+      <div id="tts-controls" class="flex items-center gap-1 rounded-lg border border-stone-300 p-1 dark:border-white/10">
+        <button type="button" id="tts-play" class="rounded-md px-2.5 py-1 text-xs font-medium transition hover:bg-black/5" title="Đọc truyện thành giọng nói">🎧 Nghe</button>
+        <select id="tts-rate" class="rounded-md bg-transparent px-1 py-0.5 text-xs" title="Tốc độ đọc" aria-label="Tốc độ đọc">
+          <option value="1">1x</option>
+          <option value="1.2">1.2x</option>
+          <option value="1.5">1.5x</option>
+        </select>
+        <span id="tts-hint" class="hidden px-1 text-xs opacity-60"></span>
       </div>
     </div>
   `;
@@ -159,12 +306,26 @@ function renderTop() {
   document.getElementById('font-dec')?.addEventListener('click', () => setFont(state.fontSize - 2));
   document.getElementById('font-inc')?.addEventListener('click', () => setFont(state.fontSize + 2));
 
+  // Nút nghe + chọn tốc độ
+  document.getElementById('tts-play')?.addEventListener('click', ttsPlay);
+  const rateSelect = document.getElementById('tts-rate');
+  if (rateSelect) {
+    rateSelect.value = String(tts.rate);
+    rateSelect.addEventListener('change', () => setTtsRate(rateSelect.value));
+  }
+  ttsUpdateUI();
+
   updateThemeButtons();
 }
 
 function renderChapter() {
   const chapter = state.chapter;
   const label = chapter.title?.trim() || `Chương ${chapter.chapter_number}`;
+
+  // Chuẩn bị nội dung cho trình nghe audio
+  tts.segments = splitSegments(chapter.content);
+  tts.segIndex = 0;
+  tts.state = 'idle';
 
   // Plain text: đoạn cách nhau bằng 1 dòng trống; xuống dòng đơn -> <br>
   const paragraphs = String(chapter.content || '')
@@ -187,7 +348,7 @@ function renderBottom() {
   const next = state.chapters[state.index + 1];
 
   const navLink = (c, text) => c
-    ? `<a href="${readUrl(storyId, c.id)}" class="text-sm font-medium text-amber-700 hover:underline">${text}</a>`
+    ? `<a href="${readUrl(storyId, c.id)}" class="text-sm font-medium text-[#b85c48] hover:underline">${text}</a>`
     : `<span class="text-sm opacity-40">${text}</span>`;
 
   els.bottom.innerHTML = `
@@ -249,6 +410,12 @@ async function init() {
     sessionStorage.setItem(viewKey, '1');
     incrementStoryViews(storyId);
   }
+
+  // Lưu tiến độ đọc dở (Tủ sách: "Đọc tiếp Chương X")
+  if (state.story) saveProgress(state.story, chapter);
+
+  // Tự phát audio khi mở từ nút 🎧 Nghe Audio / Nghe tiếp (?autoplay=1)
+  if (params.get('autoplay') === '1') setTimeout(() => ttsPlay(), 300);
 
   renderTop();
   renderChapter();

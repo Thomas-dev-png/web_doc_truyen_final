@@ -1,13 +1,20 @@
 // ============================================================
 // assets/js/home.js  —  logic trang chủ (index.html)
-// - Hiển thị danh sách truyện 'published' (lưới + phân trang)
-// - Tìm kiếm theo tên truyện (server-side, debounce)
-// - Header/footer dùng chung từ layout.js
+// - Hero + Tủ sách (localStorage: theo dõi + đọc dở)
+// - Danh sách truyện dạng CARD NGANG 2 cột (desktop):
+//     trái: ảnh bìa 3:4 + huy hiệu 🎧 Audio; phải: tên, tác giả,
+//     thể loại, trạng thái, số chương, lượt xem, ngày đăng, mô tả,
+//     nút Đọc ngay + 🎧 Nghe Audio
+// - Tìm kiếm (server-side, debounce) + lọc thể loại + phân trang
+//   ‹ Trang X / Y › ở góc phải tiêu đề
 // ============================================================
 
 import { mountHeader, mountFooter } from './layout.js';
-import { fetchStories } from './api.js';
-import { escapeHtml, debounce, storyUrl, formatViews, GENRES } from './utils.js';
+import { fetchStories, fetchFirstChapters } from './api.js';
+import {
+  escapeHtml, debounce, storyUrl, readUrl, formatViews, formatDate, GENRES,
+  getFollows, removeFollow, getReadingProgress,
+} from './utils.js';
 
 const PAGE_SIZE = 12;
 
@@ -20,79 +27,115 @@ function cacheEls() {
   els = {
     grid: document.getElementById('story-grid'),
     pagination: document.getElementById('pagination'),
+    headerPagination: document.getElementById('header-pagination'),
     meta: document.getElementById('result-meta'),
     form: document.getElementById('search-form'),
     input: document.getElementById('search-input'),
     genreFilter: document.getElementById('genre-filter'),
+    shelf: document.getElementById('shelf'),
   };
 }
 
-// ------------------------- Render -------------------------
+// ------------------------- Render card ngang -------------------------
 
 function coverHtml(story) {
   const initial = escapeHtml((story.title || 'T').trim().charAt(0).toUpperCase() || 'T');
   const fallback = `
-    <div class="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-gradient-to-br from-amber-50 via-stone-100 to-stone-200 text-stone-400 dark:from-stone-700 dark:via-stone-800 dark:to-stone-900">
-      <span class="text-4xl font-serif font-bold opacity-70">${initial}</span>
-      <span class="text-lg opacity-50" aria-hidden="true">📖</span>
+    <div class="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-gradient-to-br from-stone-100 to-stone-200 text-stone-400 dark:from-white/10 dark:to-white/5">
+      <span class="text-3xl font-serif font-bold opacity-70">${initial}</span>
+      <span class="text-base opacity-50" aria-hidden="true">📖</span>
     </div>`;
-  if (!story.cover_url) return fallback;
-  // Fallback đứng TRƯỚC, ảnh đứng SAU trong DOM: phần tử sau luôn vẽ đè lên,
-  // nên ảnh đè lên placeholder; nếu ảnh lỗi, onerror ẩn ảnh -> lộ placeholder.
+  const img = story.cover_url
+    ? `<img src="${escapeHtml(story.cover_url)}" alt="${escapeHtml(story.title)}" loading="lazy"
+           class="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105"
+           onerror="this.classList.add('hidden');" />`
+    : '';
+  // Huy hiệu 🎧 Audio góc trên ảnh bìa
   return `
     ${fallback}
-    <img src="${escapeHtml(story.cover_url)}" alt="${escapeHtml(story.title)}" loading="lazy"
-         class="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105"
-         onerror="this.classList.add('hidden');" />`;
+    ${img}
+    <span class="absolute left-1.5 top-1.5 z-10 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">🎧 Audio</span>`;
 }
 
-function renderCard(story) {
-  // Huy hiệu số chương (fetchStories đếm qua embed chapters(count);
-  // nếu DB chưa có quan hệ thì chapterCount = null -> ẩn huy hiệu)
-  const count = story.chapterCount;
-  const badge = Number.isInteger(count) && count > 0
-    ? `<span class="absolute bottom-2 right-2 z-10 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">${count} chương</span>`
-    : '';
+function progressPill(story) {
+  if (!story.progress_status) return '';
+  const cls = story.progress_status === 'Hoàn thành'
+    ? 'bg-emerald-600/90'
+    : story.progress_status === 'Đang ra'
+      ? 'bg-[#b85c48]/90'
+      : 'bg-stone-500/90';
+  return `<span class="rounded-full px-2 py-0.5 text-[10px] font-semibold text-white ${cls}">${escapeHtml(story.progress_status)}</span>`;
+}
 
-  // Huy hiệu tình trạng truyện (Đang ra / Hoàn thành) góc trên trái
-  const progressBadge = story.progress_status
-    ? `<span class="absolute left-2 top-2 z-10 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm ${
-        story.progress_status === 'Hoàn thành' ? 'bg-emerald-600/90' : 'bg-amber-600/90'}">${escapeHtml(story.progress_status)}</span>`
-    : '';
+function cardActions(story, firstChapter) {
+  if (!firstChapter) {
+    // Chưa có chương -> chỉ dẫn về trang chi tiết
+    return `
+      <a href="${storyUrl(story.id)}"
+         class="rounded-lg bg-[#b85c48] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#a04f3d]">Xem chi tiết</a>`;
+  }
+  return `
+    <a href="${readUrl(story.id, firstChapter.id)}"
+       class="rounded-lg bg-[#b85c48] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#a04f3d]">▶ Đọc ngay</a>
+    <a href="${readUrl(story.id, firstChapter.id)}&autoplay=1"
+       class="rounded-lg border border-stone-300 px-3.5 py-1.5 text-xs font-medium text-stone-700 transition hover:bg-stone-100 dark:border-white/10 dark:text-stone-200 dark:hover:bg-white/5">🎧 Nghe Audio</a>`;
+}
+
+function renderCard(story, firstChapter) {
+  const meta1 = [
+    `<span class="inline-flex items-center gap-1">✒️ ${escapeHtml(story.author_name || 'Đang cập nhật')}</span>`,
+    story.genre ? `<span class="inline-flex items-center gap-1">🏷️ ${escapeHtml(story.genre)}</span>` : '',
+    progressPill(story),
+  ].filter(Boolean).join('<span class="opacity-40">·</span>');
+
+  const meta2 = [
+    Number.isInteger(story.chapterCount) ? `<span class="inline-flex items-center gap-1">📖 ${story.chapterCount} chương</span>` : '',
+    story.views != null ? `<span class="inline-flex items-center gap-1">👁 ${formatViews(story.views)}</span>` : '',
+    formatDate(story.created_at) ? `<span class="inline-flex items-center gap-1">📅 ${formatDate(story.created_at)}</span>` : '',
+  ].filter(Boolean).join('<span class="opacity-40">·</span>');
 
   return `
-    <a href="${storyUrl(story.id)}" class="group block">
-      <div class="relative aspect-[3/4] overflow-hidden rounded-xl border border-stone-200 bg-stone-100 shadow-sm transition duration-200
-                  group-hover:-translate-y-1 group-hover:shadow-lg dark:border-stone-700 dark:bg-stone-800">
-        ${coverHtml(story)}
-        ${badge}
-        ${progressBadge}
+    <article class="group flex gap-3 rounded-2xl border border-stone-200 bg-white p-3 shadow-sm transition duration-200 hover:shadow-md dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4">
+      <a href="${storyUrl(story.id)}" class="relative w-28 shrink-0 sm:w-36" aria-label="${escapeHtml(story.title)}">
+        <div class="relative aspect-[3/4] overflow-hidden rounded-xl border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">
+          ${coverHtml(story)}
+        </div>
+      </a>
+      <div class="flex min-w-0 flex-1 flex-col">
+        <a href="${storyUrl(story.id)}">
+          <h3 class="line-clamp-2 font-bold leading-snug text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(story.title)}</h3>
+        </a>
+        <div class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-stone-500 dark:text-stone-400">${meta1}</div>
+        <div class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-stone-400 dark:text-stone-500">${meta2}</div>
+        <p class="mt-1.5 line-clamp-2 text-sm leading-relaxed text-stone-500 dark:text-stone-400">${escapeHtml(story.description || '')}</p>
+        <div class="mt-auto flex flex-wrap gap-2 pt-2.5">${cardActions(story, firstChapter)}</div>
       </div>
-      <h3 class="mt-2.5 line-clamp-2 font-semibold leading-snug text-stone-800 transition group-hover:text-amber-700 dark:text-stone-100 dark:group-hover:text-amber-400">${escapeHtml(story.title)}</h3>
-      <p class="mt-0.5 line-clamp-2 text-sm text-stone-500 dark:text-stone-400">${escapeHtml(story.description || '')}</p>
-      ${story.views != null ? `<p class="mt-1 text-xs text-stone-400 dark:text-stone-500">👁 ${formatViews(story.views)} lượt xem</p>` : ''}
-    </a>`;
+    </article>`;
 }
 
-function renderGrid(stories) {
+function renderGrid(stories, firstChapters) {
   if (!stories.length) {
     els.grid.innerHTML = `
       <div class="col-span-full flex flex-col items-center gap-2 py-20 text-center">
         <span class="text-4xl opacity-40" aria-hidden="true">📚</span>
         <p class="font-medium text-stone-500 dark:text-stone-400">Không tìm thấy truyện nào.</p>
-        <p class="text-sm text-stone-400 dark:text-stone-500">Thử từ khóa khác hoặc quay lại sau nhé.</p>
+        <p class="text-sm text-stone-400 dark:text-stone-500">Thử từ khóa hoặc thể loại khác nhé.</p>
       </div>`;
     return;
   }
-  els.grid.innerHTML = stories.map(renderCard).join('');
+  els.grid.innerHTML = stories.map((s) => renderCard(s, firstChapters[s.id])).join('');
 }
 
 function renderLoading() {
   els.grid.innerHTML = Array.from({ length: PAGE_SIZE }).map(() => `
-    <div class="animate-pulse">
-      <div class="aspect-[3/4] rounded-xl bg-stone-200 dark:bg-stone-800"></div>
-      <div class="mt-2.5 h-4 rounded bg-stone-200 dark:bg-stone-800"></div>
-      <div class="mt-1.5 h-3 w-2/3 rounded bg-stone-200 dark:bg-stone-800"></div>
+    <div class="flex animate-pulse gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4">
+      <div class="aspect-[3/4] w-28 shrink-0 rounded-xl bg-stone-200 dark:bg-white/5 sm:w-36"></div>
+      <div class="flex-1 space-y-2 py-1">
+        <div class="h-4 w-3/4 rounded bg-stone-200 dark:bg-white/5"></div>
+        <div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-white/5"></div>
+        <div class="h-3 w-full rounded bg-stone-200 dark:bg-white/5"></div>
+        <div class="h-3 w-2/3 rounded bg-stone-200 dark:bg-white/5"></div>
+      </div>
     </div>`).join('');
 }
 
@@ -101,6 +144,94 @@ function renderMeta(count) {
   els.meta.textContent = keyword
     ? `Tìm "${keyword}": ${count} kết quả`
     : `Tổng ${count} truyện`;
+}
+
+// ------------------------- Tủ sách -------------------------
+
+function shelfCard({ href, title, coverUrl, authorName, genre, sub, primaryLabel, unfollowId }) {
+  const initial = escapeHtml((title || 'T').trim().charAt(0).toUpperCase() || 'T');
+  const cover = coverUrl
+    ? `<img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(title)}" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.classList.add('hidden');" />`
+    : '';
+  return `
+    <article class="flex items-center gap-3 rounded-xl border border-stone-200 bg-white p-2.5 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+      <a href="${href}" class="relative h-20 w-[3.75rem] shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">
+        ${cover}
+        <span class="absolute inset-0 flex items-center justify-center text-xl font-serif font-bold text-stone-400 ${cover ? 'hidden' : ''}">${initial}</span>
+      </a>
+      <div class="min-w-0 flex-1">
+        <a href="${href}" class="block truncate text-sm font-semibold text-stone-800 hover:text-[#b85c48] dark:text-stone-100">${escapeHtml(title)}</a>
+        <p class="truncate text-xs text-stone-400">${escapeHtml([authorName, genre].filter(Boolean).join(' · ') || 'Tác phẩm')}</p>
+        ${sub ? `<p class="mt-0.5 truncate text-xs text-[#b85c48]">${escapeHtml(sub)}</p>` : ''}
+      </div>
+      <a href="${href}" class="shrink-0 rounded-lg bg-[#b85c48] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#a04f3d]">${primaryLabel}</a>
+      ${unfollowId
+        ? `<button type="button" data-unfollow="${escapeHtml(unfollowId)}" title="Bỏ theo dõi"
+             class="shrink-0 rounded-lg px-2 py-1 text-xs text-stone-400 transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950">✕</button>`
+        : ''}
+    </article>`;
+}
+
+function renderShelf() {
+  if (!els.shelf) return;
+
+  // Đọc dở (mới nhất trước)
+  const progressEntries = Object.entries(getReadingProgress())
+    .sort((a, b) => (b[1].at || 0) - (a[1].at || 0));
+
+  // Đang theo dõi (mới nhất trước)
+  const follows = [...getFollows()].sort((a, b) => (b.at || 0) - (a.at || 0));
+
+  if (!progressEntries.length && !follows.length) {
+    els.shelf.innerHTML = `
+      <p class="col-span-full rounded-xl border border-dashed border-stone-300 p-6 text-center text-sm text-stone-500 dark:border-white/10 dark:text-stone-400">
+        Chưa có gì trong tủ sách — bấm <strong>♡ Theo dõi</strong> ở trang truyện hoặc bắt đầu đọc để lưu tiến độ nhé.
+      </p>`;
+    return;
+  }
+
+  const reading = progressEntries.length
+    ? `<h3 class="col-span-full mt-2 text-sm font-semibold text-stone-500 dark:text-stone-400">Đọc dở</h3>` +
+      progressEntries.map(([id, p]) => shelfCard({
+        href: p.chapterId ? readUrl(id, p.chapterId) : storyUrl(id),
+        title: p.storyTitle || 'Truyện',
+        coverUrl: p.cover_url,
+        authorName: p.author_name,
+        genre: p.genre,
+        sub: p.chapterNumber ? `Đang đọc: Chương ${p.chapterNumber}` : '',
+        primaryLabel: 'Đọc tiếp',
+      })).join('')
+    : '';
+
+  const following = follows.length
+    ? `<h3 class="col-span-full mt-4 text-sm font-semibold text-stone-500 dark:text-stone-400">Đang theo dõi</h3>` +
+      follows.map((f) => shelfCard({
+        href: storyUrl(f.id),
+        title: f.title || 'Truyện',
+        coverUrl: f.cover_url,
+        authorName: f.author_name,
+        genre: f.genre,
+        sub: '',
+        primaryLabel: 'Xem truyện',
+        unfollowId: f.id,
+      })).join('')
+    : '';
+
+  els.shelf.innerHTML = reading + following;
+}
+
+// ------------------------- Lọc thể loại & phân trang -------------------------
+
+function renderGenreChips() {
+  if (!els.genreFilter) return;
+  const chip = (genre) => `
+    <button type="button" data-genre="${escapeHtml(genre)}" class="rounded-full border px-3.5 py-1.5 text-xs font-medium transition
+      ${state.genre === genre
+        ? 'border-[#b85c48] bg-[#b85c48] text-white shadow-sm'
+        : 'border-stone-300 text-stone-600 hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5'}">
+      ${escapeHtml(genre || 'Tất cả')}
+    </button>`;
+  els.genreFilter.innerHTML = chip('') + GENRES.map((g) => chip(g)).join('');
 }
 
 function pageWindow(page, total, span = 2) {
@@ -114,32 +245,49 @@ function pageWindow(page, total, span = 2) {
   return pages;
 }
 
-function renderPagination(page, total) {
-  if (total <= 1) { els.pagination.innerHTML = ''; return; }
-
-  const btn = (p, label, opts = {}) => `
+function paginationBtn(p, label, opts = {}) {
+  return `
     <button type="button" data-page="${p}" ${opts.disabled ? 'disabled' : ''}
       class="min-w-[2.25rem] rounded-lg border px-3 py-1.5 text-sm transition
         ${opts.active
-          ? 'border-amber-600 bg-amber-600 text-white shadow-sm dark:border-amber-500 dark:bg-amber-500'
-          : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200 dark:hover:bg-stone-700'}
+          ? 'border-[#b85c48] bg-[#b85c48] text-white shadow-sm'
+          : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-100 dark:border-white/10 dark:bg-[#1c1c1c] dark:text-stone-200 dark:hover:bg-white/5'}
         ${opts.disabled ? 'cursor-not-allowed opacity-50' : ''}">
       ${label}
     </button>`;
+}
+
+// Phân trang dưới cùng
+function renderPagination(page, total) {
+  if (total <= 1) { els.pagination.innerHTML = ''; return; }
 
   const items = pageWindow(page, total).map((p) =>
     p === '...'
       ? `<span class="px-1 text-stone-400">…</span>`
-      : btn(p, String(p), { active: p === page })
+      : paginationBtn(p, String(p), { active: p === page })
   ).join('');
 
   els.pagination.innerHTML =
-    btn(page - 1, '← Trước', { disabled: page <= 1 }) + items + btn(page + 1, 'Sau →', { disabled: page >= total });
+    paginationBtn(page - 1, '← Trước', { disabled: page <= 1 }) + items + paginationBtn(page + 1, 'Sau →', { disabled: page >= total });
+}
+
+// Cụm ‹ Trang X / Y › ở góc phải tiêu đề
+function renderHeaderPagination(page, total) {
+  if (!els.headerPagination) return;
+  if (total <= 1) { els.headerPagination.innerHTML = ''; return; }
+  const navBtn = (target, label, disabled) => `
+    <button type="button" data-hp="${target}" ${disabled ? 'disabled' : ''}
+      class="rounded-full border border-stone-300 px-2.5 py-1 text-sm transition hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:text-stone-200 dark:hover:bg-white/5">${label}</button>`;
+  els.headerPagination.innerHTML =
+    navBtn('prev', '‹', page <= 1) +
+    `<span class="px-1 text-sm text-stone-500 dark:text-stone-400">Trang ${page} / ${total}</span>` +
+    navBtn('next', '›', page >= total);
 }
 
 function renderError(message) {
   els.grid.innerHTML = `<p class="col-span-full py-16 text-center text-red-600">Lỗi tải truyện: ${escapeHtml(message)}</p>`;
   els.pagination.innerHTML = '';
+  if (els.headerPagination) els.headerPagination.innerHTML = '';
   els.meta.textContent = '';
 }
 
@@ -151,7 +299,7 @@ async function loadStories() {
 
   let result;
   try {
-    result = await fetchStories({ search: state.search, page: state.page, pageSize: PAGE_SIZE });
+    result = await fetchStories({ search: state.search, genre: state.genre, page: state.page, pageSize: PAGE_SIZE });
   } catch (e) {
     if (seq !== requestSeq) return;
     renderError(e.message);
@@ -172,26 +320,23 @@ async function loadStories() {
     return;
   }
 
-  // Chuẩn bị số chương cho huy hiệu trên card (embed chapters(count))
+  // Chuẩn bị số chương (huy hiệu) + chương đầu (nút Đọc ngay / Nghe Audio)
   const enriched = stories.map((s) => ({ ...s, chapterCount: s.chapters?.[0]?.count ?? null }));
-  renderGrid(enriched);
+
+  let firstChapters = {};
+  try {
+    const { map } = await fetchFirstChapters(enriched.map((s) => s.id));
+    firstChapters = map;
+  } catch { /* nút Đọc ngay sẽ dẫn về trang chi tiết */ }
+  if (seq !== requestSeq) return;
+
+  renderGrid(enriched, firstChapters);
   renderMeta(count);
   renderPagination(state.page, total);
+  renderHeaderPagination(state.page, total);
 }
 
-// ------------------------- Bộ lọc thể loại -------------------------
-
-function renderGenreChips() {
-  if (!els.genreFilter) return;
-  const chip = (genre) => `
-    <button type="button" data-genre="${escapeHtml(genre)}" class="rounded-full border px-3.5 py-1.5 text-xs font-medium transition
-      ${state.genre === genre
-        ? 'border-amber-600 bg-amber-600 text-white shadow-sm dark:border-amber-500 dark:bg-amber-500'
-        : 'border-stone-300 text-stone-600 hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800'}">
-      ${escapeHtml(genre || 'Tất cả')}
-    </button>`;
-  els.genreFilter.innerHTML = chip('') + GENRES.map((g) => chip(g)).join('');
-}
+// ------------------------- Sự kiện & khởi động -------------------------
 
 function setGenre(genre) {
   state.genre = genre;
@@ -204,8 +349,6 @@ function setGenre(genre) {
   renderGenreChips();
   loadStories();
 }
-
-// ------------------------- Sự kiện & khởi động -------------------------
 
 function bindEvents() {
   els.form.addEventListener('submit', (e) => {
@@ -230,10 +373,26 @@ function bindEvents() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
 
+  els.headerPagination?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-hp]');
+    if (!btn || btn.disabled) return;
+    state.page += btn.dataset.hp === 'next' ? 1 : -1;
+    loadStories();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
   els.genreFilter?.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-genre]');
     if (!btn || btn.dataset.genre === state.genre) return;
     setGenre(btn.dataset.genre);
+  });
+
+  // Tủ sách: bỏ theo dõi
+  els.shelf?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-unfollow]');
+    if (!btn) return;
+    removeFollow(btn.dataset.unfollow);
+    renderShelf();
   });
 }
 
@@ -259,6 +418,7 @@ async function init() {
   state.search = urlSearch;
   if (urlSearch) els.input.value = urlSearch;
   renderGenreChips();
+  renderShelf();
 
   bindEvents();
   await loadStories();

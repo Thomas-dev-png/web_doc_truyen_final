@@ -41,7 +41,7 @@ function render(profile, user) {
   // Nút yêu cầu chỉ hiện cho độc giả chưa được duyệt
   const requestBtn = (role === 'reader' && !approved)
     ? `<button id="request-btn" ${requested ? 'disabled' : ''}
-         class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60">
+         class="rounded-lg bg-[#b85c48] px-4 py-2 text-sm font-medium text-white hover:bg-[#a04f3d] disabled:cursor-not-allowed disabled:opacity-60">
          ${requested ? 'Đã gửi yêu cầu' : 'Gửi yêu cầu làm Tác giả'}
        </button>`
     : '';
@@ -55,7 +55,7 @@ function render(profile, user) {
   els.detail.innerHTML = `
     <div class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-stone-700 dark:bg-stone-900">
       <div class="flex items-center gap-4 border-b border-stone-200 bg-stone-50 px-6 py-5 dark:border-stone-700 dark:bg-stone-800/50">
-        <div class="flex h-12 w-12 items-center justify-center rounded-full bg-amber-600 text-lg font-bold text-white shadow-sm">${initial}</div>
+        <div class="flex h-12 w-12 items-center justify-center rounded-full bg-[#b85c48] text-lg font-bold text-white shadow-sm">${initial}</div>
         <div class="min-w-0">
           <p class="truncate font-semibold text-stone-800 dark:text-stone-100">${escapeHtml(email)}</p>
           <p class="text-xs text-stone-500 dark:text-stone-400">Tài khoản thành viên</p>

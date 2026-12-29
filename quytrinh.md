@@ -7,8 +7,9 @@
 
 ## 1. Kiến trúc & Công nghệ
 - **Frontend:** HTML5, Tailwind CSS (qua CDN), JavaScript thuần (ES Modules) — không build, chạy trực tiếp.
-- **Thương hiệu:** **Tài Văn Các** — logo SVG biểu tượng "các" (mái cong + bảng hiệu, tông amber) + favicon `assets/img/favicon.svg`; tên hiển thị ở header, footer và toàn bộ thẻ `<title>`.
-- **Giao diện:** tông amber/stone; **Chế độ Sáng/Tối** đồng bộ toàn trang — nút chuyển ở header (`theme.js`), lần đầu theo hệ thống (`prefers-color-scheme`), sau đó lưu `localStorage` (`truyen_site_theme`); Tailwind cấu hình `darkMode: 'class'` từng trang.
+- **Thương hiệu:** **Tài Văn Các** — logo SVG biểu tượng "các" (mái cong + bảng hiệu, gradient nhấn `#d1745f → #b85c48`) + favicon `assets/img/favicon.svg`; tên hiển thị ở header, footer và toàn bộ thẻ `<title>`.
+- **Giao diện (bản 2.0 — dark-first):** nền tối sâu `#121212`, card `#1c1c1c`, viền `white/10`, chữ trắng sắc nét, màu nhấn **đỏ san hô/cam đất `#b85c48`** (hover `#a04f3d`, nhạt `#d1745f`). **Light Mode giữ nguyên**, tự dùng màu sáng tương ứng (card trắng, viền stone). **Chế độ Sáng/Tối** ở header (`theme.js`), lần đầu theo hệ thống (`prefers-color-scheme`), sau đó lưu `localStorage` (`truyen_site_theme`); Tailwind cấu hình `darkMode: 'class'` từng trang.
+- **Header 1 hàng:** trái — logo + menu lọc nhanh (Trang chủ, **Tủ sách**, Tiên hiệp, Đô thị, Ngôn tình, Huyền huyễn, Tự sáng tác → `index.html?genre=...`); phải — ô tìm kiếm viên thuốc, nút Sáng/Tối, nút Đăng nhập và nút Đăng ký/Quản lý bo tròn màu nhấn.
 - **Backend & Database:** Supabase (Auth + PostgreSQL), Supabase JS SDK v2 (import qua CDN `jsDelivr +esm`).
 - **Lưu ảnh bìa:** Supabase Storage — bucket `covers` (public). Ảnh được nén ngay trên trình duyệt (≤800px cạnh dài, JPEG) rồi mới upload (xem `utils.js`, `api.js`).
 - **Thông số kết nối:** `PROJECT_URL` và `PUBLISHABLE_KEY` (`sb_publishable_...`) đặt trong `assets/js/config.js`. Khoá publishable an toàn khi public; bảo mật thật sự do RLS đảm nhiệm.
@@ -18,7 +19,7 @@
 
 ### 2.1 Schema hiện có
 - `profiles`: `id` (uuid), `email` (text), `role` ('admin' | 'author' | 'reader'), `is_approved` (boolean), `requested_author` (boolean).
-- `stories`: `id` (uuid), `title` (text), `description` (text), `cover_url` (text), `author_id` (uuid), `status` ('pending' | 'published'), `author_name` (text — bút danh), `genre` (text), `progress_status` (text — 'Đang ra' | 'Hoàn thành'), `views` (int — lượt xem).
+- `stories`: `id` (uuid), `title` (text), `description` (text), `cover_url` (text), `author_id` (uuid), `status` ('pending' | 'published'), `author_name` (text — bút danh), `genre` (text), `progress_status` (text — 'Đang ra' | 'Hoàn thành'), `views` (int — lượt xem), `created_at` (timestamptz — ngày đăng; **nếu chưa có cột**, chạy: `alter table public.stories add column if not exists created_at timestamptz not null default now();` — trang chủ tự ẩn cột ngày nếu thiếu).
 - `chapters`: `id` (uuid), `story_id` (uuid), `chapter_number` (int), `title` (text), `content` (text).
 - `comments` (mới): `id` (uuid), `story_id` (uuid), `user_id` (uuid), `email` (text), `content` (text), `created_at` (timestamptz) — RLS xem mục 4.6.
 - **Storage:** bucket `covers` (public) chứa ảnh bìa truyện — tạo bucket + policies bằng `sql/storage.sql` (xem mục 4.5).
@@ -211,12 +212,16 @@ Schema + policies nằm trong **`sql/comments.sql`** (schema khớp code trong `
 | 18 | Thông tin truyện | `author_name`, `genre`, `progress_status` nhập ở form quản lý; hiển thị trên chi tiết truyện (kèm tổng chương + lượt xem); trang chủ có bộ lọc thể loại + huy hiệu tình trạng |
 | 19 | Lượt xem | RPC `increment_story_views` khi mở chương đọc; `sessionStorage` chặn đếm lại khi F5 trong cùng phiên; hiển thị ở trang chủ + chi tiết |
 | 20 | Bình luận | Ở trang chi tiết, dưới danh sách chương; ai cũng xem; đã đăng nhập mới gửi; xóa: chủ bình luận hoặc admin |
+| 21 | Header & Tủ sách | Header 1 hàng + menu lọc nhanh; **Tủ sách** (Đang theo dõi + Đọc dở) lưu `localStorage`, hiển thị tại `index.html#tu-sach` |
+| 22 | Card ngang trang chủ | Lưới 2 cột (desktop): cover 3:4 + huy hiệu 🎧 Audio; phải: tên, Tác giả · Thể loại · Trạng thái, Số chương · Lượt xem · Ngày đăng (DD/MM/YYYY), mô tả 2 dòng, nút **Đọc ngay** + **🎧 Nghe Audio**; tiêu đề kèm dòng phụ "Vừa đọc vừa nghe — trải nghiệm truyện theo cách mới"; phân trang `‹ Trang X / Y ›` góc phải |
+| 23 | Trang chi tiết 2.0 | Card tối `#1c1c1c`: cover trái + tiêu đề lớn, tag viên thuốc (trạng thái xanh lá trầm/hổ phách, thể loại, bút danh), chỉ số 👁 lượt xem · 📖 số chương; nút **Đọc ngay/Đọc tiếp Chương X** + **🎧 Nghe tiếp** (màu nhấn), **♡ Theo dõi** (Tủ sách), **👍 Đề cử** (localStorage); nút tròn **↑** cuộn đầu trang |
+| 24 | Nghe Audio | `window.speechSynthesis` giọng vi-VN: Nghe/Tạm dừng, tốc độ 1x–1.5x (lưu localStorage), hết chương **tự chuyển chương kế tiếp**; mở từ nút 🎧 kèm `?autoplay=1` tự phát; **tự lưu chương đang đọc** vào `localStorage` cho "Đọc tiếp" |
 
 ## 6. User Flows
 1. **Độc giả (Guest / Reader):**
-   - Trang chủ có **hero banner** giới thiệu; danh sách truyện `published`, tìm kiếm theo tên (server-side `ilike`), phân trang; thẻ truyện có **huy hiệu số chương**.
-   - Bấm vào truyện → xem giới thiệu + danh sách chương → bấm đọc chương.
-   - Trang đọc: chuyển chương **Trước/Sau** (bấm nút hoặc phím **← / →**), đổi màu nền (Trắng / Vàng giấy / Tối), tăng/giảm cỡ chữ, **thanh tiến độ cuộn** → lưu tùy chọn vào `localStorage`; mở chương sẽ **+1 lượt xem** cho truyện (1 lần/phiên).
+   - Trang chủ: hero giới thiệu + **Tủ sách** (theo dõi & đọc dở) + danh sách truyện dạng **card ngang 2 cột** (bút danh, thể loại, trạng thái, số chương, lượt xem, ngày đăng; nút Đọc ngay / 🎧 Nghe Audio); tìm kiếm theo tên (server-side `ilike`), **lọc thể loại** (chips + menu header), phân trang `‹ Trang X / Y ›`.
+   - Bấm vào truyện → trang chi tiết card tối với tag tình trạng/thể loại/bút danh, chỉ số lượt xem/số chương, nút **Đọc ngay/Đọc tiếp**, **🎧 Nghe tiếp**, **♡ Theo dõi**, **👍 Đề cử** → danh sách chương → **bình luận**.
+   - Trang đọc: chuyển chương **Trước/Sau** (bấm nút hoặc phím **← / →**), **🎧 Nghe audio** (Nghe/Tạm dừng, tốc độ 1x–1.5x, tự chuyển chương), đổi màu nền (Trắng / Vàng giấy / Tối), tăng/giảm cỡ chữ, **thanh tiến độ cuộn** → lưu tùy chọn + tiến độ đọc vào `localStorage`; mở chương sẽ **+1 lượt xem** cho truyện (1 lần/phiên).
    - Trang chi tiết truyện: xem đầy đủ bút danh, thể loại, tình trạng, lượt xem, tổng số chương; **bình luận** dưới danh sách chương (đăng nhập để gửi; xóa bình luận của mình nếu là chủ/admin).
 2. **Xin quyền Tác giả:**
    - Đăng ký/đăng nhập bằng Email & Password.
@@ -230,6 +235,8 @@ Schema + policies nằm trong **`sql/comments.sql`** (schema khớp code trong `
 - Thể loại (danh sách cố định): Tiên hiệp, Đô thị, Ngôn tình, Huyền huyễn, Kiếm hiệp, Tự sáng tác, Khác.
 - `progress_status` lưu trực tiếp giá trị tiếng Việt `'Đang ra'` / `'Hoàn thành'` (hiển thị dạng badge: emerald = Hoàn thành, amber = Đang ra).
 - Bảng `comments` theo schema trong `sql/comments.sql` — nếu cấu trúc thực tế khác, sửa cột trong `api.js`.
+- LocalStorage keys: `truyen_site_theme` (theme), `truyen_theme` / `truyen_font_size` (tùy chọn đọc), **`tvc_follows`** (Theo dõi — Tủ sách), **`tvc_nominated`** (Đã đề cử), **`tvc_progress`** (đọc dở — Đọc tiếp), **`tvc_tts_rate`** (tốc độ nghe), `tvc_viewed_<id>` (sessionStorage — chặn đếm view F5).
+- Trình nghe audio dùng `speechSynthesis` của trình duyệt — cần giọng tiếng Việt cài trên máy/điện thoại; một số trình duyệt chặn tự phát không có thao tác người dùng (trang hiện gợi ý bấm 🎧).
 - `chapter.title` không bắt buộc → mặc định "Chương {n}".
 - `chapter_number` duy nhất mỗi truyện, sắp xếp tăng dần.
 - Phân trang 12 truyện/trang (hoặc nút "Xem thêm").

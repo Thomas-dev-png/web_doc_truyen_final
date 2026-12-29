@@ -37,12 +37,31 @@ export async function fetchStories({ search = '', genre = '', page = 1, pageSize
     return query.order('title', { ascending: true }).range(from, to);
   };
 
-  let { data, error, count } = await buildQuery(`${STORY_COLS}, chapters(count)`);
+  // Cố gắng lấy đủ: created_at (ngày đăng) + chapters(count) (số chương).
+  // Nếu cột/quan hệ chưa có trên DB thì thử lại bộ cột cơ bản — danh sách
+  // vẫn hoạt động, chỉ ẩn ngày đăng / huy hiệu số chương.
+  let { data, error, count } = await buildQuery(`${STORY_COLS}, created_at, chapters(count)`);
   if (error) {
     ({ data, error, count } = await buildQuery(STORY_COLS));
   }
 
   return { stories: data ?? [], count: count ?? 0, error };
+}
+
+// Lấy chương đầu tiên của mỗi truyện trong 1 trang chủ (để nút "Đọc ngay")
+export async function fetchFirstChapters(storyIds) {
+  if (!storyIds?.length) return { map: {}, error: null };
+  const { data, error } = await supabase
+    .from('chapters')
+    .select('id, story_id, chapter_number')
+    .in('story_id', storyIds)
+    .order('chapter_number', { ascending: true });
+  if (error) return { map: {}, error };
+  const map = {};
+  for (const row of data ?? []) {
+    if (!map[row.story_id]) map[row.story_id] = row; // bản ghi chương số nhỏ nhất
+  }
+  return { map, error: null };
 }
 
 // ============================================================
