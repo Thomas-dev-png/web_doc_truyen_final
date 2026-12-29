@@ -24,8 +24,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script>tailwind.config = { darkMode: 'class' };</script>
 
-  <!-- CSS Trình nghe audio: highlight câu đang đọc bằng nền nhấn dịu + viền trái
-       (box-shadow inset — không lệch layout, hiển thị đẹp trên cả 3 nền Trắng/Vàng giấy/Tối) -->
+  <!-- CSS Trình nghe audio: highlight câu đang đọc + đĩa than (vinyl) -->
   <style>
     .tts-sentence { border-radius: 4px; cursor: pointer; transition: background-color .15s ease; }
     .tts-sentence:hover { background: rgba(184, 92, 72, .12); }
@@ -33,7 +32,27 @@
       background: rgba(184, 92, 72, .2);
       box-shadow: inset 3px 0 0 #b85c48;
     }
-    #tts-progress { accent-color: #b85c48; }
+    #mp-progress, #v-progress { accent-color: #b85c48; }
+
+    /* Đĩa than: vân đĩa chân thực + vệt ánh sáng xoay theo */
+    .vinyl-disc {
+      background: repeating-radial-gradient(circle at 50% 50%,
+        #181818 0px, #181818 2px, #262626 2px, #262626 3px, #101010 3px, #101010 5px);
+    }
+    .vinyl-sheen {
+      background: conic-gradient(from 210deg,
+        transparent 0deg, rgba(255, 255, 255, .09) 40deg, transparent 90deg,
+        rgba(255, 255, 255, .05) 200deg, transparent 260deg);
+    }
+    .vinyl-spinning { animation: tvc-spin 4s linear infinite; }
+    @keyframes tvc-spin { to { transform: rotate(360deg); } }
+
+    /* Hào quang/sóng âm quanh đĩa khi đang phát */
+    .tvc-glowing { animation: tvc-glow 2.4s ease-in-out infinite; }
+    @keyframes tvc-glow {
+      0%, 100% { opacity: .3; transform: scale(1); }
+      50% { opacity: .75; transform: scale(1.05); }
+    }
   </style>
 </head>
 
@@ -61,6 +80,136 @@
 
   <!-- Footer được render bởi assets/js/layout.js -->
   <div id="site-footer"></div>
+
+  <!-- ===== Toast gợi ý của Trình nghe (thay hint trong toolbar cũ) ===== -->
+  <div id="tts-toast" class="pointer-events-none fixed bottom-24 left-1/2 z-[80] hidden -translate-x-1/2 rounded-full bg-stone-900/90 px-4 py-2 text-xs text-white shadow-lg backdrop-blur dark:bg-white/90 dark:text-stone-900"></div>
+
+  <!-- ===== Mini-Player (Chế độ Đọc & Nghe): kính mờ cố định đáy màn hình ===== -->
+  <div id="mini-player" class="fixed inset-x-0 bottom-0 z-[60] hidden">
+    <div class="mx-auto max-w-3xl px-3 pb-3 sm:px-4">
+      <div class="flex items-center gap-2 rounded-2xl border border-stone-200/70 bg-white/80 px-3 py-2.5 shadow-2xl backdrop-blur-xl sm:gap-3 dark:border-white/15 dark:bg-[#1c1c1c]/85">
+        <img id="mp-cover" alt="Bìa truyện" src=""
+             class="h-11 w-11 shrink-0 rounded-lg object-cover ring-1 ring-black/10" style="display:none" />
+        <div id="mp-cover-fallback"
+             class="h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#d1745f] to-[#b85c48] text-lg text-white ring-1 ring-black/10"
+             style="display:flex">📖</div>
+        <div class="hidden w-40 min-w-0 shrink-0 lg:block">
+          <p id="mp-chapter" class="truncate text-xs font-semibold">—</p>
+          <p id="mp-story" class="truncate text-[11px] opacity-60">—</p>
+        </div>
+        <div class="flex min-w-0 flex-1 items-center gap-2">
+          <input id="mp-progress" type="range" min="0" max="0" value="0" step="1"
+                 class="min-w-0 flex-1 cursor-pointer" title="Bấm/kéo để nhảy tới câu bất kỳ" aria-label="Tiến độ đọc" />
+          <span id="mp-progress-label" class="hidden whitespace-nowrap text-xs opacity-70 sm:block">—</span>
+        </div>
+        <div class="flex shrink-0 items-center gap-0.5 sm:gap-1">
+          <button id="mp-back5" type="button"
+                  class="flex h-9 w-9 items-center justify-center rounded-full text-xs font-semibold transition hover:bg-black/5 dark:hover:bg-white/10" title="Lùi 5 câu">−5</button>
+          <button id="mp-play" type="button"
+                  class="flex h-10 w-10 items-center justify-center rounded-full bg-[#b85c48] text-white shadow-lg transition hover:bg-[#a04f3d]" title="Phát / Tạm dừng">▶</button>
+          <button id="mp-fwd5" type="button"
+                  class="flex h-9 w-9 items-center justify-center rounded-full text-xs font-semibold transition hover:bg-black/5 dark:hover:bg-white/10" title="Tiến 5 câu">+5</button>
+          <button id="mp-rate" type="button"
+                  class="min-w-[2.6rem] rounded-full px-1 py-1.5 text-xs font-semibold transition hover:bg-black/5 dark:hover:bg-white/10" title="Đổi tốc độ đọc">1x</button>
+          <button id="mp-expand" type="button"
+                  class="flex h-9 w-9 items-center justify-center rounded-full text-sm transition hover:bg-black/5 dark:hover:bg-white/10" title="Mở Chế độ Đĩa Than">⤢</button>
+          <button id="mp-close" type="button"
+                  class="flex h-9 w-9 items-center justify-center rounded-full text-sm transition hover:bg-black/5 dark:hover:bg-white/10" title="Dừng & đóng thanh nghe">✕</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Chế độ Đĩa Than (Vinyl Audio Mode — nghe chuyên sâu toàn màn hình) ===== -->
+  <div id="vinyl-mode" class="fixed inset-0 z-[70] hidden overflow-y-auto bg-[#0f0f10] text-stone-100">
+    <div class="pointer-events-none absolute inset-0"
+         style="background: radial-gradient(60% 50% at 50% 0%, rgba(184, 92, 72, .16), transparent 70%);"></div>
+
+    <div class="relative mx-auto flex min-h-full w-full max-w-lg flex-col px-4 py-5">
+      <div class="flex items-center justify-between">
+        <button id="v-close" type="button"
+                class="rounded-full border border-white/15 px-3 py-1.5 text-xs font-medium transition hover:bg-white/10" title="Thu nhỏ về chế độ đọc">✕ Thu nhỏ</button>
+        <span class="text-[11px] uppercase tracking-[0.25em] opacity-50">Vinyl Mode</span>
+        <span class="w-[5.5rem]"></span>
+      </div>
+
+      <!-- Đĩa than: xoay khi phát, dừng khi tạm dừng -->
+      <div class="mt-7 flex justify-center">
+        <div class="relative h-60 w-60 sm:h-72 sm:w-72">
+          <div id="v-glow" class="absolute -inset-7 rounded-full bg-[#b85c48] opacity-20 blur-2xl"></div>
+          <div id="v-disc" class="vinyl-disc absolute inset-0 rounded-full shadow-2xl ring-1 ring-white/10">
+            <div class="vinyl-sheen absolute inset-0 rounded-full"></div>
+            <img id="v-cover" alt="Bìa truyện" src=""
+                 class="absolute left-1/2 top-1/2 h-24 w-24 -translate-x-1/2 -translate-y-1/2 rounded-full object-cover ring-4 ring-black/70 sm:h-28 sm:w-28"
+                 style="display:none" />
+            <div id="v-cover-fallback"
+                 class="absolute left-1/2 top-1/2 h-24 w-24 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-gradient-to-br from-[#d1745f] to-[#b85c48] text-3xl ring-4 ring-black/70 sm:h-28 sm:w-28"
+                 style="display:flex">📖</div>
+            <div class="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/90 ring-1 ring-white/20"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-7 text-center">
+        <p id="v-chapter" class="text-lg font-bold">—</p>
+        <p id="v-story" class="mt-0.5 text-sm opacity-60">—</p>
+      </div>
+
+      <!-- Live Lyrics: câu trước (mờ) · câu đang đọc (nổi bật) · câu kế (mờ) -->
+      <div class="mt-5 rounded-2xl border border-white/10 bg-white/5 p-4 text-center">
+        <p id="lyric-prev" class="line-clamp-2 text-xs opacity-40">···</p>
+        <p id="lyric-current" class="my-1.5 line-clamp-3 text-[15px] font-semibold leading-relaxed text-[#d1745f]">—</p>
+        <p id="lyric-next" class="line-clamp-2 text-xs opacity-40">···</p>
+      </div>
+
+      <div class="mt-5 flex items-center gap-3">
+        <input id="v-progress" type="range" min="0" max="0" value="0" step="1"
+               class="min-w-0 flex-1 cursor-pointer" title="Bấm/kéo để nhảy tới câu bất kỳ" aria-label="Tiến độ đọc" />
+        <span id="v-progress-label" class="whitespace-nowrap text-xs opacity-70">—</span>
+      </div>
+
+      <div class="mt-4 flex items-center justify-center gap-3">
+        <button id="v-prev-ch" type="button"
+                class="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 text-xs font-semibold transition hover:bg-white/10" title="Chương trước">|&lt;</button>
+        <button id="v-back5" type="button"
+                class="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 text-xs font-semibold transition hover:bg-white/10" title="Lùi 5 câu">−5</button>
+        <button id="v-play" type="button"
+                class="flex h-16 w-16 items-center justify-center rounded-full bg-[#b85c48] text-2xl text-white shadow-xl shadow-[#b85c48]/30 transition hover:bg-[#a04f3d]" title="Phát / Tạm dừng">▶</button>
+        <button id="v-fwd5" type="button"
+                class="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 text-xs font-semibold transition hover:bg-white/10" title="Tiến 5 câu">+5</button>
+        <button id="v-next-ch" type="button"
+                class="flex h-11 w-11 items-center justify-center rounded-full border border-white/15 text-xs font-semibold transition hover:bg-white/10" title="Chương sau">&gt;|</button>
+      </div>
+
+      <div class="mt-6 flex flex-wrap items-center justify-center gap-2 pb-6">
+        <button id="v-rate" type="button"
+                class="rounded-full border border-white/15 px-3 py-1.5 text-xs font-medium transition hover:bg-white/10" title="Đổi tốc độ đọc">Tốc độ 1x</button>
+        <div class="relative">
+          <button id="v-sleep" type="button"
+                  class="rounded-full border border-white/15 px-3 py-1.5 text-xs font-medium transition hover:bg-white/10" title="Hẹn giờ tắt nghe">⏳ Hẹn giờ tắt</button>
+          <div id="v-sleep-menu" class="hidden absolute bottom-full left-1/2 z-10 mb-2 w-48 -translate-x-1/2 rounded-xl border border-white/15 bg-[#1c1c1c] p-1.5 shadow-2xl">
+            <button data-sleep="15" type="button" class="w-full rounded-lg px-3 py-2 text-left text-sm opacity-80 transition hover:bg-white/10">15 phút</button>
+            <button data-sleep="30" type="button" class="w-full rounded-lg px-3 py-2 text-left text-sm opacity-80 transition hover:bg-white/10">30 phút</button>
+            <button data-sleep="60" type="button" class="w-full rounded-lg px-3 py-2 text-left text-sm opacity-80 transition hover:bg-white/10">60 phút</button>
+            <button data-sleep="chapter" type="button" class="w-full rounded-lg px-3 py-2 text-left text-sm opacity-80 transition hover:bg-white/10">Hết chương hiện tại</button>
+            <button data-sleep="off" type="button" class="w-full rounded-lg px-3 py-2 text-left text-sm opacity-80 transition hover:bg-white/10">Tắt hẹn giờ</button>
+          </div>
+        </div>
+        <button id="v-toc" type="button"
+                class="rounded-full border border-white/15 px-3 py-1.5 text-xs font-medium transition hover:bg-white/10" title="Chọn chương khác">☰ Danh sách chương</button>
+      </div>
+    </div>
+
+    <!-- Drawer chọn nhanh chương -->
+    <div id="v-toc-backdrop" class="fixed inset-0 z-[80] hidden bg-black/60"></div>
+    <aside id="v-toc-drawer" class="fixed right-0 top-0 z-[85] hidden h-full w-72 translate-x-full overflow-y-auto border-l border-white/10 bg-[#1c1c1c] p-4 transition-transform duration-300">
+      <div class="mb-3 flex items-center justify-between">
+        <p class="font-semibold">Danh sách chương</p>
+        <button id="v-toc-close" type="button" class="rounded-full px-2 py-1 text-sm opacity-70 transition hover:bg-white/10 hover:opacity-100">✕</button>
+      </div>
+      <div id="v-toc-list" class="space-y-1"></div>
+    </aside>
+  </div>
 
   <noscript>Bật JavaScript để sử dụng trang này.</noscript>
   <script type="module" src="./assets/js/read.js"></script>

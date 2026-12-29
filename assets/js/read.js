@@ -29,7 +29,11 @@ const THEMES = {
 
 const BODY_BASE = 'min-h-screen flex flex-col';
 
+// 'read' = Đọc & Nghe (mini-player đáy màn hình) | 'vinyl' = Đĩa Than toàn màn hình
+const MODE_VINYL_KEY = 'tvc_read_mode';
+
 const state = {
+  mode: 'read',
   theme: 'light',
   fontSize: FONT_DEFAULT,
   story: null,
@@ -204,35 +208,15 @@ function splitSentences(par) {
   return out;
 }
 
+// Toast gợi ý nổi phía trên mini-player (thay hint trong toolbar cũ)
+let ttsToastTimer = null;
 function showTtsHint(message) {
-  const hint = document.getElementById('tts-hint');
-  if (hint) {
-    hint.textContent = message;
-    hint.classList.remove('hidden');
-  }
-}
-
-function ttsUpdateUI() {
-  const btn = document.getElementById('tts-play');
-  if (btn) {
-    btn.textContent =
-      tts.state === 'playing' ? '⏸ Tạm dừng'
-        : tts.state === 'paused' ? '▶ Tiếp tục'
-          : '🎧 Nghe';
-  }
-  const total = tts.sentences.length;
-  const label = document.getElementById('tts-progress-label');
-  const range = document.getElementById('tts-progress');
-  const wrap = document.getElementById('tts-progress-wrap');
-  if (label) label.textContent = total ? `Câu ${Math.min(tts.segIndex + 1, total)} / ${total}` : '—';
-  if (range) {
-    range.max = String(Math.max(0, total - 1));
-    range.value = String(Math.min(tts.segIndex, Math.max(0, total - 1)));
-  }
-  if (wrap) {
-    wrap.classList.toggle('hidden', !total);
-    wrap.classList.toggle('flex', !!total);
-  }
+  const el = document.getElementById('tts-toast');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.remove('hidden');
+  clearTimeout(ttsToastTimer);
+  ttsToastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
 }
 
 // Đọc từ câu i; hết chương (đang phát) -> tự chuyển chương kế tiếp.
@@ -247,7 +231,14 @@ function speakFrom(index) {
   if (index >= tts.sentences.length) {
     tts.state = 'idle';
     ttsClearHighlight();
-    ttsUpdateUI();
+    // Hẹn giờ "Hết chương hiện tại": dừng tại đây thay vì chuyển chương
+    if (sleepTimer.stopAtChapterEnd) {
+      clearSleepTimer();
+      showTtsHint('Hẹn giờ tắt: đã dừng theo hẹn giờ.');
+      syncPlayerUI();
+      return;
+    }
+    syncPlayerUI();
     const next = state.chapters[state.index + 1];
     if (next) window.location.href = readUrl(storyId, next.id) + '&autoplay=1';
     return;
@@ -273,7 +264,7 @@ function speakFrom(index) {
   } else {
     speechSynthesis.speak(utterance);
   }
-  ttsUpdateUI();
+  syncPlayerUI();
 }
 
 function ttsPlay() {
@@ -287,6 +278,7 @@ function ttsPlay() {
   }
   if (tts.state === 'playing') { ttsPause(); return; }
 
+  showPlayer();
   const resumeDesktop = tts.state === 'paused' && speechSynthesis.paused;
   tts.state = 'playing';
   if (resumeDesktop) {
@@ -302,12 +294,12 @@ function ttsPlay() {
     setTimeout(() => {
       if (!speechSynthesis.speaking && !speechSynthesis.pending) {
         tts.state = 'idle';
-        ttsUpdateUI();
+        syncPlayerUI();
         showTtsHint('Bấm 🎧 Nghe để bắt đầu đọc.');
       }
     }, 700);
   }
-  ttsUpdateUI();
+  syncPlayerUI();
 }
 
 function ttsPause() {
@@ -319,7 +311,7 @@ function ttsPause() {
   setTimeout(() => {
     if (speechSynthesis.speaking && !speechSynthesis.paused) speechSynthesis.cancel();
   }, 120);
-  ttsUpdateUI();
+  syncPlayerUI();
 }
 
 // ⏹ Dừng hẳn: hủy giọng đọc, xóa highlight, về câu đầu
@@ -329,7 +321,7 @@ function ttsStop() {
   tts.segIndex = 0;
   ttsInvalidate();
   ttsClearHighlight();
-  ttsUpdateUI();
+  syncPlayerUI();
 }
 
 // Tua lùi/tiến n câu (−5 / +5); đang phát hoặc tạm dừng đều phát lại từ vị trí mới
@@ -338,16 +330,17 @@ function ttsSkip(delta) {
   const target = Math.max(0, Math.min(tts.sentences.length - 1, tts.segIndex + delta));
   tts.state = 'playing';
   speakFrom(target);
-  ttsUpdateUI();
+  syncPlayerUI();
 }
 
 // Nhảy tới câu bất kỳ (bấm vào câu trên trang hoặc kéo thanh tiến trình)
 function ttsJumpTo(index) {
   if (!TTS_SUPPORTED || !tts.sentences.length) return;
   if (!Number.isInteger(index)) return;
+  showPlayer();
   tts.state = 'playing';
   speakFrom(Math.max(0, Math.min(tts.sentences.length - 1, index)));
-  ttsUpdateUI();
+  syncPlayerUI();
 }
 
 function setTtsRate(rate) {
@@ -357,6 +350,7 @@ function setTtsRate(rate) {
     tts.state = 'playing';
     speakFrom(tts.segIndex); // đọc lại câu hiện tại với tốc độ mới
   }
+  syncPlayerUI();
 }
 
 // Bấm trực tiếp vào câu bất kỳ trên trang để nghe ngay từ câu đó
@@ -366,6 +360,286 @@ els.content.addEventListener('click', (e) => {
   const idx = Number(span.dataset.sentenceIndex);
   if (Number.isInteger(idx)) ttsJumpTo(idx);
 });
+
+// ------------------------- Player shell (Mini-Player & Đĩa Than) -------------------------
+// Chế độ Đọc & Nghe: mini-player kính mờ cố định đáy màn hình.
+// Chế độ Đĩa Than (vinyl): không gian nghe chuyên sâu toàn màn hình với đĩa xoay,
+// Live Lyrics 3 dòng, hẹn giờ tắt và drawer chọn chương.
+
+const player = { visible: false };
+const sleepTimer = { mode: 'off', endsAt: 0, interval: null, stopAtChapterEnd: false };
+
+function setCoverDisplay(imgEl, fallbackEl, url) {
+  if (imgEl) {
+    if (url) imgEl.src = url;
+    imgEl.style.display = url ? 'block' : 'none';
+  }
+  if (fallbackEl) fallbackEl.style.display = url ? 'none' : 'flex';
+}
+
+// Đổ thông tin chương/truyện + ảnh bìa vào cả 2 giao diện player
+function setPlayerMeta() {
+  const chapterTitle = state.chapter
+    ? (state.chapter.title?.trim() || `Chương ${state.chapter.chapter_number}`)
+    : '—';
+  const storyTitle = state.story?.title || '';
+  const cover = state.story?.cover_url || '';
+  [['mp-chapter', chapterTitle], ['v-chapter', chapterTitle],
+   ['mp-story', storyTitle], ['v-story', storyTitle]].forEach(([id, text]) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  });
+  setCoverDisplay(document.getElementById('mp-cover'), document.getElementById('mp-cover-fallback'), cover);
+  setCoverDisplay(document.getElementById('v-cover'), document.getElementById('v-cover-fallback'), cover);
+}
+
+// Live Lyrics: câu trước (mờ) · câu đang đọc (nổi bật) · câu kế (mờ)
+function updateLyrics(index) {
+  const total = tts.sentences.length;
+  const prev = document.getElementById('lyric-prev');
+  const cur = document.getElementById('lyric-current');
+  const next = document.getElementById('lyric-next');
+  if (!cur) return;
+  prev.textContent = index > 0 ? tts.sentences[index - 1] : '···';
+  cur.textContent = total ? (tts.sentences[Math.min(index, total - 1)] ?? '—') : '—';
+  next.textContent = index < total - 1 ? tts.sentences[index + 1] : '···';
+}
+
+// Đồng bộ toàn bộ điều khiển/phần hiển thị của cả Mini-Player lẫn Đĩa Than
+function syncPlayerUI() {
+  const total = tts.sentences.length;
+  const playing = tts.state === 'playing';
+  const playIcon = playing ? '⏸' : '▶';
+  ['mp-play', 'v-play'].forEach((id) => {
+    const btn = document.getElementById(id);
+    if (btn) btn.textContent = playIcon;
+  });
+
+  const idx = Math.min(tts.segIndex, Math.max(0, total - 1));
+  const progressText = total ? `Câu ${idx + 1} / ${total}` : '—';
+  [['mp-progress', 'mp-progress-label'], ['v-progress', 'v-progress-label']].forEach(([rid, lid]) => {
+    const range = document.getElementById(rid);
+    if (range) {
+      range.max = String(Math.max(0, total - 1));
+      range.value = String(idx);
+    }
+    const label = document.getElementById(lid);
+    if (label) label.textContent = progressText;
+  });
+
+  const rateText = `${tts.rate}x`;
+  const mpRate = document.getElementById('mp-rate');
+  if (mpRate) mpRate.textContent = rateText;
+  const vRate = document.getElementById('v-rate');
+  if (vRate) vRate.textContent = `Tốc độ ${rateText}`;
+
+  // Đĩa than: xoay + hào quang khi đang phát, đứng yên khi tạm dừng
+  const disc = document.getElementById('v-disc');
+  if (disc) disc.classList.toggle('vinyl-spinning', playing);
+  const glow = document.getElementById('v-glow');
+  if (glow) glow.classList.toggle('tvc-glowing', playing);
+
+  updateLyrics(tts.segIndex);
+}
+
+// Hiện mini-player (khi bấm Nghe truyện / bấm vào câu bất kỳ)
+function showPlayer() {
+  if (!player.visible) {
+    player.visible = true;
+    document.getElementById('mini-player')?.classList.remove('hidden');
+    els.reader.classList.add('pb-32'); // chừa chỗ để không che dòng chữ đáy trang
+  }
+  setPlayerMeta();
+  syncPlayerUI();
+}
+
+// [✕] Dừng & đóng thanh nghe
+function closePlayer() {
+  ttsStop();
+  player.visible = false;
+  document.getElementById('mini-player')?.classList.add('hidden');
+  els.reader.classList.remove('pb-32');
+}
+
+// Chuyển chế độ: Đọc & Nghe <-> Đĩa Than
+function enterVinyl() {
+  state.mode = 'vinyl';
+  localStorage.setItem(MODE_VINYL_KEY, 'vinyl');
+  document.getElementById('vinyl-mode')?.classList.remove('hidden');
+  document.body.classList.add('overflow-hidden');
+  setPlayerMeta();
+  syncPlayerUI();
+  updateModeButtons();
+}
+
+function exitVinyl() {
+  state.mode = 'read';
+  localStorage.setItem(MODE_VINYL_KEY, 'read');
+  document.getElementById('vinyl-mode')?.classList.add('hidden');
+  document.body.classList.remove('overflow-hidden');
+  closeToc();
+  updateModeButtons();
+}
+
+function updateModeButtons() {
+  document.querySelectorAll('#mode-toggle button').forEach((btn) => {
+    const active = (btn.dataset.mode === 'vinyl') === (state.mode === 'vinyl');
+    btn.className = `rounded-full px-3 py-1.5 text-xs font-medium transition ${
+      active ? 'bg-[#b85c48] text-white shadow-sm' : 'opacity-70 hover:bg-black/5 dark:hover:bg-white/5'
+    }`;
+  });
+}
+
+// Nút tốc độ: xoay vòng 0.75x -> 1x -> 1.25x -> 1.5x -> 2x -> 0.75x
+function cycleRate() {
+  const i = TTS_RATES.indexOf(tts.rate);
+  setTtsRate(TTS_RATES[(i + 1) % TTS_RATES.length]);
+}
+
+// Chương trước/sau trong Đĩa Than (tiếp tục nghe nếu đang phát)
+function gotoAdjacentChapter(delta) {
+  const target = state.chapters[state.index + delta];
+  if (!target) {
+    showTtsHint(delta < 0 ? 'Đây là chương đầu tiên.' : 'Đây là chương cuối cùng.');
+    return;
+  }
+  window.location.href = readUrl(storyId, target.id) + (tts.state === 'playing' ? '&autoplay=1' : '');
+}
+
+// ------------------------- Hẹn giờ tắt nghe -------------------------
+function updateSleepUI() {
+  const btn = document.getElementById('v-sleep');
+  if (!btn) return;
+  if (sleepTimer.mode === 'off') {
+    btn.textContent = '⏳ Hẹn giờ tắt';
+  } else if (sleepTimer.mode === 'chapter') {
+    btn.textContent = '⏳ Hết chương';
+  } else {
+    const remain = Math.max(0, sleepTimer.endsAt - Date.now());
+    const m = Math.floor(remain / 60000);
+    const s = Math.floor((remain % 60000) / 1000);
+    btn.textContent = `⏳ ${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  document.querySelectorAll('#v-sleep-menu button[data-sleep]').forEach((b) => {
+    const active = b.dataset.sleep === sleepTimer.mode;
+    b.classList.toggle('text-[#d1745f]', active);
+    b.classList.toggle('font-semibold', active);
+  });
+}
+
+function clearSleepTimer() {
+  if (sleepTimer.interval) clearInterval(sleepTimer.interval);
+  sleepTimer.interval = null;
+  sleepTimer.stopAtChapterEnd = false;
+  sleepTimer.mode = 'off';
+  updateSleepUI();
+}
+
+function setSleepTimer(mode) {
+  if (sleepTimer.interval) clearInterval(sleepTimer.interval);
+  sleepTimer.interval = null;
+  sleepTimer.stopAtChapterEnd = false;
+  sleepTimer.mode = mode;
+  if (mode === 'off') {
+    updateSleepUI();
+    return;
+  }
+  if (mode === 'chapter') {
+    sleepTimer.stopAtChapterEnd = true; // dừng khi phát hết câu cuối chương
+  } else {
+    sleepTimer.endsAt = Date.now() + Number(mode) * 60000;
+    sleepTimer.interval = setInterval(() => {
+      if (Date.now() >= sleepTimer.endsAt) {
+        clearSleepTimer();
+        ttsPause();
+        showTtsHint('Hẹn giờ tắt: đã tạm dừng nghe.');
+        return;
+      }
+      updateSleepUI();
+    }, 1000);
+  }
+  updateSleepUI();
+}
+
+// ------------------------- Drawer chọn chương (Đĩa Than) -------------------------
+function buildToc() {
+  const list = document.getElementById('v-toc-list');
+  if (!list) return;
+  const playing = tts.state === 'playing';
+  list.innerHTML = state.chapters.map((c) => {
+    const label = c.title?.trim() || `Chương ${c.chapter_number}`;
+    const active = c.id === state.chapter?.id;
+    return `<a href="${readUrl(storyId, c.id)}${playing ? '&autoplay=1' : ''}"
+       class="flex gap-2 rounded-lg px-3 py-2 text-sm ${active ? 'bg-[#b85c48]/20 font-semibold text-[#d1745f]' : 'opacity-70 transition hover:bg-white/5'}">
+      <span class="w-8 shrink-0 text-right opacity-60">${c.chapter_number}</span>
+      <span class="min-w-0 flex-1 truncate">${escapeHtml(label)}</span>
+    </a>`;
+  }).join('');
+}
+
+function openToc() {
+  buildToc();
+  document.getElementById('v-toc-backdrop')?.classList.remove('hidden');
+  const drawer = document.getElementById('v-toc-drawer');
+  if (!drawer) return;
+  drawer.classList.remove('hidden');
+  requestAnimationFrame(() => drawer.classList.remove('translate-x-full'));
+}
+
+function closeToc() {
+  const drawer = document.getElementById('v-toc-drawer');
+  if (!drawer || drawer.classList.contains('hidden')) return;
+  drawer.classList.add('translate-x-full');
+  setTimeout(() => {
+    drawer.classList.add('hidden');
+    document.getElementById('v-toc-backdrop')?.classList.add('hidden');
+  }, 280);
+}
+
+// Gắn một lần sau khi render (init) — mọi nút player ở cả 2 chế độ
+function bindPlayerControls() {
+  const on = (id, fn) => document.getElementById(id)?.addEventListener('click', fn);
+  // Mini-Player
+  on('mp-back5', () => ttsSkip(-5));
+  on('mp-play', ttsPlay);
+  on('mp-fwd5', () => ttsSkip(5));
+  on('mp-rate', cycleRate);
+  on('mp-expand', enterVinyl);
+  on('mp-close', closePlayer);
+  on('btn-listen', ttsPlay);
+  // Đĩa Than
+  on('v-close', exitVinyl);
+  on('v-back5', () => ttsSkip(-5));
+  on('v-play', ttsPlay);
+  on('v-fwd5', () => ttsSkip(5));
+  on('v-prev-ch', () => gotoAdjacentChapter(-1));
+  on('v-next-ch', () => gotoAdjacentChapter(1));
+  on('v-rate', cycleRate);
+  on('v-toc', openToc);
+  on('v-toc-close', closeToc);
+  on('v-toc-backdrop', closeToc);
+  // Thanh tiến trình (thả tay mới nhảy -> không spam cancel khi kéo)
+  ['mp-progress', 'v-progress'].forEach((id) => {
+    const range = document.getElementById(id);
+    if (range) range.addEventListener('change', () => ttsJumpTo(Number(range.value)));
+  });
+  // Menu hẹn giờ + bấm ra ngoài để đóng
+  document.getElementById('v-sleep')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.getElementById('v-sleep-menu')?.classList.toggle('hidden');
+  });
+  document.querySelectorAll('#v-sleep-menu button[data-sleep]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setSleepTimer(btn.dataset.sleep);
+      document.getElementById('v-sleep-menu')?.classList.add('hidden');
+    });
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#v-sleep') && !e.target.closest('#v-sleep-menu')) {
+      document.getElementById('v-sleep-menu')?.classList.add('hidden');
+    }
+  });
+}
 
 // Rời trang (chuyển chương/đóng tab) -> dừng hẳn giọng đọc
 window.addEventListener('pagehide', () => {
@@ -384,50 +658,62 @@ function renderTop() {
 
   els.top.innerHTML = `
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <a href="${storyUrl(storyId)}" class="text-sm font-medium opacity-70 hover:opacity-100">
+      <a href="${storyUrl(storyId)}" title="${escapeHtml(state.story?.title || 'Truyện')}"
+         class="max-w-[9rem] truncate text-sm font-medium opacity-70 hover:opacity-100 sm:max-w-[14rem]">
         ← ${escapeHtml(state.story?.title || 'Truyện')}
       </a>
-      <select id="chapter-select" class="max-w-[14rem] rounded-lg border border-stone-300 bg-transparent dark:border-white/10 px-2 py-1.5 text-sm">
-        ${options || '<option>—</option>'}
-      </select>
-    </div>
-
-    <div class="mt-4 flex flex-wrap items-center gap-2">
-      <div id="theme-buttons" class="flex items-center gap-1 rounded-lg border border-stone-300 p-1 dark:border-white/10">
-        ${Object.entries(THEMES).map(([key, t]) => `
-          <button type="button" data-theme="${key}" class="rounded-md px-2.5 py-1 text-xs font-medium">${t.label}</button>
-        `).join('')}
+      <div id="mode-toggle" class="flex items-center gap-1 rounded-full border border-stone-300 p-1 dark:border-white/10">
+        <button type="button" data-mode="read" class="rounded-full px-3 py-1.5 text-xs font-medium transition"
+                title="Đọc truyện với mini-player ở đáy màn hình">📖 Đọc & Nghe</button>
+        <button type="button" data-mode="vinyl" class="rounded-full px-3 py-1.5 text-xs font-medium transition"
+                title="Nghe chuyên sâu — đĩa than toàn màn hình">🎧 Đĩa Than</button>
       </div>
-      <div class="flex items-center gap-1 rounded-lg border border-stone-300 p-1 dark:border-white/10">
-        <button type="button" id="font-dec" class="rounded-md px-2.5 py-1 text-xs font-medium transition hover:bg-black/5" title="Giảm cỡ chữ">A−</button>
-        <span id="font-size-label" class="px-1 text-xs opacity-70">${state.fontSize}px</span>
-        <button type="button" id="font-inc" class="rounded-md px-2.5 py-1 text-xs font-medium transition hover:bg-black/5" title="Tăng cỡ chữ">A+</button>
-      </div>
-      <div id="tts-controls" class="flex items-center gap-1 rounded-lg border border-stone-300 p-1 dark:border-white/10">
-        <button type="button" id="tts-back5" class="rounded-md px-2 py-1 text-xs font-medium transition hover:bg-black/5" title="Lùi 5 câu">−5</button>
-        <button type="button" id="tts-play" class="rounded-md px-2.5 py-1 text-xs font-medium transition hover:bg-black/5" title="Đọc truyện thành giọng nói">🎧 Nghe</button>
-        <button type="button" id="tts-fwd5" class="rounded-md px-2 py-1 text-xs font-medium transition hover:bg-black/5" title="Tiến 5 câu">+5</button>
-        <button type="button" id="tts-stop" class="rounded-md px-2 py-1 text-xs font-medium transition hover:bg-black/5" title="Dừng hẳn và về câu đầu">⏹</button>
-        <select id="tts-rate" class="rounded-md bg-transparent px-1 py-0.5 text-xs" title="Tốc độ đọc" aria-label="Tốc độ đọc">
-          <option value="0.75">0.75x</option>
-          <option value="1">1x</option>
-          <option value="1.25">1.25x</option>
-          <option value="1.5">1.5x</option>
-          <option value="2">2x</option>
+      <div class="flex items-center gap-2">
+        <select id="chapter-select" class="max-w-[8rem] rounded-lg border border-stone-300 bg-transparent dark:border-white/10 px-2 py-1.5 text-sm sm:max-w-[12rem]">
+          ${options || '<option>—</option>'}
         </select>
-        <span id="tts-progress-wrap" class="hidden items-center gap-1.5 px-1">
-          <span id="tts-progress-label" class="whitespace-nowrap text-xs opacity-70">—</span>
-          <input id="tts-progress" type="range" min="0" max="0" value="0" step="1"
-                 class="w-24 cursor-pointer" title="Bấm/kéo để nhảy tới câu bất kỳ" aria-label="Tiến độ đọc" />
-        </span>
-        <span id="tts-hint" class="hidden px-1 text-xs opacity-60"></span>
+        <div class="relative">
+          <button id="aa-button" type="button"
+                  class="rounded-lg border border-stone-300 px-2.5 py-1.5 text-sm font-semibold transition hover:bg-black/5 dark:border-white/10 dark:hover:bg-white/5"
+                  title="Cài đặt hiển thị">Aa</button>
+          <div id="aa-panel" class="hidden absolute right-0 z-40 mt-2 w-60 rounded-xl border border-stone-200 bg-white p-4 shadow-2xl dark:border-white/10 dark:bg-[#1c1c1c]">
+            <p class="mb-2 text-[11px] font-semibold uppercase tracking-wide opacity-60">Nền đọc</p>
+            <div id="theme-buttons" class="flex items-center gap-1">
+              ${Object.entries(THEMES).map(([key, t]) => `
+                <button type="button" data-theme="${key}" class="rounded-md px-2.5 py-1 text-xs font-medium">${t.label}</button>
+              `).join('')}
+            </div>
+            <p class="mb-2 mt-4 text-[11px] font-semibold uppercase tracking-wide opacity-60">Cỡ chữ</p>
+            <div class="flex items-center gap-1 rounded-lg border border-stone-300 p-1 dark:border-white/10">
+              <button type="button" id="font-dec" class="rounded-md px-2.5 py-1 text-xs font-medium transition hover:bg-black/5" title="Giảm cỡ chữ">A−</button>
+              <span id="font-size-label" class="px-1 text-xs opacity-70">${state.fontSize}px</span>
+              <button type="button" id="font-inc" class="rounded-md px-2.5 py-1 text-xs font-medium transition hover:bg-black/5" title="Tăng cỡ chữ">A+</button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   `;
 
   document.getElementById('chapter-select')?.addEventListener('change', (e) => {
     const target = state.chapters.find((c) => c.id === e.target.value);
-    if (target) window.location.href = readUrl(storyId, target.id);
+    if (target) window.location.href = readUrl(storyId, target.id) + (tts.state === 'playing' ? '&autoplay=1' : '');
+  });
+  document.getElementById('mode-toggle')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-mode]');
+    if (!btn) return;
+    if (btn.dataset.mode === 'vinyl') enterVinyl();
+    else exitVinyl();
+  });
+  document.getElementById('aa-button')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.getElementById('aa-panel')?.classList.toggle('hidden');
+  });
+  // Bấm ra ngoài -> đóng popover Aa
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#aa-button') && !e.target.closest('#aa-panel')) {
+      document.getElementById('aa-panel')?.classList.add('hidden');
+    }
   });
   document.getElementById('theme-buttons')?.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-theme]');
@@ -436,24 +722,8 @@ function renderTop() {
   document.getElementById('font-dec')?.addEventListener('click', () => setFont(state.fontSize - 2));
   document.getElementById('font-inc')?.addEventListener('click', () => setFont(state.fontSize + 2));
 
-  // Nút nghe, tua −5/+5 câu, Dừng, tốc độ + thanh tiến trình
-  document.getElementById('tts-play')?.addEventListener('click', ttsPlay);
-  document.getElementById('tts-back5')?.addEventListener('click', () => ttsSkip(-5));
-  document.getElementById('tts-fwd5')?.addEventListener('click', () => ttsSkip(5));
-  document.getElementById('tts-stop')?.addEventListener('click', ttsStop);
-  const rateSelect = document.getElementById('tts-rate');
-  if (rateSelect) {
-    rateSelect.value = String(tts.rate);
-    rateSelect.addEventListener('change', () => setTtsRate(rateSelect.value));
-  }
-  const progressRange = document.getElementById('tts-progress');
-  if (progressRange) {
-    // 'change' (thả tay) thay vì 'input' -> không spam cancel/speak khi đang kéo
-    progressRange.addEventListener('change', () => ttsJumpTo(Number(progressRange.value)));
-  }
-  ttsUpdateUI();
-
   updateThemeButtons();
+  updateModeButtons();
 }
 
 function renderChapter() {
@@ -490,7 +760,8 @@ function renderChapter() {
       ${paragraphs || '<p class="opacity-60">Chương này chưa có nội dung.</p>'}
     </div>
   `;
-  ttsUpdateUI();
+  setPlayerMeta();
+  syncPlayerUI();
 }
 
 function renderBottom() {
@@ -502,12 +773,16 @@ function renderBottom() {
     : `<span class="text-sm opacity-40">${text}</span>`;
 
   els.bottom.innerHTML = `
-    <div class="flex items-center justify-between gap-3 border-t border-stone-200 pt-5">
+    <button id="btn-listen" type="button"
+            class="flex w-full items-center justify-center gap-2 rounded-full bg-[#b85c48] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">
+      🎧 Nghe truyện
+    </button>
+    <p class="mt-2 text-center text-xs opacity-50">Bấm vào bất kỳ câu nào trong bài để nghe ngay từ câu đó · phím ← → chuyển chương nhanh</p>
+    <div class="mt-5 flex items-center justify-between gap-3 border-t border-stone-200 pt-5">
       <div>${navLink(prev, '← Chương trước')}</div>
       <a href="${storyUrl(storyId)}" class="text-sm opacity-70 hover:opacity-100">Danh sách chương</a>
       <div>${navLink(next, 'Chương sau →')}</div>
     </div>
-    <p class="mt-3 text-center text-xs opacity-50">Mẹo: bấm phím ← → để chuyển chương nhanh</p>
   `;
 }
 
@@ -571,6 +846,10 @@ async function init() {
   renderChapter();
   renderBottom();
   updateReadingProgress();
+  bindPlayerControls();
+
+  // Khôi phục chế độ nghe (vinyl) nếu lần trước đang mở
+  if (localStorage.getItem(MODE_VINYL_KEY) === 'vinyl') enterVinyl();
 }
 
 init();
