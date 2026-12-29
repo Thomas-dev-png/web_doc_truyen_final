@@ -26,11 +26,12 @@ function coverHtml(story) {
       <span class="text-2xl opacity-50" aria-hidden="true">📖</span>
     </div>`;
   if (!story.cover_url) return fallback;
+  // Cùng cơ chế với home.js: fallback trước, ảnh sau -> ảnh luôn đè lên placeholder.
   return `
+    ${fallback}
     <img src="${escapeHtml(story.cover_url)}" alt="${escapeHtml(story.title)}"
          class="h-full w-full object-cover"
-         onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden');" />
-    ${fallback}`;
+         onerror="this.classList.add('hidden');" />`;
 }
 
 function renderStory(story, firstChapterId) {
