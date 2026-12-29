@@ -406,6 +406,72 @@ export async function uploadCover(blob) {
 }
 
 // ============================================================
+// HỒ SƠ CÁ NHÂN — ảnh đại diện (avatars) + cập nhật thông tin
+// ============================================================
+const AVATAR_BUCKET = 'avatars';
+
+// Upload ảnh đại diện đã nén (vuông 300x300, JPEG) lên bucket 'avatars'.
+// Tên file: {user_id}-{timestamp}.jpg — mỗi lần upload là bản mới, cache bust tự nhiên.
+export async function uploadAvatar(blob, userId) {
+  const id = String(userId || '');
+  const ext = blob.type === 'image/png' ? 'png'
+    : blob.type === 'image/webp' ? 'webp' : 'jpg';
+  const path = `${id}-${Date.now()}.${ext}`;
+
+  const { error } = await supabase.storage
+    .from(AVATAR_BUCKET)
+    .upload(path, blob, {
+      contentType: blob.type || 'image/jpeg',
+      cacheControl: '31536000',
+    });
+  if (error) return { url: null, error };
+
+  const { data } = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(path);
+  return { url: data?.publicUrl ?? null, error: null };
+}
+
+// Cập nhật hồ sơ: display_name (NFC chuẩn hóa) và avatar_url.
+// Chỉ cập nhật các trường được cung cấp (undefined = giữ nguyên).
+export async function updateProfile(id, fields = {}) {
+  const patch = {};
+  if (fields.display_name !== undefined) {
+    patch.display_name = normalizeUnicode(String(fields.display_name).trim());
+  }
+  if (fields.avatar_url !== undefined) {
+    patch.avatar_url = String(fields.avatar_url).trim();
+  }
+  const { data, error } = await supabase
+    .from('profiles')
+    .update(patch)
+    .eq('id', id)
+    .select('id, display_name, avatar_url, role')
+    .maybeSingle();
+  return { profile: data, error };
+}
+
+// Lấy profile của nhiều người dùng theo id — dùng để lấy danh tính
+// (display_name, avatar_url, role) cho bình luận & đánh giá sao.
+// Trả Map id -> profile; id không có profile thì không có trong map.
+export async function fetchProfilesByIds(ids) {
+  const idList = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
+  if (!idList.length) return { map: new Map(), error: null };
+  try {
+    const { data, error } = await withTimeout(
+      supabase
+        .from('profiles')
+        .select('id, display_name, avatar_url, role')
+        .in('id', idList),
+      'Tải danh sách hồ sơ',
+    );
+    const map = new Map();
+    for (const p of data ?? []) map.set(p.id, p);
+    return { map, error };
+  } catch (e) {
+    return { map: new Map(), error: e };
+  }
+}
+
+// ============================================================
 // LƯỢT XEM — RPC increment_story_views(p_story_id)
 // (hàm đã tạo trên Supabase; read.js gọi kèm sessionStorage chống spam F5)
 // ============================================================

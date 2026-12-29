@@ -1,18 +1,27 @@
 // ============================================================
 // assets/js/profile.js  —  logic trang tài khoản (profile.html)
 // - Yêu cầu đăng nhập (nếu chưa -> login.html)
-// - Hiển thị email, vai trò, trạng thái tác giả
+// - Hiển thị email (che riêng tư), vai trò, trạng thái tác giả
+// - Cập nhật Tên hiển thị (display_name) + Upload ảnh đại diện (avatar)
+//   lên bucket 'avatars' (nén vuông 300x300, ≤2MB, JPG/PNG/WebP)
 // - Nút "Gửi yêu cầu làm Tác giả" (nếu là độc giả chưa được duyệt)
 // ============================================================
 
 import { getCurrentUser } from './auth.js';
-import { mountHeader, mountFooter } from './layout.js';
-import { fetchMyProfile, requestAuthorRole } from './api.js';
-import { escapeHtml } from './utils.js';
+import { mountHeader, mountFooter, refreshHeaderAuth } from './layout.js';
+import {
+  fetchMyProfile, requestAuthorRole, updateProfile, uploadAvatar,
+} from './api.js';
+import {
+  escapeHtml, avatarHtml, formatUserIdentity, svgIcon,
+  validateCoverFile, COVER_TYPES, COVER_MAX_BYTES,
+} from './utils.js';
 
 const els = {
   detail: document.getElementById('profile-detail'),
 };
+
+const AVATAR_MAX_DIM = 300; // ảnh đại diện vuông 300x300
 
 const ROLE_LABELS = {
   reader: 'Độc giả',
@@ -20,16 +29,61 @@ const ROLE_LABELS = {
   admin: 'Quản trị viên',
 };
 
+// Nén ảnh đại diện: crop trung tâm vuông 300x300, export JPEG.
+// Giới hạn giống cơ chế bìa truyện: JPG/PNG/WebP, ≤2MB.
+function compressAvatar(file) {
+  const invalid = validateCoverFile(file);
+  if (invalid) return Promise.reject(new Error(invalid));
+
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const size = AVATAR_MAX_DIM;
+      // Crop trung tâm vuông: lấy cạnh ngắn hơn làm kích thước, offset giữ giữa
+      const minSide = Math.min(img.naturalWidth, img.naturalHeight);
+      const sx = Math.max(0, Math.round((img.naturalWidth - minSide) / 2));
+      const sy = Math.max(0, Math.round((img.naturalHeight - minSide) / 2));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff'; // nền trắng cho ảnh trong suốt
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            reject(new Error('Không xử lý được ảnh. Vui lòng thử ảnh khác.'));
+            return;
+          }
+          resolve(blob);
+        },
+        'image/jpeg',
+        0.85,
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Không đọc được ảnh. Vui lòng chọn ảnh khác.'));
+    };
+    img.src = url;
+  });
+}
+
 function render(profile, user) {
   const role = profile.role ?? 'reader';
   const approved = profile.is_approved === true;
   const requested = profile.requested_author === true;
-  const email = user.email || '—';
-  const initial = escapeHtml((user.email || '?').charAt(0).toUpperCase());
+  const { name, email } = formatUserIdentity(profile, user.email || '');
+  const isAdmin = role === 'admin';
 
   let statusBadge;
   if (role === 'admin') {
-    statusBadge = `<span class="rounded-full bg-stone-800 px-2.5 py-0.5 text-xs font-medium text-white dark:bg-stone-700 dark:text-stone-100">Quản trị viên</span>`;
+    statusBadge = `<span class="inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700 shadow-[0_0_12px_rgba(245,158,11,0.18)] dark:bg-amber-900/40 dark:text-amber-300">${svgIcon('crown', 'h-3 w-3')} Quản trị viên</span>`;
   } else if (role === 'author' && approved) {
     statusBadge = `<span class="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">Tác giả đã duyệt</span>`;
   } else if (requested && !approved) {
@@ -46,27 +100,28 @@ function render(profile, user) {
        </button>`
     : '';
 
-  const manageLink = (role === 'admin' || (role === 'author' && approved))
+  const manageLink = (isAdmin || (role === 'author' && approved))
     ? `<a href="admin.html" class="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 transition hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800">
          Vào trang quản lý →
        </a>`
     : '';
 
   els.detail.innerHTML = `
-    <div class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-stone-700 dark:bg-stone-900">
-      <div class="flex items-center gap-4 border-b border-stone-200 bg-stone-50 px-6 py-5 dark:border-stone-700 dark:bg-stone-800/50">
-        <div class="flex h-12 w-12 items-center justify-center rounded-full bg-[#b85c48] text-lg font-bold text-white shadow-sm">${initial}</div>
+    <div class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+      <div class="flex items-center gap-4 border-b border-stone-200 bg-stone-50 px-6 py-5 dark:border-white/10 dark:bg-white/5">
+        ${avatarHtml(profile, user.email || '', { size: 'h-14 w-14', ringGold: isAdmin })}
         <div class="min-w-0">
-          <p class="truncate font-semibold text-stone-800 dark:text-stone-100">${escapeHtml(email)}</p>
-          <p class="text-xs text-stone-500 dark:text-stone-400">Tài khoản thành viên</p>
+          <p class="truncate font-semibold text-stone-800 dark:text-stone-100">${escapeHtml(name)}</p>
+          <p class="truncate text-xs text-stone-500 dark:text-stone-400">Tài khoản thành viên</p>
         </div>
+        ${isAdmin ? `<span class="ml-auto hidden sm:inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">${svgIcon('crown', 'h-3.5 w-3.5')} ADMIN</span>` : ''}
       </div>
 
       <div class="px-6 py-5">
         <dl class="space-y-4">
           <div>
             <dt class="text-sm text-stone-500 dark:text-stone-400">Email</dt>
-            <dd class="mt-0.5 font-medium text-stone-800 dark:text-stone-100">${escapeHtml(email)}</dd>
+            <dd class="mt-0.5 font-medium text-stone-800 dark:text-stone-100">${escapeHtml(email || '—')}</dd>
           </div>
           <div>
             <dt class="text-sm text-stone-500 dark:text-stone-400">Vai trò</dt>
@@ -78,6 +133,43 @@ function render(profile, user) {
           </div>
         </dl>
 
+        <!-- ===== Cập nhật Tên hiển thị + Ảnh đại diện ===== -->
+        <div class="mt-6 rounded-xl border border-stone-200 p-4 dark:border-white/10">
+          <h2 class="flex items-center gap-1.5 text-sm font-semibold text-stone-700 dark:text-stone-200">${svgIcon('user', 'h-4 w-4 text-[#b85c48]')} Hồ sơ cá nhân</h2>
+
+          <label class="mt-4 block text-sm font-medium text-stone-600 dark:text-stone-300">Tên hiển thị</label>
+          <div class="mt-1.5 flex gap-2">
+            <input id="display-name-input" type="text" maxlength="60" value="${escapeHtml(profile.display_name || '')}"
+                   placeholder="Tên bạn muốn hiển thị"
+                   class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100" />
+            <button id="display-name-save" type="button"
+                    class="shrink-0 rounded-lg bg-[#b85c48] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#a04f3d]">Lưu tên</button>
+          </div>
+          <p id="display-name-msg" class="mt-1.5 hidden text-sm"></p>
+
+          <div class="mt-5 flex items-center gap-4">
+            <label for="avatar-input" class="cursor-pointer" aria-label="Chọn ảnh đại diện">
+              ${avatarHtml(profile, user.email || '', { size: 'h-16 w-16', ringGold: isAdmin })}
+            </label>
+            <div class="min-w-0 flex-1">
+              <label class="block text-sm font-medium text-stone-600 dark:text-stone-300">Ảnh đại diện</label>
+              <p class="mt-0.5 text-xs text-stone-400">JPG / PNG / WebP, tối đa 2MB. Tự động crop vuông 300×300.</p>
+              <input id="avatar-input" type="file" accept="image/jpeg,image/png,image/webp" class="mt-1.5 hidden" />
+              <div class="mt-2 flex items-center gap-2">
+                <button id="avatar-pick" type="button"
+                        class="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 px-3 py-1.5 text-sm font-medium text-stone-700 transition hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">
+                  ${svgIcon('upload', 'h-4 w-4')} Chọn ảnh
+                </button>
+                <button id="avatar-remove" type="button"
+                        class="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 px-3 py-1.5 text-sm font-medium text-red-600 transition hover:bg-red-50 dark:border-white/10 dark:hover:bg-red-950">
+                  ${svgIcon('x', 'h-4 w-4')} Xóa ảnh
+                </button>
+              </div>
+              <p id="avatar-msg" class="mt-1.5 hidden text-sm"></p>
+            </div>
+          </div>
+        </div>
+
         <div class="mt-6 flex flex-wrap items-center gap-3">
           ${requestBtn}
           ${manageLink}
@@ -87,20 +179,88 @@ function render(profile, user) {
     </div>
   `;
 
+  bindProfileEvents(profile, user);
+}
+
+function setMsg(elId, message, isError = false) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  el.textContent = message;
+  el.classList.remove('hidden');
+  el.classList.toggle('text-red-600', isError);
+  el.classList.toggle('text-emerald-600', !isError);
+  el.classList.toggle('dark:text-emerald-400', !isError);
+}
+
+async function bindProfileEvents(profile, user) {
+  // --- Lưu tên hiển thị ---
+  document.getElementById('display-name-save')?.addEventListener('click', async () => {
+    const input = document.getElementById('display-name-input');
+    const newName = (input?.value || '').trim();
+    if (!newName) { setMsg('display-name-msg', 'Tên không được để trống.', true); return; }
+    const { error } = await updateProfile(user.id, { display_name: newName });
+    if (error) { setMsg('display-name-msg', `Lỗi lưu tên: ${error.message}`, true); return; }
+    const { profile: fresh } = await fetchMyProfile(user.id);
+    if (fresh) {
+      render(fresh, user);
+      refreshHeaderAuth();
+      setMsg('display-name-msg', 'Đã cập nhật tên hiển thị.', false);
+    }
+  });
+
+  // --- Upload avatar ---
+  const fileInput = document.getElementById('avatar-input');
+  const pickBtn = document.getElementById('avatar-pick');
+  pickBtn?.addEventListener('click', () => fileInput?.click());
+
+  fileInput?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setMsg('avatar-msg', 'Đang xử lý ảnh...', false);
+    try {
+      const blob = await compressAvatar(file);
+      const { url, error } = await uploadAvatar(blob, user.id);
+      if (error || !url) throw new Error(error?.message || 'Upload avatar thất bại.');
+      const { error: upErr } = await updateProfile(user.id, { avatar_url: url });
+      if (upErr) throw upErr;
+      const { profile: fresh } = await fetchMyProfile(user.id);
+      if (fresh) {
+        render(fresh, user);
+        refreshHeaderAuth();
+        setMsg('avatar-msg', 'Đã cập nhật ảnh đại diện.', false);
+      }
+    } catch (err) {
+      setMsg('avatar-msg', `Lỗi: ${err?.message || err}`, true);
+    } finally {
+      if (fileInput) fileInput.value = '';
+    }
+  });
+
+  // --- Xóa avatar ---
+  document.getElementById('avatar-remove')?.addEventListener('click', async () => {
+    const { error } = await updateProfile(user.id, { avatar_url: '' });
+    if (error) { setMsg('avatar-msg', `Lỗi xóa ảnh: ${error.message}`, true); return; }
+    const { profile: fresh } = await fetchMyProfile(user.id);
+    if (fresh) {
+      render(fresh, user);
+      refreshHeaderAuth();
+      setMsg('avatar-msg', 'Đã xóa ảnh đại diện.', false);
+    }
+  });
+
+  // --- Gửi yêu cầu làm tác giả ---
   document.getElementById('request-btn')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
     const { error } = await requestAuthorRole(user.id);
     if (error) {
-      const msg = document.getElementById('request-message');
-      if (msg) msg.textContent = `Lỗi: ${error.message}`;
+      setMsg('request-message', `Lỗi: ${error.message}`, true);
       btn.disabled = false;
       return;
     }
     const { profile: fresh } = await fetchMyProfile(user.id);
     if (!fresh) {
-      const msg = document.getElementById('request-message');
-      if (msg) msg.textContent = 'Không tải lại được hồ sơ. Vui lòng tải lại trang.';
+      setMsg('request-message', 'Không tải lại được hồ sơ. Vui lòng tải lại trang.', true);
       btn.disabled = false;
       return;
     }

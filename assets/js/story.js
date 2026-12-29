@@ -17,10 +17,12 @@ import {
   fetchStoryById, fetchChapterList, fetchMyProfile,
   fetchComments, createComment, deleteComment,
   fetchStoryRatings, upsertStoryRating, summarizeRatings,
+  fetchProfilesByIds,
 } from './api.js';
 import {
   escapeHtml, readUrl, formatViews, timeAgo, progressInfo, toProgressValue, formatDate, svgIcon,
   isFollowed, toggleFollow, isNominated, toggleNominated, getProgressFor,
+  avatarHtml, formatUserIdentity,
 } from './utils.js';
 
 const params = new URLSearchParams(location.search);
@@ -39,6 +41,7 @@ const storyData = { story: null, chapters: [], firstChapterId: null, chapterSort
 // TRƯỚC mọi hàm tham chiếu tới (renderRating/loadRatings/handleRateClick).
 const ratingState = {
   user: null,
+  profile: null,     // profile của người hiện tại (display_name, avatar_url, role)
   ratings: [],      // [{ user_id, rating }]
   average: 0,
   count: 0,
@@ -294,7 +297,19 @@ function renderRating() {
           ? '<p class="mt-1 text-xs text-stone-400">Chưa có đánh giá nào — hãy là người đầu tiên!</p>' : ''}
       </div>
       <div>
-        <p class="text-sm font-medium text-stone-700 dark:text-stone-200">Đánh giá của bạn</p>
+        <div class="flex items-center gap-2">
+          <p class="text-sm font-medium text-stone-700 dark:text-stone-200">Đánh giá của bạn</p>
+          ${ratingState.user
+            ? (() => {
+                const rp = ratingState.profile || {};
+                const ident = formatUserIdentity(rp, ratingState.user.email || '');
+                const isAdmin = rp.role === 'admin';
+                return `${avatarHtml(rp, ratingState.user.email || '', { size: 'h-6 w-6', ringGold: isAdmin })}
+                  <span class="text-sm font-medium ${isAdmin ? 'tvc-admin-name' : 'text-stone-500 dark:text-stone-400'}">${escapeHtml(ident.name)}</span>
+                  ${isAdmin ? `<span class="inline-flex items-center gap-0.5 rounded-full border border-amber-300/80 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">${svgIcon('crown', 'h-3 w-3')} ADMIN ĐÁNH GIÁ</span>` : ''}`;
+              })()
+            : ''}
+        </div>
         <div id="rating-stars" class="mt-1 flex items-center gap-1" role="radiogroup" aria-label="Chọn số sao đánh giá">
           ${[1, 2, 3, 4, 5].map((i) => `
             <button type="button" data-rate-star="${i}" ${starsDisabled ? 'disabled' : ''}
@@ -470,15 +485,28 @@ function renderMessage(message, isError = false) {
 
 // ------------------------- Bình luận -------------------------
 
-const commentState = { user: null, isAdmin: false, comments: [] };
+const commentState = {
+  user: null,
+  profile: null,        // profile của người hiện tại (đang bình luận)
+  isAdmin: false,
+  comments: [],
+  profiles: new Map(),  // id -> profile (danh tính bình luận viên)
+};
 
 function renderComments() {
   if (!els.comments) return;
 
   // Khung soạn (đã đăng nhập) / mời đăng nhập (khách)
+  const me = commentState.profile || {};
+  const meIdentity = formatUserIdentity(me, commentState.user?.email || '');
+  const meIsAdmin = me.role === 'admin';
   const composer = commentState.user
     ? `
       <form id="comment-form" class="mb-5 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+        <div class="mb-2 flex items-center gap-2">
+          ${avatarHtml(me, commentState.user?.email || '', { size: 'h-7 w-7', ringGold: meIsAdmin })}
+          <span class="text-sm font-medium ${meIsAdmin ? 'tvc-admin-name' : 'text-stone-700 dark:text-stone-200'}">${escapeHtml(meIdentity.name)}${meIsAdmin ? ` ${svgIcon('crown', 'h-3.5 w-3.5 text-amber-500')}` : ''}</span>
+        </div>
         <textarea id="comment-input" rows="3" maxlength="1000"
                   placeholder="Chia sẻ cảm nhận về truyện..."
                   class="w-full resize-y rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
@@ -503,13 +531,21 @@ function renderComments() {
     ? `<ul class="space-y-3">${commentState.comments.map((c) => {
         const canDelete = commentState.user
           && (commentState.isAdmin || c.user_id === commentState.user.id);
-        const initial = escapeHtml((c.email || '?').charAt(0).toUpperCase());
+        const prof = commentState.profiles.get(c.user_id);
+        const { name } = formatUserIdentity(prof, c.email || '');
+        const isAdmin = prof?.role === 'admin';
+        const cardCls = isAdmin
+          ? 'tvc-admin-card rounded-2xl p-4 shadow-sm'
+          : 'rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]';
         return `
-          <li class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+          <li class="${cardCls}">
             <div class="flex items-center gap-3">
-              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#b85c48]/10 text-xs font-bold text-[#b85c48]">${initial}</span>
+              ${avatarHtml(prof, c.email || '', { size: 'h-8 w-8', ringGold: isAdmin })}
               <div class="min-w-0 flex-1">
-                <p class="truncate text-sm font-medium text-stone-700 dark:text-stone-200">${escapeHtml(c.email || 'Thành viên')}</p>
+                <p class="flex items-center gap-1.5 truncate text-sm font-medium ${isAdmin ? 'tvc-admin-name' : 'text-stone-700 dark:text-stone-200'}">
+                  ${escapeHtml(name)}
+                  ${isAdmin ? `<span class="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-300/80 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">${svgIcon('crown', 'h-3 w-3')} ADMIN</span>` : ''}
+                </p>
                 <p class="text-xs text-stone-400">${timeAgo(c.created_at)}</p>
               </div>
               ${canDelete
@@ -533,6 +569,15 @@ async function loadComments() {
     const { comments, error } = await fetchComments(storyId);
     if (error) throw error;
     commentState.comments = comments;
+
+    // Lấy danh tính (display_name, avatar_url, role) của các bình luận viên
+    // để hiển thị avatar + tên chuẩn, che email. Không có profile thì dùng
+    // email đã che — bình luận vẫn hiển thị bình thường.
+    const commenterIds = [...new Set(comments.map((c) => c.user_id).filter(Boolean))];
+    if (commenterIds.length) {
+      const { map } = await fetchProfilesByIds(commenterIds);
+      commentState.profiles = map;
+    }
   } catch (e) {
     console.error('[story] Lỗi tải bình luận:', e);
     els.comments.innerHTML =
@@ -637,12 +682,16 @@ async function loadCurrentUser() {
       try {
         const { profile } = await fetchMyProfile(commentState.user.id);
         commentState.isAdmin = profile?.role === 'admin';
+        commentState.profile = profile;
+        ratingState.profile = profile;
       } catch { /* quyền mặc định: không phải admin */ }
     }
   } catch (e) {
     console.warn('[story] Không lấy được phiên đăng nhập:', e);
     commentState.user = null;
     ratingState.user = null;
+    commentState.profile = null;
+    ratingState.profile = null;
   }
 }
 

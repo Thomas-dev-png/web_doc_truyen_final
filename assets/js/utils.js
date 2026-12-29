@@ -14,6 +14,50 @@ export function escapeHtml(value) {
 }
 
 // ============================================================
+// DANH TÍNH USER — che email + định dạng hiển thị chuẩn mực
+// ============================================================
+
+// Che giấu email bảo mật: 'nguyenthanhtai@gmail.com' -> 'ngu***@gmail.com'
+// Phần trước @ giữ 3 ký tự đầu + '***'; quá ngắn (≤3 ký tự) thì che toàn bộ.
+export function maskEmail(email) {
+  const raw = String(email || '').trim();
+  const at = raw.indexOf('@');
+  if (at <= 0) return raw ? '****' : '';
+  const local = raw.slice(0, at);
+  const domain = raw.slice(at); // từ '@' về sau (kể cả @)
+  const shown = local.length > 3 ? local.slice(0, 3) + '***' : '***';
+  return shown + domain;
+}
+
+// Hiển thị danh tính người dùng: ưu tiên display_name; nếu chưa đặt tên
+// thì dùng email đã che (không bao giờ lộ nguyên địa chỉ email thật ra DOM).
+// Trả { name, email } — name là tên hiển thị, email là email đã che (cho tooltip/aria).
+export function formatUserIdentity(profile, fallbackEmail = '') {
+  const displayName = String(profile?.display_name || '').trim();
+  const masked = maskEmail(fallbackEmail || profile?.email || '');
+  if (displayName) return { name: displayName, email: masked };
+  return { name: masked || 'Thành viên', email: masked };
+}
+
+// Avatar tròn: ảnh thật nếu có avatar_url, ngược lại chữ cái đầu trên nền
+// gradient ấm (#b85c48 -> #f59e0b). Hỗ trợ viền vàng cho admin (ringGold) và
+// kích thước className tùy trang. Toàn bộ đầu ra đã escape an toàn.
+export function avatarHtml(profile, fallbackEmail = '', opts = {}) {
+  const size = opts.size || 'h-8 w-8';
+  const ringGold = opts.ringGold === true;
+  const url = String(profile?.avatar_url || '').trim();
+  const { name } = formatUserIdentity(profile, fallbackEmail);
+  const initial = escapeHtml((String(profile?.display_name || fallbackEmail || '?').trim().charAt(0) || '?').toUpperCase());
+  const ringCls = ringGold
+    ? ' ring-2 ring-amber-400 shadow-[0_0_14px_rgba(245,158,11,0.35)]'
+    : (opts.ring ? ' ring-1 ring-white/15' : '');
+  if (url) {
+    return `<img src="${escapeHtml(url)}" alt="${escapeHtml(name)}" class="${size} shrink-0 rounded-full object-cover${ringCls}" />`;
+  }
+  return `<span class="flex ${size} shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#b85c48] to-[#f59e0b] font-semibold text-white shadow-sm${ringCls}">${initial}</span>`;
+}
+
+// ============================================================
 // ICON VECTOR (SVG) — dùng thay emoji trên mọi nút điều khiển.
 // Nét mảnh 1.75px, bo tròn đầu/d góc (linecap/linejoin round) để đồng nhất
 // với hệ màu Dark-first; icon filled (play/pause/skip/sao) dùng currentColor
@@ -55,6 +99,9 @@ const ICON_PATHS = {
   repeat: '<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
   columns: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>',
   mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+  sparkles: '<path d="M12 3l1.8 4.6L18.4 9l-4.6 1.4L12 15l-1.8-4.6L5.6 9l4.6-1.4z"/><path d="M19 14l.9 2.2L22 17l-2.1.8L19 20l-.9-2.2L16 17l2.1-.8z"/>',
 };
 
 const ICON_FILLED = {
