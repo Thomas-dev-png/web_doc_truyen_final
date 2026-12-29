@@ -118,6 +118,41 @@
                            dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100"></textarea>
         </div>
         <div>
+          <label for="story-author-name" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Bút danh tác giả</label>
+          <input id="story-author-name" placeholder="VD: Mặc Vũ (để trống nếu dùng tên tài khoản)"
+                 class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
+                        placeholder:text-stone-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40
+                        dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="story-genre" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Thể loại</label>
+            <select id="story-genre"
+                    class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
+                           focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40
+                           dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100">
+              <option value="">— Chọn thể loại —</option>
+              <option value="Tiên hiệp">Tiên hiệp</option>
+              <option value="Đô thị">Đô thị</option>
+              <option value="Ngôn tình">Ngôn tình</option>
+              <option value="Huyền huyễn">Huyền huyễn</option>
+              <option value="Kiếm hiệp">Kiếm hiệp</option>
+              <option value="Tự sáng tác">Tự sáng tác</option>
+              <option value="Khác">Khác</option>
+            </select>
+          </div>
+          <div>
+            <label for="story-progress" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Tình trạng</label>
+            <select id="story-progress"
+                    class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
+                           focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40
+                           dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100">
+              <option value="Đang ra">Đang ra</option>
+              <option value="Hoàn thành">Hoàn thành</option>
+            </select>
+          </div>
+        </div>
+        <div>
           <span class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Ảnh bìa</span>
           <div class="flex items-start gap-3">
             <div class="h-32 w-24 shrink-0 overflow-hidden rounded-lg border border-stone-300 bg-stone-100 dark:border-stone-600 dark:bg-stone-800">
