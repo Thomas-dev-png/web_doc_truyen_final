@@ -33,7 +33,23 @@ const els = {
 };
 
 // Dữ liệu truyện hiện tại (dùng cho các nút hành động)
-const storyData = { story: null, chapters: [], firstChapterId: null };
+const storyData = { story: null, chapters: [], firstChapterId: null, chapterSort: 'asc' };
+
+// Trạng thái đánh giá sao (bảng story_ratings) — khai báo ở đầu module,
+// TRƯỚC mọi hàm tham chiếu tới (renderRating/loadRatings/handleRateClick).
+const ratingState = {
+  user: null,
+  ratings: [],      // [{ user_id, rating }]
+  average: 0,
+  count: 0,
+  myRating: 0,      // sao của người dùng hiện tại (0 = chưa đánh giá)
+  hover: 0,         // sao đang rê chuột (0 = không rê)
+  loading: true,
+  available: true,  // false nếu tải/gửi đánh giá lỗi (vẫn hiển thị thông báo nhẹ)
+  submitting: false,
+  notice: '',
+  noticeIsError: false,
+};
 
 // ------------------------- Render -------------------------
 
