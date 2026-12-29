@@ -6,47 +6,60 @@
   <title>Quản lý — Truyện Chữ</title>
   <meta name="description" content="Trang quản lý dành cho quản trị viên và tác giả." />
 
+  <!-- Chế độ Sáng/Tối: áp dụng class 'dark' trước khi trang vẽ để không nhấp nháy -->
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('truyen_site_theme');
+        if (t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) { /* bỏ qua */ }
+    })();
+  </script>
+
   <!-- Tailwind CSS qua CDN (không cần build) -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: 'class' };</script>
 </head>
 
-<body class="min-h-screen flex flex-col bg-stone-50 text-stone-800">
+<body class="flex min-h-screen flex-col bg-stone-50 text-stone-800 transition-colors dark:bg-stone-950 dark:text-stone-100">
   <!-- Header được render bởi assets/js/layout.js -->
   <div id="site-header"></div>
 
   <!-- ===== Main ===== -->
-  <main class="flex-1 w-full max-w-6xl mx-auto px-4 py-8">
-    <h1 class="text-2xl font-bold">Quản lý</h1>
+  <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+    <h1 class="text-2xl font-bold tracking-tight text-stone-900 dark:text-white">Quản lý</h1>
 
     <!-- Trạng thái tải -->
-    <div id="admin-loading" class="mt-6 text-stone-500">Đang tải...</div>
+    <div id="admin-loading" class="mt-6 text-stone-500 dark:text-stone-400">Đang tải...</div>
 
     <!-- Không có quyền -->
     <div id="admin-forbidden" class="mt-6 hidden">
-      <div class="rounded-xl border border-stone-200 bg-white p-8 text-center">
+      <div class="rounded-xl border border-stone-200 bg-white p-8 text-center dark:border-stone-700 dark:bg-stone-900">
         <p class="font-medium text-red-600">Bạn không có quyền truy cập trang này.</p>
-        <a href="index.html" class="mt-3 inline-block text-sm text-amber-700 hover:underline">← Về trang chủ</a>
+        <a href="index.html" class="mt-3 inline-block text-sm text-amber-700 hover:underline dark:text-amber-400">← Về trang chủ</a>
       </div>
     </div>
 
     <!-- Ứng dụng quản trị -->
     <div id="admin-app" class="mt-6 hidden">
       <!-- Tabs. Tab "authors" chỉ hiện cho admin (admin.js ẩn nếu là tác giả) -->
-      <div class="flex gap-1 border-b border-stone-200">
+      <div class="flex gap-1 border-b border-stone-200 dark:border-stone-800">
         <button id="tab-authors" type="button" data-tab="authors"
-                class="border-b-2 border-transparent px-4 py-2 text-sm font-medium text-stone-500 hover:text-stone-800">
+                class="border-b-2 border-transparent px-4 py-2 text-sm font-medium text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200">
           Duyệt tác giả
-          <span id="author-count" class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700"></span>
+          <span id="author-count" class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-900/50 dark:text-amber-300"></span>
         </button>
         <button id="tab-stories" type="button" data-tab="stories"
-                class="border-b-2 border-transparent px-4 py-2 text-sm font-medium text-stone-500 hover:text-stone-800">
+                class="border-b-2 border-transparent px-4 py-2 text-sm font-medium text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200">
           Quản lý truyện
         </button>
       </div>
 
       <!-- Panel: Duyệt tác giả -->
       <section id="panel-authors">
-        <div id="author-requests" class="mt-4 text-sm text-stone-500">Đang tải...</div>
+        <div id="author-requests" class="mt-4 text-sm text-stone-500 dark:text-stone-400">Đang tải...</div>
       </section>
 
       <!-- Panel: Quản lý truyện / chương -->
@@ -54,30 +67,30 @@
         <!-- Danh sách truyện -->
         <div id="story-view">
           <div class="flex items-center justify-between">
-            <h2 class="text-lg font-semibold">Truyện</h2>
+            <h2 class="text-lg font-semibold text-stone-900 dark:text-white">Truyện</h2>
             <button id="btn-add-story" type="button"
-                    class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700">
+                    class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-amber-700">
               + Thêm truyện
             </button>
           </div>
-          <div id="story-list" class="mt-3 text-sm text-stone-500">Đang tải...</div>
+          <div id="story-list" class="mt-3 text-sm text-stone-500 dark:text-stone-400">Đang tải...</div>
         </div>
 
         <!-- Chương của 1 truyện -->
         <div id="chapter-view" class="hidden">
           <div class="flex items-center justify-between">
             <div>
-              <button id="chapter-back" type="button" class="text-sm text-stone-500 hover:text-amber-700">
+              <button id="chapter-back" type="button" class="text-sm text-stone-500 transition hover:text-amber-700 dark:text-stone-400 dark:hover:text-amber-400">
                 ← Quay lại truyện
               </button>
-              <h2 id="chapter-story-title" class="text-lg font-semibold"></h2>
+              <h2 id="chapter-story-title" class="text-lg font-semibold text-stone-900 dark:text-white"></h2>
             </div>
             <button id="btn-add-chapter" type="button"
-                    class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700">
+                    class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-amber-700">
               + Thêm chương
             </button>
           </div>
-          <div id="chapter-list" class="mt-3 text-sm text-stone-500">Đang tải...</div>
+          <div id="chapter-list" class="mt-3 text-sm text-stone-500 dark:text-stone-400">Đang tải...</div>
         </div>
       </section>
     </div>
@@ -85,33 +98,55 @@
 
   <!-- ===== Modal: tạo/sửa truyện ===== -->
   <div id="story-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
-    <div class="w-full max-w-lg rounded-xl bg-white p-6 shadow-lg">
-      <h3 id="story-modal-title" class="text-lg font-bold">Thêm truyện</h3>
+    <div class="w-full max-w-lg rounded-2xl bg-white p-6 shadow-lg dark:bg-stone-900">
+      <h3 id="story-modal-title" class="text-lg font-bold text-stone-900 dark:text-white">Thêm truyện</h3>
       <form id="story-form" class="mt-4 space-y-4">
         <input type="hidden" id="story-id" />
         <div>
-          <label for="story-title" class="mb-1 block text-sm font-medium">Tiêu đề</label>
+          <label for="story-title" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Tiêu đề</label>
           <input id="story-title" required
-                 class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
-                        focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+                 class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
+                        focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40
+                        dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
         </div>
         <div>
-          <label for="story-description" class="mb-1 block text-sm font-medium">Mô tả</label>
+          <label for="story-description" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Mô tả</label>
           <textarea id="story-description" rows="4"
-                    class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
-                           focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500"></textarea>
+                    class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
+                           focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40
+                           dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100"></textarea>
         </div>
         <div>
-          <label for="story-cover" class="mb-1 block text-sm font-medium">URL ảnh bìa</label>
-          <input id="story-cover" type="url" placeholder="https://..."
-                 class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
-                        focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+          <span class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Ảnh bìa</span>
+          <div class="flex items-start gap-3">
+            <div class="h-32 w-24 shrink-0 overflow-hidden rounded-lg border border-stone-300 bg-stone-100 dark:border-stone-600 dark:bg-stone-800">
+              <img id="cover-preview" alt="Xem trước ảnh bìa" class="hidden h-full w-full object-cover" />
+              <div id="cover-preview-empty" class="flex h-full items-center justify-center px-2 text-center text-xs text-stone-400">Chưa có ảnh</div>
+            </div>
+            <div class="min-w-0 flex-1 space-y-2">
+              <input id="cover-file" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" />
+              <div class="flex flex-wrap gap-2">
+                <button type="button" id="cover-pick"
+                        class="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium transition hover:bg-stone-100 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">
+                  Chọn ảnh từ máy…
+                </button>
+                <button type="button" id="cover-clear"
+                        class="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950">
+                  Xóa ảnh
+                </button>
+              </div>
+              <p id="cover-file-info" class="truncate text-xs text-stone-500 dark:text-stone-400"></p>
+              <p class="text-xs text-stone-400 dark:text-stone-500">JPG, PNG, WebP · tối đa 2MB · tự nén về ≤800px</p>
+              <p id="cover-error" class="hidden text-xs text-red-600"></p>
+            </div>
+          </div>
         </div>
         <div>
-          <label for="story-status" class="mb-1 block text-sm font-medium">Trạng thái</label>
+          <label for="story-status" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Trạng thái</label>
           <select id="story-status"
-                  class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
-                         focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500">
+                  class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
+                         focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40
+                         dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100">
             <option value="published">Công bố</option>
             <option value="pending">Ẩn (pending)</option>
           </select>
@@ -119,9 +154,9 @@
         <p id="story-form-error" class="hidden text-sm text-red-600"></p>
         <div class="flex justify-end gap-2">
           <button id="story-cancel" type="button"
-                  class="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100">Hủy</button>
+                  class="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 transition hover:bg-stone-100 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">Hủy</button>
           <button id="story-save" type="submit"
-                  class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700">Lưu</button>
+                  class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60">Lưu</button>
         </div>
       </form>
     </div>
@@ -129,39 +164,42 @@
 
   <!-- ===== Modal: tạo/sửa chương ===== -->
   <div id="chapter-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
-    <div class="w-full max-w-2xl rounded-xl bg-white p-6 shadow-lg">
-      <h3 id="chapter-modal-title" class="text-lg font-bold">Thêm chương</h3>
+    <div class="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-lg dark:bg-stone-900">
+      <h3 id="chapter-modal-title" class="text-lg font-bold text-stone-900 dark:text-white">Thêm chương</h3>
       <form id="chapter-form" class="mt-4 space-y-4">
         <input type="hidden" id="chapter-id" />
         <input type="hidden" id="chapter-story-id" />
         <div class="grid grid-cols-3 gap-3">
           <div>
-            <label for="chapter-number" class="mb-1 block text-sm font-medium">Số chương</label>
+            <label for="chapter-number" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Số chương</label>
             <input id="chapter-number" type="number" min="1" required
-                   class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
-                          focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+                   class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
+                          focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40
+                          dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
           </div>
           <div class="col-span-2">
-            <label for="chapter-title" class="mb-1 block text-sm font-medium">Tiêu đề (có thể để trống)</label>
+            <label for="chapter-title" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Tiêu đề (có thể để trống)</label>
             <input id="chapter-title"
-                   class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
-                          focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+                   class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
+                          focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40
+                          dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
           </div>
         </div>
         <div>
-          <label for="chapter-content" class="mb-1 block text-sm font-medium">
+          <label for="chapter-content" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">
             Nội dung (mỗi đoạn cách nhau 1 dòng trống)
           </label>
           <textarea id="chapter-content" rows="12" required
-                    class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
-                           focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500"></textarea>
+                    class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
+                           focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40
+                           dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100"></textarea>
         </div>
         <p id="chapter-form-error" class="hidden text-sm text-red-600"></p>
         <div class="flex justify-end gap-2">
           <button id="chapter-cancel" type="button"
-                  class="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100">Hủy</button>
+                  class="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 transition hover:bg-stone-100 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">Hủy</button>
           <button id="chapter-save" type="submit"
-                  class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700">Lưu</button>
+                  class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-60">Lưu</button>
         </div>
       </form>
     </div>
@@ -169,13 +207,13 @@
 
   <!-- ===== Modal: xác nhận xóa ===== -->
   <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
-    <div class="w-full max-w-sm rounded-xl bg-white p-6 shadow-lg">
-      <p id="confirm-message" class="text-sm"></p>
+    <div class="w-full max-w-sm rounded-2xl bg-white p-6 shadow-lg dark:bg-stone-900">
+      <p id="confirm-message" class="text-sm text-stone-700 dark:text-stone-200"></p>
       <div class="mt-4 flex justify-end gap-2">
         <button id="confirm-cancel" type="button"
-                class="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100">Hủy</button>
+                class="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 transition hover:bg-stone-100 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">Hủy</button>
         <button id="confirm-ok" type="button"
-                class="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700">Xóa</button>
+                class="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-red-700">Xóa</button>
       </div>
     </div>
   </div>

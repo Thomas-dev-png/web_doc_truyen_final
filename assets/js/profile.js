@@ -25,16 +25,17 @@ function render(profile, user) {
   const approved = profile.is_approved === true;
   const requested = profile.requested_author === true;
   const email = user.email || '—';
+  const initial = escapeHtml((user.email || '?').charAt(0).toUpperCase());
 
   let statusBadge;
   if (role === 'admin') {
-    statusBadge = `<span class="rounded bg-stone-800 px-2 py-0.5 text-xs font-medium text-white">Quản trị viên</span>`;
+    statusBadge = `<span class="rounded-full bg-stone-800 px-2.5 py-0.5 text-xs font-medium text-white dark:bg-stone-700 dark:text-stone-100">Quản trị viên</span>`;
   } else if (role === 'author' && approved) {
-    statusBadge = `<span class="rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700">Tác giả đã duyệt</span>`;
+    statusBadge = `<span class="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">Tác giả đã duyệt</span>`;
   } else if (requested && !approved) {
-    statusBadge = `<span class="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">Đã gửi yêu cầu — đang chờ duyệt</span>`;
+    statusBadge = `<span class="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">Đã gửi yêu cầu — đang chờ duyệt</span>`;
   } else {
-    statusBadge = `<span class="rounded bg-stone-200 px-2 py-0.5 text-xs font-medium text-stone-600">Độc giả</span>`;
+    statusBadge = `<span class="rounded-full bg-stone-200 px-2.5 py-0.5 text-xs font-medium text-stone-600 dark:bg-stone-700 dark:text-stone-300">Độc giả</span>`;
   }
 
   // Nút yêu cầu chỉ hiện cho độc giả chưa được duyệt
@@ -46,33 +47,43 @@ function render(profile, user) {
     : '';
 
   const manageLink = (role === 'admin' || (role === 'author' && approved))
-    ? `<a href="admin.html" class="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100">
+    ? `<a href="admin.html" class="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 transition hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800">
          Vào trang quản lý →
        </a>`
     : '';
 
   els.detail.innerHTML = `
-    <div class="rounded-xl border border-stone-200 bg-white p-6 shadow-sm">
-      <dl class="space-y-4">
-        <div>
-          <dt class="text-sm text-stone-500">Email</dt>
-          <dd class="mt-0.5 font-medium">${escapeHtml(email)}</dd>
+    <div class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-stone-700 dark:bg-stone-900">
+      <div class="flex items-center gap-4 border-b border-stone-200 bg-stone-50 px-6 py-5 dark:border-stone-700 dark:bg-stone-800/50">
+        <div class="flex h-12 w-12 items-center justify-center rounded-full bg-amber-600 text-lg font-bold text-white shadow-sm">${initial}</div>
+        <div class="min-w-0">
+          <p class="truncate font-semibold text-stone-800 dark:text-stone-100">${escapeHtml(email)}</p>
+          <p class="text-xs text-stone-500 dark:text-stone-400">Tài khoản thành viên</p>
         </div>
-        <div>
-          <dt class="text-sm text-stone-500">Vai trò</dt>
-          <dd class="mt-0.5 font-medium">${ROLE_LABELS[role] ?? escapeHtml(role)}</dd>
-        </div>
-        <div>
-          <dt class="text-sm text-stone-500">Trạng thái</dt>
-          <dd class="mt-0.5">${statusBadge}</dd>
-        </div>
-      </dl>
-
-      <div class="mt-6 flex flex-wrap items-center gap-3">
-        ${requestBtn}
-        ${manageLink}
       </div>
-      <p id="request-message" class="mt-3 text-sm text-red-600"></p>
+
+      <div class="px-6 py-5">
+        <dl class="space-y-4">
+          <div>
+            <dt class="text-sm text-stone-500 dark:text-stone-400">Email</dt>
+            <dd class="mt-0.5 font-medium text-stone-800 dark:text-stone-100">${escapeHtml(email)}</dd>
+          </div>
+          <div>
+            <dt class="text-sm text-stone-500 dark:text-stone-400">Vai trò</dt>
+            <dd class="mt-0.5 font-medium text-stone-800 dark:text-stone-100">${ROLE_LABELS[role] ?? escapeHtml(role)}</dd>
+          </div>
+          <div>
+            <dt class="text-sm text-stone-500 dark:text-stone-400">Trạng thái</dt>
+            <dd class="mt-0.5">${statusBadge}</dd>
+          </div>
+        </dl>
+
+        <div class="mt-6 flex flex-wrap items-center gap-3">
+          ${requestBtn}
+          ${manageLink}
+        </div>
+        <p id="request-message" class="mt-3 text-sm text-red-600"></p>
+      </div>
     </div>
   `;
 
@@ -99,7 +110,7 @@ function render(profile, user) {
 
 function renderMessage(message, isError = false) {
   els.detail.innerHTML =
-    `<p class="py-16 text-center ${isError ? 'text-red-600' : 'text-stone-500'}">${escapeHtml(message)}</p>`;
+    `<p class="py-16 text-center ${isError ? 'text-red-600' : 'text-stone-500 dark:text-stone-400'}">${escapeHtml(message)}</p>`;
 }
 
 async function init() {

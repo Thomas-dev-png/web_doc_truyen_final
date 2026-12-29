@@ -30,11 +30,15 @@ function cacheEls() {
 
 function coverHtml(story) {
   const initial = escapeHtml((story.title || 'T').trim().charAt(0).toUpperCase() || 'T');
-  const fallback = `<div class="absolute inset-0 flex items-center justify-center bg-stone-200 text-5xl font-serif text-stone-400">${initial}</div>`;
+  const fallback = `
+    <div class="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-gradient-to-br from-amber-50 via-stone-100 to-stone-200 text-stone-400 dark:from-stone-700 dark:via-stone-800 dark:to-stone-900">
+      <span class="text-4xl font-serif font-bold opacity-70">${initial}</span>
+      <span class="text-lg opacity-50" aria-hidden="true">📖</span>
+    </div>`;
   if (!story.cover_url) return fallback;
   return `
     <img src="${escapeHtml(story.cover_url)}" alt="${escapeHtml(story.title)}" loading="lazy"
-         class="absolute inset-0 h-full w-full object-cover"
+         class="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105"
          onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden');" />
     ${fallback}`;
 }
@@ -42,17 +46,23 @@ function coverHtml(story) {
 function renderCard(story) {
   return `
     <a href="${storyUrl(story.id)}" class="group block">
-      <div class="relative aspect-[3/4] overflow-hidden rounded-lg border border-stone-200 bg-stone-100">
+      <div class="relative aspect-[3/4] overflow-hidden rounded-xl border border-stone-200 bg-stone-100 shadow-sm transition duration-200
+                  group-hover:-translate-y-1 group-hover:shadow-lg dark:border-stone-700 dark:bg-stone-800">
         ${coverHtml(story)}
       </div>
-      <h3 class="mt-2 line-clamp-2 font-semibold leading-snug group-hover:text-amber-700">${escapeHtml(story.title)}</h3>
-      <p class="line-clamp-2 text-sm text-stone-500">${escapeHtml(story.description || '')}</p>
+      <h3 class="mt-2.5 line-clamp-2 font-semibold leading-snug text-stone-800 transition group-hover:text-amber-700 dark:text-stone-100 dark:group-hover:text-amber-400">${escapeHtml(story.title)}</h3>
+      <p class="mt-0.5 line-clamp-2 text-sm text-stone-500 dark:text-stone-400">${escapeHtml(story.description || '')}</p>
     </a>`;
 }
 
 function renderGrid(stories) {
   if (!stories.length) {
-    els.grid.innerHTML = `<p class="col-span-full py-16 text-center text-stone-500">Không tìm thấy truyện nào.</p>`;
+    els.grid.innerHTML = `
+      <div class="col-span-full flex flex-col items-center gap-2 py-20 text-center">
+        <span class="text-4xl opacity-40" aria-hidden="true">📚</span>
+        <p class="font-medium text-stone-500 dark:text-stone-400">Không tìm thấy truyện nào.</p>
+        <p class="text-sm text-stone-400 dark:text-stone-500">Thử từ khóa khác hoặc quay lại sau nhé.</p>
+      </div>`;
     return;
   }
   els.grid.innerHTML = stories.map(renderCard).join('');
@@ -61,9 +71,9 @@ function renderGrid(stories) {
 function renderLoading() {
   els.grid.innerHTML = Array.from({ length: PAGE_SIZE }).map(() => `
     <div class="animate-pulse">
-      <div class="aspect-[3/4] rounded-lg bg-stone-200"></div>
-      <div class="mt-2 h-4 rounded bg-stone-200"></div>
-      <div class="mt-1 h-3 w-2/3 rounded bg-stone-200"></div>
+      <div class="aspect-[3/4] rounded-xl bg-stone-200 dark:bg-stone-800"></div>
+      <div class="mt-2.5 h-4 rounded bg-stone-200 dark:bg-stone-800"></div>
+      <div class="mt-1.5 h-3 w-2/3 rounded bg-stone-200 dark:bg-stone-800"></div>
     </div>`).join('');
 }
 
@@ -90,8 +100,10 @@ function renderPagination(page, total) {
 
   const btn = (p, label, opts = {}) => `
     <button type="button" data-page="${p}" ${opts.disabled ? 'disabled' : ''}
-      class="min-w-[2.25rem] rounded border px-3 py-1.5 text-sm transition
-        ${opts.active ? 'border-amber-600 bg-amber-600 text-white' : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-100'}
+      class="min-w-[2.25rem] rounded-lg border px-3 py-1.5 text-sm transition
+        ${opts.active
+          ? 'border-amber-600 bg-amber-600 text-white shadow-sm dark:border-amber-500 dark:bg-amber-500'
+          : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200 dark:hover:bg-stone-700'}
         ${opts.disabled ? 'cursor-not-allowed opacity-50' : ''}">
       ${label}
     </button>`;

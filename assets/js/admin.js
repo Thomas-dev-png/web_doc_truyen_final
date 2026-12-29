@@ -13,8 +13,9 @@ import {
   fetchAuthorRequests, approveAuthor,
   fetchStoriesForAdmin, createStory, updateStory, deleteStory,
   fetchChapterList, fetchChapterById, createChapter, updateChapter, deleteChapter,
+  uploadCover,
 } from './api.js';
-import { escapeHtml } from './utils.js';
+import { escapeHtml, compressImage, formatBytes, validateCoverFile } from './utils.js';
 
 const els = {
   loading: document.getElementById('admin-loading'),
@@ -43,10 +44,19 @@ const els = {
   storyId: document.getElementById('story-id'),
   storyTitle: document.getElementById('story-title'),
   storyDescription: document.getElementById('story-description'),
-  storyCover: document.getElementById('story-cover'),
+  storySave: document.getElementById('story-save'),
   storyStatus: document.getElementById('story-status'),
   storyFormError: document.getElementById('story-form-error'),
   storyCancel: document.getElementById('story-cancel'),
+
+  // Ảnh bìa: upload trực tiếp từ máy (bucket 'covers' trên Supabase Storage)
+  coverFile: document.getElementById('cover-file'),
+  coverPick: document.getElementById('cover-pick'),
+  coverClear: document.getElementById('cover-clear'),
+  coverPreview: document.getElementById('cover-preview'),
+  coverPreviewEmpty: document.getElementById('cover-preview-empty'),
+  coverInfo: document.getElementById('cover-file-info'),
+  coverError: document.getElementById('cover-error'),
 
   chapterModal: document.getElementById('chapter-modal'),
   chapterModalTitle: document.getElementById('chapter-modal-title'),
@@ -69,6 +79,79 @@ const state = {
   currentStory: null,
   chapters: [],
 };
+
+// ------------------------- Ảnh bìa (upload trực tiếp) -------------------------
+
+// Trạng thái ảnh bìa trong modal truyện
+const cover = {
+  blob: null,       // blob ảnh đã nén, upload khi bấm "Lưu"
+  objectUrl: null,  // URL xem trước (revoke khi thay đổi)
+  existingUrl: '',  // cover_url hiện tại của truyện (khi sửa)
+  removed: false,   // người dùng bấm "Xóa ảnh"
+};
+
+function resetCoverState(existingUrl = '') {
+  if (cover.objectUrl) URL.revokeObjectURL(cover.objectUrl);
+  cover.blob = null;
+  cover.objectUrl = null;
+  cover.existingUrl = existingUrl || '';
+  cover.removed = false;
+  els.coverFile.value = '';
+}
+
+function renderCoverPreview(src, infoText = '') {
+  if (src) {
+    els.coverPreview.src = src;
+    els.coverPreview.classList.remove('hidden');
+    els.coverPreviewEmpty.classList.add('hidden');
+  } else {
+    els.coverPreview.removeAttribute('src');
+    els.coverPreview.classList.add('hidden');
+    els.coverPreviewEmpty.classList.remove('hidden');
+  }
+  els.coverInfo.textContent = infoText;
+}
+
+function showCoverError(message) {
+  els.coverError.textContent = message;
+  els.coverError.classList.toggle('hidden', !message);
+}
+
+els.coverPick.addEventListener('click', () => els.coverFile.click());
+
+els.coverFile.addEventListener('change', async () => {
+  const file = els.coverFile.files?.[0];
+  if (!file) return;
+  els.coverFile.value = ''; // cho phép chọn lại cùng một file
+  showCoverError('');
+
+  const invalid = validateCoverFile(file);
+  if (invalid) {
+    showCoverError(invalid);
+    return;
+  }
+
+  // Nén ngay khi chọn để xem trước đúng ảnh sẽ upload (≤800px, JPEG)
+  try {
+    const blob = await compressImage(file);
+    if (cover.objectUrl) URL.revokeObjectURL(cover.objectUrl);
+    cover.blob = blob;
+    cover.objectUrl = URL.createObjectURL(blob);
+    cover.removed = false;
+    renderCoverPreview(cover.objectUrl, `${file.name} → ${formatBytes(blob.size)} sau nén`);
+  } catch (err) {
+    showCoverError(err.message);
+  }
+});
+
+els.coverClear.addEventListener('click', () => {
+  if (cover.objectUrl) URL.revokeObjectURL(cover.objectUrl);
+  cover.blob = null;
+  cover.objectUrl = null;
+  cover.removed = true;
+  renderCoverPreview(null, 'Đã xóa ảnh bìa.');
+  showCoverError('');
+});
 
 // ------------------------- Tiện ích -------------------------
 
@@ -121,8 +204,8 @@ function confirmAction(message) {
 // ------------------------- Tab -------------------------
 
 function setTab(name) {
-  const active = 'border-amber-600 text-amber-700';
-  const inactive = 'border-transparent text-stone-500 hover:text-stone-800';
+  const active = 'border-amber-600 text-amber-700 dark:border-amber-400 dark:text-amber-400';
+  const inactive = 'border-transparent text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200';
   els.tabAuthors.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'authors' ? active : inactive}`;
   els.tabStories.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'stories' ? active : inactive}`;
   els.panelAuthors.classList.toggle('hidden', name !== 'authors');
@@ -143,12 +226,12 @@ async function loadAuthorRequests() {
   els.authorCount.textContent = requests.length ? String(requests.length) : '';
 
   if (!requests.length) {
-    els.authorRequests.innerHTML = '<p class="text-stone-500">Không có yêu cầu làm tác giả nào.</p>';
+    els.authorRequests.innerHTML = '<p class="text-stone-500 dark:text-stone-400">Không có yêu cầu làm tác giả nào.</p>';
     return;
   }
 
   els.authorRequests.innerHTML = `
-    <ul class="divide-y divide-stone-200 overflow-hidden rounded-xl border border-stone-200 bg-white">
+    <ul class="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm dark:divide-stone-800 dark:border-stone-700 dark:bg-stone-900">
       ${requests.map((r) => `
         <li class="flex items-center justify-between gap-3 px-4 py-3">
           <div class="min-w-0">
@@ -191,15 +274,15 @@ async function loadStories() {
 
 function renderStories() {
   if (!state.stories.length) {
-    els.storyList.innerHTML = '<p class="text-stone-500">Chưa có truyện nào. Bấm "Thêm truyện" để tạo.</p>';
+    els.storyList.innerHTML = '<p class="text-stone-500 dark:text-stone-400">Chưa có truyện nào. Bấm "Thêm truyện" để tạo.</p>';
     return;
   }
   els.storyList.innerHTML = `
-    <ul class="divide-y divide-stone-200 overflow-hidden rounded-xl border border-stone-200 bg-white">
+    <ul class="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm dark:divide-stone-800 dark:border-stone-700 dark:bg-stone-900">
       ${state.stories.map((s) => {
         const badge = s.status === 'published'
-          ? '<span class="rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700">Công bố</span>'
-          : '<span class="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">Ẩn</span>';
+          ? '<span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">Công bố</span>'
+          : '<span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">Ẩn</span>';
         return `
         <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div class="min-w-0 flex-1">
@@ -207,11 +290,11 @@ function renderStories() {
           </div>
           <div class="flex gap-2">
             <button type="button" data-chapters="${s.id}"
-                    class="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium hover:bg-stone-100">Chương</button>
+                    class="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium transition hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800">Chương</button>
             <button type="button" data-edit-story="${s.id}"
-                    class="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium hover:bg-stone-100">Sửa</button>
+                    class="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium transition hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800">Sửa</button>
             <button type="button" data-delete-story="${s.id}"
-                    class="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50">Xóa</button>
+                    class="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950">Xóa</button>
           </div>
         </li>`;
       }).join('')}
@@ -223,13 +306,27 @@ function openStoryModal(story) {
   els.storyId.value = story?.id || '';
   els.storyTitle.value = story?.title || '';
   els.storyDescription.value = story?.description || '';
-  els.storyCover.value = story?.cover_url || '';
   els.storyStatus.value = story?.status || 'published';
   els.storyFormError.classList.add('hidden');
+
+  // Ảnh bìa: hiển thị ảnh hiện tại (nếu có); chưa chọn file mới
+  resetCoverState(story?.cover_url || '');
+  renderCoverPreview(
+    story?.cover_url || '',
+    story?.cover_url ? 'Ảnh bìa hiện tại — chọn ảnh mới để thay thế.' : '',
+  );
+  showCoverError('');
+
   openModal('story-modal');
 }
 
 els.btnAddStory.addEventListener('click', () => openStoryModal(null));
+
+function setStorySaving(saving) {
+  if (!els.storySave) return;
+  els.storySave.disabled = saving;
+  els.storySave.textContent = saving ? 'Đang lưu…' : 'Lưu';
+}
 
 els.storyForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -237,7 +334,6 @@ els.storyForm.addEventListener('submit', async (e) => {
   const fields = {
     title: els.storyTitle.value,
     description: els.storyDescription.value,
-    cover_url: els.storyCover.value,
     status: els.storyStatus.value,
   };
   if (!fields.title.trim()) {
@@ -245,7 +341,25 @@ els.storyForm.addEventListener('submit', async (e) => {
     return;
   }
 
+  // Ảnh bìa: có file mới -> upload trước rồi lưu URL; bấm "Xóa ảnh" -> bỏ trống;
+  // không đổi -> giữ ảnh hiện tại.
+  setStorySaving(true);
+  if (cover.blob) {
+    const { url, error } = await uploadCover(cover.blob);
+    if (error) {
+      setStorySaving(false);
+      showFormError(els.storyFormError, `Tải ảnh bìa lên thất bại: ${error.message}`);
+      return;
+    }
+    fields.cover_url = url;
+  } else if (cover.removed) {
+    fields.cover_url = '';
+  } else {
+    fields.cover_url = cover.existingUrl;
+  }
+
   const { error } = id ? await updateStory(id, fields) : await createStory(fields);
+  setStorySaving(false);
   if (error) {
     showFormError(els.storyFormError, error.message);
     return;
@@ -306,11 +420,11 @@ async function loadChapters() {
 
 function renderChapters() {
   if (!state.chapters.length) {
-    els.chapterList.innerHTML = '<p class="text-stone-500">Chưa có chương nào.</p>';
+    els.chapterList.innerHTML = '<p class="text-stone-500 dark:text-stone-400">Chưa có chương nào.</p>';
     return;
   }
   els.chapterList.innerHTML = `
-    <ul class="divide-y divide-stone-200 overflow-hidden rounded-xl border border-stone-200 bg-white">
+    <ul class="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm dark:divide-stone-800 dark:border-stone-700 dark:bg-stone-900">
       ${state.chapters.map((c) => {
         const label = c.title?.trim() || `Chương ${c.chapter_number}`;
         return `
@@ -320,9 +434,9 @@ function renderChapters() {
           </p>
           <div class="flex gap-2">
             <button type="button" data-edit-chapter="${c.id}"
-                    class="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium hover:bg-stone-100">Sửa</button>
+                    class="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium transition hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800">Sửa</button>
             <button type="button" data-delete-chapter="${c.id}"
-                    class="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50">Xóa</button>
+                    class="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950">Xóa</button>
           </div>
         </li>`;
       }).join('')}
