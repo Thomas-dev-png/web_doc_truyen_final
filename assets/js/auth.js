@@ -12,8 +12,12 @@ import { supabase } from './config.js';
 // LƯU Ý: "Confirm email" đã được TẮT trong Supabase, nên signUp trả về
 // session ngay (user đăng nhập được luôn). Nếu bạn bật Confirm email,
 // data.session sẽ là null và user phải bấm link trong email.
-export async function signUp(email, password) {
-  const { data, error } = await supabase.auth.signUp({ email, password });
+// displayName (tùy chọn): lưu vào user metadata; profile column display_name
+// được update riêng qua updateProfile sau khi đăng ký thành công.
+export async function signUp(email, password, displayName) {
+  const payload = { email, password };
+  if (displayName) payload.data = { display_name: displayName };
+  const { data, error } = await supabase.auth.signUp(payload);
   return { data, error };
 }
 
