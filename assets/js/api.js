@@ -22,7 +22,11 @@ export async function fetchStories({ search = '', page = 1, pageSize = 12 } = {}
     .eq('status', 'published');
 
   const keyword = search.trim();
-  if (keyword) query = query.ilike('title', `%${keyword}%`);
+  if (keyword) {
+    // Escape ký tự đặc biệt của LIKE (%, _, \) để tìm kiếm đúng nghĩa đen.
+    const escaped = keyword.replace(/[\\%_]/g, (c) => `\\${c}`);
+    query = query.ilike('title', `%${escaped}%`);
+  }
 
   query = query.order('title', { ascending: true }).range(from, to);
 

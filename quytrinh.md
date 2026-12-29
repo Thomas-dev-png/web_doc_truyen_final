@@ -9,7 +9,7 @@
 - **Frontend:** HTML5, Tailwind CSS (qua CDN), JavaScript thuần (ES Modules) — không build, chạy trực tiếp.
 - **Backend & Database:** Supabase (Auth + PostgreSQL), Supabase JS SDK v2 (import qua CDN `jsDelivr +esm`).
 - **Thông số kết nối:** `PROJECT_URL` và `PUBLISHABLE_KEY` (`sb_publishable_...`) đặt trong `assets/js/config.js`. Khoá publishable an toàn khi public; bảo mật thật sự do RLS đảm nhiệm.
-- **Deploy:** Vercel / GitHub Pages (site tĩnh). Cần thêm domain vào **Supabase → Authentication → URL Configuration**.
+- **Deploy:** Cloudflare Pages (site tĩnh, không build — xem mục 10). Cần thêm domain vào **Supabase → Authentication → URL Configuration**.
 
 ## 2. Database (đã tạo sẵn trên Supabase, bật RLS)
 

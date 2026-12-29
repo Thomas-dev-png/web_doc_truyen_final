@@ -87,6 +87,12 @@ function render(profile, user) {
       return;
     }
     const { profile: fresh } = await fetchMyProfile(user.id);
+    if (!fresh) {
+      const msg = document.getElementById('request-message');
+      if (msg) msg.textContent = 'Không tải lại được hồ sơ. Vui lòng tải lại trang.';
+      btn.disabled = false;
+      return;
+    }
     render(fresh, user);
   });
 }
