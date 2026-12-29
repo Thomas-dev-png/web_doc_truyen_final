@@ -8,7 +8,7 @@
 // ============================================================
 
 import { supabase } from './config.js';
-import { toProgressValue } from './utils.js';
+import { toProgressValue, normalizeUnicode } from './utils.js';
 
 // ============================================================
 // TRUYỆN — danh sách trang chủ (chỉ 'published')
@@ -118,12 +118,12 @@ export async function createStory({
   if (!user) return { story: null, error: new Error('Chưa đăng nhập.') };
 
   const payload = {
-    title: title.trim(),
-    description: (description || '').trim(),
+    title: normalizeUnicode(title).trim(),
+    description: normalizeUnicode(description).trim(),
     cover_url: (cover_url || '').trim(),
     status,
-    author_name: (author_name || '').trim(),
-    genre: (genre || '').trim(),
+    author_name: normalizeUnicode(author_name).trim(),
+    genre: normalizeUnicode(genre).trim(),
     progress_status: normalizeProgress(progress_status),
     author_id: user.id, // RLS insert yêu cầu author_id = auth.uid()
   };
@@ -142,12 +142,12 @@ export async function createStory({
 
 export async function updateStory(id, fields) {
   const payload = {};
-  if ('title' in fields) payload.title = fields.title.trim();
-  if ('description' in fields) payload.description = (fields.description || '').trim();
+  if ('title' in fields) payload.title = normalizeUnicode(fields.title).trim();
+  if ('description' in fields) payload.description = normalizeUnicode(fields.description).trim();
   if ('cover_url' in fields) payload.cover_url = (fields.cover_url || '').trim();
   if ('status' in fields) payload.status = fields.status;
-  if ('author_name' in fields) payload.author_name = (fields.author_name || '').trim();
-  if ('genre' in fields) payload.genre = (fields.genre || '').trim();
+  if ('author_name' in fields) payload.author_name = normalizeUnicode(fields.author_name).trim();
+  if ('genre' in fields) payload.genre = normalizeUnicode(fields.genre).trim();
   if ('progress_status' in fields) payload.progress_status = normalizeProgress(fields.progress_status);
 
   let { data, error } = await supabase
@@ -210,8 +210,8 @@ export async function createChapter({ story_id, chapter_number, title, content }
     .insert({
       story_id,
       chapter_number: Number(chapter_number),
-      title: (title || '').trim(),
-      content,
+      title: normalizeUnicode(title).trim(),
+      content: normalizeUnicode(content),
     })
     .select()
     .maybeSingle();
@@ -221,8 +221,8 @@ export async function createChapter({ story_id, chapter_number, title, content }
 export async function updateChapter(id, fields) {
   const payload = {};
   if ('chapter_number' in fields) payload.chapter_number = Number(fields.chapter_number);
-  if ('title' in fields) payload.title = (fields.title || '').trim();
-  if ('content' in fields) payload.content = fields.content;
+  if ('title' in fields) payload.title = normalizeUnicode(fields.title).trim();
+  if ('content' in fields) payload.content = normalizeUnicode(fields.content);
 
   const { data, error } = await supabase
     .from('chapters')

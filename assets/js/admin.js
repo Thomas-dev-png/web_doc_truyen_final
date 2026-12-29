@@ -16,7 +16,7 @@ import {
   fetchAllComments, deleteComment,
   uploadCover,
 } from './api.js';
-import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue } from './utils.js';
+import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, renderContentHtml } from './utils.js';
 
 const els = {
   loading: document.getElementById('admin-loading'),
@@ -54,6 +54,17 @@ const els = {
   chPreviewToggle: document.getElementById('ch-preview-toggle'),
   chapterPreview: document.getElementById('chapter-preview'),
   chDraftNote: document.getElementById('ch-draft-note'),
+  chFormatBar: document.getElementById('ch-format-bar'),
+  chFindBar: document.getElementById('ch-find-bar'),
+  chFindInput: document.getElementById('ch-find-input'),
+  chReplaceInput: document.getElementById('ch-replace-input'),
+  chFindCount: document.getElementById('ch-find-count'),
+  chReplaceAll: document.getElementById('ch-replace-all'),
+  chFindClose: document.getElementById('ch-find-close'),
+  chFindToggle: document.getElementById('ch-find-toggle'),
+  chSplitToggle: document.getElementById('ch-split-toggle'),
+  chFocusToggle: document.getElementById('ch-focus-toggle'),
+  chEditorWrap: document.getElementById('ch-editor-wrap'),
 
   storyView: document.getElementById('story-view'),
   chapterView: document.getElementById('chapter-view'),
@@ -240,6 +251,7 @@ function confirmAction(message) {
 // ------------------------- Tab -------------------------
 
 function setTab(name) {
+  if (!state.isAdmin && name !== 'stories') name = 'stories';
   const active = 'border-[#b85c48] text-[#b85c48]';
   const inactive = 'border-transparent text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200';
   els.tabAuthors.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'authors' ? active : inactive}`;
@@ -398,9 +410,9 @@ function renderMembers() {
     </li>`).join('');
 
   els.membersList.innerHTML =
-    group(`⏳ Đang chờ duyệt (${pending.length})`, pendingRows) +
-    group(`✒️ Đang được ủy quyền Tác giả (${authors.length})`, authorRows) +
-    group(`👥 Tất cả Độc giả (${readers.length})`, readerRows) +
+    group(`${svgIcon('clock', 'h-3.5 w-3.5 inline-block align-[-2px]')} Đang chờ duyệt (${pending.length})`, pendingRows) +
+    group(`${svgIcon('pen', 'h-3.5 w-3.5 inline-block align-[-2px]')} Đang được ủy quyền Tác giả (${authors.length})`, authorRows) +
+    group(`${svgIcon('users', 'h-3.5 w-3.5 inline-block align-[-2px]')} Tất cả Độc giả (${readers.length})`, readerRows) +
     (adminCount
       ? `<p class="mt-4 text-xs text-stone-400">${adminCount} tài khoản quản trị viên không hiển thị trong danh sách.</p>`
       : '');
@@ -454,7 +466,7 @@ function renderLatestComments() {
     <ul class="space-y-3">${state.comments.map((c) => `
       <li class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
         <div class="flex flex-wrap items-center gap-2">
-          <span class="truncate text-xs font-semibold text-[#b85c48]">📖 ${escapeHtml(state.commentTitles[c.story_id] || 'Truyện đã xóa')}</span>
+          <span class="truncate text-xs font-semibold text-[#b85c48]">${svgIcon('book', 'h-3.5 w-3.5 inline-block align-[-2px]')} ${escapeHtml(state.commentTitles[c.story_id] || 'Truyện đã xóa')}</span>
           <span class="truncate text-xs text-stone-400">· ${escapeHtml(c.email || 'Thành viên')}</span>
           <span class="ml-auto shrink-0 text-xs text-stone-400">${timeAgo(c.created_at)}</span>
           <button type="button" data-del-latest="${escapeHtml(c.id)}"
@@ -537,7 +549,7 @@ els.storyScope?.addEventListener('click', (e) => {
 function renderStories() {
   els.storyHeading.textContent = state.isAdmin
     ? (state.scope === 'mine' ? 'Truyện của tôi' : 'Tất cả truyện trên web')
-    : 'Truyện của tôi';
+    : 'Tác phẩm của tôi';
   if (!state.stories.length) {
     els.storyList.innerHTML = '<p class="text-stone-500 dark:text-stone-400">Chưa có truyện nào. Bấm "Thêm truyện" để tạo.</p>';
     return;
@@ -557,7 +569,7 @@ function renderStories() {
           <div class="min-w-0 flex-1">
             <p class="font-medium">${escapeHtml(s.title)} ${badge}</p>
             <p class="mt-0.5 text-xs text-stone-400 dark:text-stone-500">
-              ${s.author_name ? `✒️ ${escapeHtml(s.author_name)}` : ''}${ownerEmail ? `${s.author_name ? ' · ' : ''}📧 ${escapeHtml(ownerEmail)}` : ''}
+              ${s.author_name ? `${svgIcon('pen', 'h-3.5 w-3.5 inline-block align-[-2px]')} ${escapeHtml(s.author_name)}` : ''}${ownerEmail ? `${s.author_name ? ' · ' : ''}${svgIcon('mail', 'h-3.5 w-3.5 inline-block align-[-2px]')} ${escapeHtml(ownerEmail)}` : ''}
               ${(s.genre || s.progress_status) ? ` · ${escapeHtml([s.genre, progressInfo(s.progress_status).label].filter(Boolean).join(' · '))}` : ''}
             </p>
           </div>
@@ -756,14 +768,14 @@ function renderChapters() {
 }
 
 // ------------------------- Phòng soạn thảo chương -------------------------
-// Fullscreen distraction-free writer: đếm từ + thời gian đọc theo thời
-// gian thực, ✨ chuẩn hóa đoạn văn, Soạn thảo/Xem trước, tự lưu nháp
-// localStorage (tvc_chapter_draft) chống mất dữ liệu khi viết dở.
+// Fullscreen distraction-free writer: đếm từ + thời gian đọc thực, chuẩn hóa
+// NFC/văn bản, toolbar định dạng (Ctrl+B/I/U) + Tìm & Thay thế, chế độ
+// Soạn thảo / Chia đôi / Xem trước, Toàn màn hình, tự lưu nháp localStorage.
 
 const CHAPTER_DRAFT_KEY = 'tvc_chapter_draft';
 const WORDS_PER_MINUTE = 220; // tốc độ đọc tiếng Việt ước tính
 let draftTimer = null;
-let editorMode = 'edit'; // 'edit' | 'preview'
+let editorMode = 'edit'; // 'edit' | 'preview' | 'split'
 
 function setDraftNote(message) {
   els.chDraftNote.textContent = message;
@@ -818,41 +830,50 @@ function updateEditorStats() {
   }
 }
 
-// ✨ Chuẩn hóa: xóa khoảng trắng thừa, mỗi đoạn cách nhau đúng 1 dòng trống
+// Chuẩn hóa toàn bộ chương (utils.normalizeChapterText): NFC ghép dấu,
+// ngoặc kép cong, … thay ..., xóa khoảng trắng thừa, đoạn cách 1 dòng trống.
 function normalizeParagraphs(text) {
-  return text
-    .replace(/\r\n?/g, '\n')
-    .replace(/[ \t]+/g, ' ')
-    .split('\n')
-    .map((line) => line.trim())
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  return normalizeChapterText(text);
 }
 
-// Xem trước đúng định dạng hiển thị ở trang đọc
+// Chuẩn hóa NFC tại chỗ cho ô nhập, giữ nguyên vị trí con trỏ (kể cả khi
+// ký tự ghép dấu làm thay đổi độ dài chuỗi trước con trỏ).
+function normalizeFieldValue(el) {
+  const start = el.selectionStart ?? el.value.length;
+  const end = el.selectionEnd ?? start;
+  const normalized = el.value.normalize('NFC');
+  if (normalized === el.value) return;
+  const newStart = el.value.slice(0, start).normalize('NFC').length;
+  const delta = newStart - start;
+  el.value = normalized;
+  try { el.setSelectionRange(newStart, Math.max(newStart, end + delta)); } catch { /* input không hỗ trợ chọn vùng */ }
+}
+
+// Xem trước đúng định dạng trang đọc: **đậm** *nghiêng* __gạch chân__,
+// trích dẫn >, dải phân cảnh --- (renderContentHtml dùng chung với read.js).
 function renderChapterPreview() {
-  const title = els.chapterTitle.value.trim() || `Chương ${els.chapterNumber.value}`;
-  const paragraphs = els.chapterContent.value
-    .split(/\n\s*\n/)
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .map((p) => `<p class="mb-5 leading-relaxed">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
-    .join('');
+  const title = normalizeUnicode(els.chapterTitle.value).trim() || `Chương ${els.chapterNumber.value}`;
   els.chapterPreview.innerHTML = `
     <h2 class="text-2xl font-bold text-stone-900 dark:text-white">${escapeHtml(title)}</h2>
-    <div class="mt-4 font-serif text-[17px] leading-relaxed text-stone-700 dark:text-stone-200">
-      ${paragraphs || '<p class="opacity-60">Chương chưa có nội dung.</p>'}
+    <div class="mt-4 text-stone-700 dark:text-stone-200">
+      ${renderContentHtml(els.chapterContent.value)}
     </div>`;
 }
 
 function setEditorMode(mode) {
   editorMode = mode;
-  const preview = mode === 'preview';
-  els.chapterContent.classList.toggle('hidden', preview);
-  els.chapterPreview.classList.toggle('hidden', !preview);
-  els.chPreviewToggle.textContent = preview ? '✏️ Soạn thảo' : '👁 Xem trước';
-  if (preview) renderChapterPreview();
+  const split = mode === 'split';
+  els.chapterContent.classList.toggle('hidden', mode === 'preview');
+  els.chapterPreview.classList.toggle('hidden', mode === 'edit');
+  // Chia đôi: trái viết — phải xem trước (CSS .ch-split ở admin.html, chỉ lg)
+  els.chEditorWrap.classList.toggle('ch-split', split);
+  els.chPreviewToggle.innerHTML = mode === 'preview'
+    ? `${svgIcon('pen', 'h-3.5 w-3.5')} Soạn thảo`
+    : `${svgIcon('eye', 'h-3.5 w-3.5')} Xem trước`;
+  els.chSplitToggle.style.borderColor = split ? '#b85c48' : '';
+  els.chSplitToggle.style.color = split ? '#b85c48' : '';
+  els.chSplitToggle.style.backgroundColor = split ? 'rgba(184,92,72,.10)' : '';
+  if (mode !== 'edit') renderChapterPreview();
 }
 
 async function openChapterModal(chapterId) {
@@ -882,8 +903,8 @@ async function openChapterModal(chapterId) {
     && (draft.content?.trim() || draft.title?.trim());
 
   els.chapterNumber.value = draftMatches && draft.number ? draft.number : (chapter?.chapter_number ?? nextNumber);
-  els.chapterTitle.value = draftMatches ? (draft.title || chapter?.title || '') : (chapter?.title || '');
-  els.chapterContent.value = draftMatches ? (draft.content ?? chapter?.content ?? '') : (chapter?.content || '');
+  els.chapterTitle.value = normalizeUnicode(draftMatches ? (draft.title || chapter?.title || '') : (chapter?.title || ''));
+  els.chapterContent.value = normalizeUnicode(draftMatches ? (draft.content ?? chapter?.content ?? '') : (chapter?.content || ''));
   els.chapterFormError.classList.add('hidden');
   setDraftNote(draftMatches ? `Đã khôi phục nháp tự lưu — viết tiếp nhé!` : '');
 
@@ -893,8 +914,14 @@ async function openChapterModal(chapterId) {
   els.chapterContent.focus();
 }
 
-// Tab = thụt lề trong vùng soạn thảo
+// Ctrl+B / Ctrl+I / Ctrl+U: bọc ** / * / __ quanh vùng chọn; Tab = thụt lề
 els.chapterContent.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey) {
+    const key = e.key.toLowerCase();
+    if (key === 'b') { e.preventDefault(); wrapSelection('**'); return; }
+    if (key === 'i') { e.preventDefault(); wrapSelection('*'); return; }
+    if (key === 'u') { e.preventDefault(); wrapSelection('__'); return; }
+  }
   if (e.key !== 'Tab') return;
   e.preventDefault();
   const el = e.target;
@@ -905,23 +932,181 @@ els.chapterContent.addEventListener('keydown', (e) => {
   scheduleDraftSave();
 });
 
-els.chapterContent.addEventListener('input', () => {
+els.chapterContent.addEventListener('input', (e) => {
+  if (!e.isComposing) normalizeFieldValue(els.chapterContent);
   updateEditorStats();
+  if (editorMode === 'split') renderChapterPreview();
   scheduleDraftSave();
 });
-els.chapterTitle.addEventListener('input', scheduleDraftSave);
+els.chapterContent.addEventListener('compositionend', () => {
+  normalizeFieldValue(els.chapterContent);
+  updateEditorStats();
+  if (editorMode === 'split') renderChapterPreview();
+  scheduleDraftSave();
+});
+els.chapterTitle.addEventListener('input', () => {
+  normalizeFieldValue(els.chapterTitle);
+  if (editorMode !== 'edit') renderChapterPreview();
+  scheduleDraftSave();
+});
+els.storyTitle?.addEventListener('input', () => normalizeFieldValue(els.storyTitle));
 els.chapterNumber.addEventListener('input', scheduleDraftSave);
 
 els.chNormalize.addEventListener('click', () => {
   els.chapterContent.value = normalizeParagraphs(els.chapterContent.value);
   updateEditorStats();
   scheduleDraftSave();
-  toast('Đã chuẩn hóa đoạn văn.');
+  toast('Đã chuẩn hóa văn bản: NFC + dấu câu + đoạn văn.');
 });
 
 els.chPreviewToggle.addEventListener('click', () => {
-  setEditorMode(editorMode === 'edit' ? 'preview' : 'edit');
+  setEditorMode(editorMode === 'preview' ? 'edit' : 'preview');
 });
+
+els.chSplitToggle.addEventListener('click', () => {
+  setEditorMode(editorMode === 'split' ? 'edit' : 'split');
+});
+
+// ------------------------- Toolbar định dạng + Tìm & Thay thế + Toàn màn hình -------------------------
+
+// Bọc marker quanh vùng chọn (chưa chọn gì -> chèn mẫu rồi bôi đen phần chữ)
+function wrapSelection(before, after = before, placeholder = 'văn bản') {
+  const el = els.chapterContent;
+  el.focus();
+  const start = el.selectionStart ?? el.value.length;
+  const end = el.selectionEnd ?? start;
+  const selected = el.value.slice(start, end) || placeholder;
+  el.value = el.value.slice(0, start) + before + selected + after + el.value.slice(end);
+  el.setSelectionRange(start + before.length, start + before.length + selected.length);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+// Thêm tiền tố đầu dòng cho các dòng đang chọn (khối trích dẫn >)
+function wrapLinesWith(prefix) {
+  const el = els.chapterContent;
+  el.focus();
+  const start = el.selectionStart ?? el.value.length;
+  const end = el.selectionEnd ?? start;
+  const selected = el.value.slice(start, end);
+  const insert = selected
+    ? selected.split('\n').map((l) => (l ? prefix + l : l)).join('\n')
+    : prefix;
+  el.value = el.value.slice(0, start) + insert + el.value.slice(end);
+  el.setSelectionRange(start + insert.length, start + insert.length);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+// Chèn dải phân cảnh (dòng riêng ---)
+function insertSceneBreak() {
+  const el = els.chapterContent;
+  el.focus();
+  const start = el.selectionStart ?? el.value.length;
+  const end = el.selectionEnd ?? start;
+  const insert = '\n\n---\n\n';
+  el.value = el.value.slice(0, start) + insert + el.value.slice(end);
+  el.setSelectionRange(start + insert.length, start + insert.length);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function countOccurrences(haystack, needle) {
+  if (!needle) return 0;
+  let count = 0;
+  let idx = 0;
+  while ((idx = haystack.indexOf(needle, idx)) !== -1) {
+    count += 1;
+    idx += needle.length;
+  }
+  return count;
+}
+
+function updateFindCount() {
+  const q = normalizeUnicode(els.chFindInput.value);
+  const n = q ? countOccurrences(els.chapterContent.value, q) : 0;
+  els.chFindCount.textContent = q ? `${n} kết quả` : '';
+}
+
+// Thay thế hàng loạt (chuỗi thường, không regex) — sửa tên nhân vật/thuật ngữ nhanh
+function replaceAllInChapter() {
+  const find = normalizeUnicode(els.chFindInput.value);
+  const replacement = normalizeUnicode(els.chReplaceInput.value);
+  if (!find) {
+    toast('Nhập từ khóa cần tìm trước.', 'error');
+    els.chFindInput.focus();
+    return;
+  }
+  const total = countOccurrences(els.chapterContent.value, find);
+  if (!total) {
+    toast(`Không tìm thấy "${find}" trong chương.`, 'error');
+    updateFindCount();
+    return;
+  }
+  els.chapterContent.value = els.chapterContent.value.split(find).join(replacement);
+  els.chapterContent.dispatchEvent(new Event('input', { bubbles: true }));
+  updateFindCount();
+  toast(`Đã thay ${total} chỗ "${find}".`);
+}
+
+function updateFocusToggle() {
+  if (!els.chFocusToggle) return;
+  const full = !!document.fullscreenElement;
+  els.chFocusToggle.innerHTML = full
+    ? `${svgIcon('minimize', 'h-3.5 w-3.5')} Thoát toàn màn hình`
+    : `${svgIcon('maximize', 'h-3.5 w-3.5')} Toàn màn hình`;
+}
+
+async function toggleFocusMode() {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await els.chapterModal.requestFullscreen?.();
+  } catch { toast('Trình duyệt không hỗ trợ chế độ toàn màn hình.', 'error'); }
+}
+
+// Dựng thanh công cụ bằng icon SVG (svgIcon) + gắn mọi sự kiện một lần khi tải trang
+function bindEditorToolbar() {
+  const btnCls = 'flex h-8 w-8 items-center justify-center rounded-lg border border-stone-300 text-stone-600 transition hover:bg-stone-100 hover:text-[#b85c48] dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5';
+  const fmt = (id, icon, label, title) =>
+    `<button type="button" id="${id}" title="${title}" aria-label="${label}" class="${btnCls}">${svgIcon(icon, 'h-4 w-4')}</button>`;
+
+  if (els.chFormatBar) {
+    els.chFormatBar.innerHTML = [
+      fmt('ch-fmt-bold', 'bold', 'In đậm', 'In đậm (Ctrl+B)'),
+      fmt('ch-fmt-italic', 'italic', 'In nghiêng', 'In nghiêng (Ctrl+I)'),
+      fmt('ch-fmt-underline', 'underline', 'Gạch chân', 'Gạch chân (Ctrl+U)'),
+      '<span class="mx-1 h-5 w-px bg-stone-300 dark:bg-white/10" aria-hidden="true"></span>',
+      fmt('ch-fmt-quote', 'quote', 'Khối trích dẫn', 'Khối trích dẫn / suy nghĩ — mỗi dòng bắt đầu bằng >'),
+      fmt('ch-fmt-scene', 'separator', 'Chèn dải phân cảnh', 'Chèn dải phân cảnh (dòng riêng ---)'),
+    ].join('');
+    document.getElementById('ch-fmt-bold')?.addEventListener('click', () => wrapSelection('**'));
+    document.getElementById('ch-fmt-italic')?.addEventListener('click', () => wrapSelection('*'));
+    document.getElementById('ch-fmt-underline')?.addEventListener('click', () => wrapSelection('__'));
+    document.getElementById('ch-fmt-quote')?.addEventListener('click', () => wrapLinesWith('> '));
+    document.getElementById('ch-fmt-scene')?.addEventListener('click', insertSceneBreak);
+  }
+
+  if (els.chNormalize) els.chNormalize.innerHTML = `${svgIcon('refresh', 'h-3.5 w-3.5')} Chuẩn hóa văn bản`;
+  if (els.chFindToggle) els.chFindToggle.innerHTML = `${svgIcon('repeat', 'h-3.5 w-3.5')} Tìm & Thay thế`;
+  if (els.chSplitToggle) els.chSplitToggle.innerHTML = `${svgIcon('columns', 'h-3.5 w-3.5')} Chia đôi`;
+  updateFocusToggle();
+
+  els.chFindToggle?.addEventListener('click', () => {
+    const opening = els.chFindBar.classList.contains('hidden');
+    els.chFindBar.classList.toggle('hidden', !opening);
+    els.chFindBar.classList.toggle('flex', opening);
+    if (opening) { els.chFindInput.focus(); els.chFindInput.select(); updateFindCount(); }
+  });
+  els.chFindClose?.addEventListener('click', () => {
+    els.chFindBar.classList.add('hidden');
+    els.chFindBar.classList.remove('flex');
+  });
+  els.chFindInput?.addEventListener('input', () => { normalizeFieldValue(els.chFindInput); updateFindCount(); });
+  els.chReplaceInput?.addEventListener('input', () => normalizeFieldValue(els.chReplaceInput));
+  els.chReplaceAll?.addEventListener('click', replaceAllInChapter);
+  els.chFocusToggle?.addEventListener('click', toggleFocusMode);
+  document.addEventListener('fullscreenchange', updateFocusToggle);
+  setEditorMode('edit');
+}
+
+bindEditorToolbar();
 
 // ------------------------- Chương (CRUD) -------------------------
 
@@ -939,8 +1124,8 @@ els.chapterForm.addEventListener('submit', async (e) => {
   const id = els.chapterId.value;
   const fields = {
     chapter_number: els.chapterNumber.value,
-    title: els.chapterTitle.value,
-    content: els.chapterContent.value,
+    title: normalizeUnicode(els.chapterTitle.value),
+    content: normalizeUnicode(els.chapterContent.value),
   };
   if (!fields.content.trim()) {
     showFormError(els.chapterFormError, 'Nội dung chương không được để trống.');
@@ -1007,10 +1192,13 @@ async function init() {
   state.scope = state.isAdmin ? 'all' : 'mine';
   const canManage = state.isAdmin || (role === 'author' && approved);
 
-  // Nhận diện vai trò: tiêu đề trang + badge (👑 ADMIN / ✍️ Tác giả)
+  // Nhận diện vai trò: tiêu đề trang + badge SVG (vương miện ADMIN / bút Tác giả)
   els.adminTitle.textContent = state.isAdmin ? 'Trung tâm Quản trị' : 'Phòng Sáng Tác';
-  els.roleBadge.textContent = state.isAdmin ? '👑 ADMIN' : '✍️ Tác giả';
+  els.roleBadge.innerHTML = state.isAdmin
+    ? `${svgIcon('crown', 'h-3.5 w-3.5')} ADMIN`
+    : `${svgIcon('pen', 'h-3.5 w-3.5')} Tác giả`;
   els.roleBadge.classList.remove('hidden');
+  els.roleBadge.classList.add('inline-flex', 'items-center', 'gap-1.5');
   document.title = `${state.isAdmin ? 'Trung tâm Quản trị' : 'Phòng Sáng Tác'} — Tài Văn Các`;
 
   if (!canManage) {
@@ -1020,10 +1208,12 @@ async function init() {
   }
 
   if (!state.isAdmin) {
-    // Tác giả thường: chỉ giữ khu vực quản lý truyện của mình —
-    // ẩn toàn bộ KPI hệ thống, danh sách online, tab Ủy quyền & Bình luận
-    els.tabAuthors.classList.add('hidden');
-    els.tabComments.classList.add('hidden');
+    // Tác giả thường: loại bỏ hoàn toàn khỏi DOM mọi thứ thuộc Admin —
+    // KPI hệ thống, danh sách online, 2 tab Ủy quyền/Bình luận và thanh tab.
+    // Chỉ còn giao diện "Tác phẩm của tôi" hiển thị trực tiếp.
+    [els.tabAuthors, els.tabComments, els.panelAuthors, els.panelComments,
+     els.adminStats, els.onlinePanel, document.getElementById('admin-tabs')]
+      .forEach((el) => el?.remove());
   } else {
     els.adminStats.classList.remove('hidden');
     els.onlinePanel.classList.remove('hidden');

@@ -35,6 +35,7 @@ const ICON_PATHS = {
   maximize: '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>',
   minimize: '<path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/>',
   user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>',
   moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
@@ -46,6 +47,14 @@ const ICON_PATHS = {
   arrowUp: '<path d="M12 19V5M5 12l7-7 7 7"/>',
   volume: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>',
   disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/>',
+  bold: '<path d="M14 12a4 4 0 0 0 0-8H6v8"/><path d="M15 20a4 4 0 0 0 0-8H6v8"/><path d="M6 4v16"/>',
+  italic: '<path d="M19 4h-5M10 20h5"/><path d="m14 4-4 16"/>',
+  underline: '<path d="M6 4v6a6 6 0 0 0 12 0V4"/><path d="M4 20h16"/>',
+  quote: '<path d="M9.5 11H6a2 2 0 0 1-2-2V6.5A2.5 2.5 0 0 1 6.5 4H8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1"/><path d="M19.5 11H16a2 2 0 0 1-2-2V6.5A2.5 2.5 0 0 1 16.5 4H18a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1"/>',
+  separator: '<path d="M3 12h5M16 12h5"/><rect x="10.4" y="10.4" width="3.2" height="3.2" rx="0.8" transform="rotate(45 12 12)"/>',
+  repeat: '<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
+  columns: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>',
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>',
 };
 
 const ICON_FILLED = {
@@ -65,6 +74,85 @@ export function svgIcon(name, cls = 'h-4 w-4') {
   }
   const body = ICON_PATHS[name] || '';
   return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+}
+
+// ============================================================
+// VĂN BẢN TIẾNG VIỆT — chuẩn hóa Unicode NFC + định dạng giàu (rich text)
+// Nội dung chương dùng cú pháp ngắn: **đậm**, *nghiêng*, __gạch chân__,
+// dòng riêng --- = dải phân cảnh, đầu dòng > = khối trích dẫn.
+// Mọi đầu ra HTML đều escape trước rồi mới thay marker -> chống XSS.
+// ============================================================
+
+// Ghép dấu rời thành ký tự chuẩn (é thay vì e + ´) — sửa lỗi vỡ dấu tiếng Việt.
+export function normalizeUnicode(value) {
+  return String(value ?? '').normalize('NFC');
+}
+
+// Chuẩn hóa toàn bộ chương: NFC, ngoặc kép cong, dấu ba chấm …, xóa
+// khoảng trắng thừa (kể cả trước dấu câu), đoạn cách đúng 1 dòng trống.
+export function normalizeChapterText(value) {
+  return String(value ?? '')
+    .normalize('NFC')
+    .replace(/\r\n?/g, '\n')
+    .replace(/ /g, ' ')
+    .replace(/"([^"\n]*)"/g, '“$1”')
+    .replace(/\.{3,}/g, '…')
+    .split('\n')
+    .map((line) => line
+      .trim()
+      .replace(/[ \t]+/g, ' ')
+      .replace(/ +([,.!?;:])/g, '$1')
+      .replace(/ +…/g, '…'))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+// Escape HTML rồi chuyển marker thành thẻ định dạng (an toàn cho trang đọc + xem trước).
+export function richTextToHtml(value) {
+  return escapeHtml(value)
+    .replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/__([^_]+?)__/g, '<u>$1</u>')
+    .replace(/\*([^*]+?)\*/g, '<em>$1</em>');
+}
+
+// Dải phân cảnh nghệ thuật cho dòng --- (đường kẻ + 3 hình thoi nhấn).
+export function sceneBreakHtml() {
+  return '<div class="my-8 flex items-center justify-center gap-3" aria-hidden="true">'
+    + '<span class="h-px w-16 bg-[#b85c48]/40"></span>'
+    + '<span class="h-1.5 w-1.5 rotate-45 bg-[#b85c48]"></span>'
+    + '<span class="h-2 w-2 rotate-45 bg-[#b85c48]/70"></span>'
+    + '<span class="h-1.5 w-1.5 rotate-45 bg-[#b85c48]"></span>'
+    + '<span class="h-px w-16 bg-[#b85c48]/40"></span></div>';
+}
+
+// Render toàn bộ nội dung chương (xem trước ở Phòng Sáng Tác):
+// đoạn -> <p>, > trích dẫn -> <blockquote>, --- -> dải phân cảnh.
+export function renderContentHtml(content) {
+  const paragraphs = String(content || '')
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (!paragraphs.length) return '<p class="opacity-60">Chương chưa có nội dung.</p>';
+  return paragraphs.map((p) => {
+    if (p === '---') return sceneBreakHtml();
+    if (p.startsWith('>')) {
+      const inner = p.split('\n').map((l) => l.replace(/^\s*>\s?/, '')).join('\n');
+      return `<blockquote class="mb-5 border-l-[3px] border-[#b85c48] bg-[#b85c48]/5 px-4 py-3">${richTextToHtml(inner).replace(/\n/g, '<br>')}</blockquote>`;
+    }
+    return `<p class="mb-5 leading-relaxed">${richTextToHtml(p).replace(/\n/g, '<br>')}</p>`;
+  }).join('');
+}
+
+// Bỏ mọi ký tự đánh dấu trước khi đưa cho giọng đọc (TTS nghe tự nhiên).
+export function stripRichMarkers(value) {
+  return String(value ?? '')
+    .replace(/\s*---\s*/g, ', ')
+    .replace(/\*\*|__/g, '')
+    .replace(/\*/g, '')
+    .replace(/ +,/g, ',')
+    .replace(/ {2,}/g, ' ')
+    .trim();
 }
 
 // Trì hoãn gọi hàm (dùng cho ô tìm kiếm gõ từng phím).
