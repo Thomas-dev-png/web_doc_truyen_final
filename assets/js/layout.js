@@ -12,7 +12,7 @@
 
 import { getCurrentUser, onAuthStateChange, signOut } from './auth.js';
 import { fetchMyProfile } from './api.js';
-import { escapeHtml, svgIcon } from './utils.js';
+import { escapeHtml, svgIcon, avatarHtml, formatUserIdentity } from './utils.js';
 import { toggleSiteTheme } from './theme.js';
 import { supabase } from './config.js';
 
@@ -224,17 +224,21 @@ async function renderAuthInto(container) {
 
   const role = profile?.role ?? 'reader';
   const canManage = role === 'admin' || (role === 'author' && profile?.is_approved === true);
-  const email = escapeHtml(user.email || '');
-  const initial = escapeHtml((user.email || '?').charAt(0).toUpperCase());
+  const { name } = formatUserIdentity(profile, user.email || '');
+  const emailMasked = formatUserIdentity(profile, user.email || '').email;
+  const isAdmin = role === 'admin';
 
   container.innerHTML = `
-    ${role === 'admin'
+    ${isAdmin
       ? `<a href="admin.html" class="inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-[0_3px_14px_rgba(245,158,11,0.4)] ring-1 ring-amber-200/40 transition hover:bg-[#a04f3d]">${svgIcon('crown', 'h-3.5 w-3.5')} ADMIN</a>`
       : canManage
         ? `<a href="admin.html" class="inline-flex items-center gap-1 rounded-full bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-[0_4px_16px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d]">${svgIcon('pen', 'h-3.5 w-3.5')} Sáng tác</a>`
         : ''}
-    <a href="profile.html" aria-label="Tài khoản" title="Tài khoản (${email})"
-       class="flex h-8 w-8 items-center justify-center rounded-full bg-[#b85c48]/10 text-sm font-bold text-[#b85c48] ring-1 ring-[#b85c48]/30 transition hover:bg-[#b85c48]/20">${initial}</a>
+    <a href="profile.html" aria-label="Tài khoản" title="Tài khoản (${emailMasked || name})"
+       class="flex items-center gap-1.5 rounded-full py-1 pl-0.5 pr-2 transition hover:bg-white/5 dark:hover:bg-white/5">
+      ${avatarHtml(profile, user.email || '', { size: 'h-8 w-8', ringGold: isAdmin })}
+      <span class="max-w-[7rem] truncate text-sm font-medium text-stone-700 dark:text-stone-200">${escapeHtml(name)}</span>
+    </a>
     <button type="button" id="logout-btn" title="Đăng xuất" aria-label="Đăng xuất"
       class="flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 text-stone-500 transition
              hover:border-red-200 hover:bg-red-50 hover:text-red-600
@@ -246,6 +250,12 @@ async function renderAuthInto(container) {
     await signOut();
     window.location.reload();
   });
+}
+
+// Tải lại vùng đăng nhập (avatar/tên) trên header — profile.js dùng sau khi
+// người dùng đổi avatar/tên để header sync ngay không cần reload trang.
+export function refreshHeaderAuth() {
+  renderAuthInto(document.getElementById('auth-area'));
 }
 
 export function mountFooter() {
