@@ -8,7 +8,7 @@
 
 import { mountHeader, mountFooter } from './layout.js';
 import { fetchChapterById, fetchChapterList, fetchStoryById, incrementStoryViews } from './api.js';
-import { escapeHtml, storyUrl, readUrl, saveProgress, svgIcon } from './utils.js';
+import { escapeHtml, storyUrl, readUrl, saveProgress, svgIcon, richTextToHtml, stripRichMarkers, sceneBreakHtml } from './utils.js';
 
 const params = new URLSearchParams(location.search);
 const storyId = params.get('story');
@@ -741,19 +741,29 @@ function renderChapter() {
   // Plain text: đoạn cách nhau bằng 1 dòng trống -> <p>; mỗi câu bọc trong
   // <span class="tts-sentence" data-sentence-index> để bấm/highlight theo giọng đọc;
   // xuống dòng đơn giữa 2 câu -> <br> (giữ nguyên cấu trúc đoạn văn).
+  // Định dạng giàu đồng bộ Phòng Sáng Tác: **đậm** *nghiêng* __gạch chân__ theo từng
+  // câu (escape trước, thay marker sau — chống XSS), dòng riêng --- -> dải phân cảnh,
+  // đầu dòng > -> khối trích dẫn. TTS phát bản đã bỏ marker (stripRichMarkers).
   const paragraphs = String(chapter.content || '')
     .split(/\n\s*\n/)
     .map((p) => p.trim())
     .filter(Boolean)
     .map((p) => {
-      const sentences = splitSentences(p);
+      if (p === '---') return sceneBreakHtml();
+      const isQuote = p.startsWith('>');
+      const body = isQuote
+        ? p.split('\n').map((l) => l.replace(/^\s*>\s?/, '')).join('\n')
+        : p;
+      const sentences = splitSentences(body);
       const spans = sentences.map(({ text, brAfter }, k) => {
         const idx = tts.sentences.length + k;
-        return `<span class="tts-sentence" data-sentence-index="${idx}">${escapeHtml(text)}</span>`
+        return `<span class="tts-sentence" data-sentence-index="${idx}">${richTextToHtml(text)}</span>`
           + (brAfter && k < sentences.length - 1 ? '<br>' : '');
       }).join(' ');
-      tts.sentences.push(...sentences.map((s) => s.text));
-      return `<p class="mb-5 leading-relaxed">${spans}</p>`;
+      tts.sentences.push(...sentences.map((s) => stripRichMarkers(s.text)));
+      return isQuote
+        ? `<blockquote class="mb-5 border-l-[3px] border-[#b85c48] bg-[#b85c48]/5 px-4 py-3">${spans}</blockquote>`
+        : `<p class="mb-5 leading-relaxed">${spans}</p>`;
     })
     .join('');
 
