@@ -77,11 +77,15 @@ export async function fetchStoryById(id) {
 }
 
 // Danh sách cho trang quản trị. RLS: admin thấy tất cả, tác giả chỉ thấy truyện của mình.
-export async function fetchStoriesForAdmin() {
-  const { data, error } = await supabase
+export async function fetchStoriesForAdmin({ authorId = null } = {}) {
+  let query = supabase
     .from('stories')
     .select('id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views')
     .order('title', { ascending: true });
+  // Cô lập dữ liệu: tác giả thường chỉ tải truyện của chính mình
+  // (RLS đã chặn, thêm điều kiện để chặt chẽ ở phía client nữa).
+  if (authorId) query = query.eq('author_id', authorId);
+  const { data, error } = await query;
   return { stories: data ?? [], error };
 }
 

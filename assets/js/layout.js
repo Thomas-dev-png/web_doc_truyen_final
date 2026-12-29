@@ -220,9 +220,11 @@ async function renderAuthInto(container) {
   const initial = escapeHtml((user.email || '?').charAt(0).toUpperCase());
 
   container.innerHTML = `
-    ${canManage
-      ? `<a href="admin.html" class="rounded-full bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">Quản lý</a>`
-      : ''}
+    ${role === 'admin'
+      ? `<a href="admin.html" class="inline-flex items-center gap-1 rounded-full border border-amber-400/70 bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">👑 ADMIN</a>`
+      : canManage
+        ? `<a href="admin.html" class="inline-flex items-center gap-1 rounded-full bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">✍️ Sáng tác</a>`
+        : ''}
     <a href="profile.html" aria-label="Tài khoản" title="Tài khoản (${email})"
        class="flex h-8 w-8 items-center justify-center rounded-full bg-[#b85c48]/10 text-sm font-bold text-[#b85c48] ring-1 ring-[#b85c48]/30 transition hover:bg-[#b85c48]/20">${initial}</a>
     <button type="button" id="logout-btn" title="Đăng xuất" aria-label="Đăng xuất"
