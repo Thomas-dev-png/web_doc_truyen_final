@@ -7,11 +7,11 @@
 
 import { mountHeader, mountFooter } from './layout.js';
 import { fetchStories } from './api.js';
-import { escapeHtml, debounce, storyUrl } from './utils.js';
+import { escapeHtml, debounce, storyUrl, formatViews, GENRES } from './utils.js';
 
 const PAGE_SIZE = 12;
 
-const state = { search: '', page: 1 };
+const state = { search: '', genre: '', page: 1 };
 let requestSeq = 0; // chống response cũ ghi đè response mới khi gõ nhanh
 
 let els = {};
@@ -23,6 +23,7 @@ function cacheEls() {
     meta: document.getElementById('result-meta'),
     form: document.getElementById('search-form'),
     input: document.getElementById('search-input'),
+    genreFilter: document.getElementById('genre-filter'),
   };
 }
 
@@ -53,15 +54,23 @@ function renderCard(story) {
     ? `<span class="absolute bottom-2 right-2 z-10 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">${count} chương</span>`
     : '';
 
+  // Huy hiệu tình trạng truyện (Đang ra / Hoàn thành) góc trên trái
+  const progressBadge = story.progress_status
+    ? `<span class="absolute left-2 top-2 z-10 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm ${
+        story.progress_status === 'Hoàn thành' ? 'bg-emerald-600/90' : 'bg-amber-600/90'}">${escapeHtml(story.progress_status)}</span>`
+    : '';
+
   return `
     <a href="${storyUrl(story.id)}" class="group block">
       <div class="relative aspect-[3/4] overflow-hidden rounded-xl border border-stone-200 bg-stone-100 shadow-sm transition duration-200
                   group-hover:-translate-y-1 group-hover:shadow-lg dark:border-stone-700 dark:bg-stone-800">
         ${coverHtml(story)}
         ${badge}
+        ${progressBadge}
       </div>
       <h3 class="mt-2.5 line-clamp-2 font-semibold leading-snug text-stone-800 transition group-hover:text-amber-700 dark:text-stone-100 dark:group-hover:text-amber-400">${escapeHtml(story.title)}</h3>
       <p class="mt-0.5 line-clamp-2 text-sm text-stone-500 dark:text-stone-400">${escapeHtml(story.description || '')}</p>
+      ${story.views != null ? `<p class="mt-1 text-xs text-stone-400 dark:text-stone-500">👁 ${formatViews(story.views)} lượt xem</p>` : ''}
     </a>`;
 }
 
@@ -170,6 +179,32 @@ async function loadStories() {
   renderPagination(state.page, total);
 }
 
+// ------------------------- Bộ lọc thể loại -------------------------
+
+function renderGenreChips() {
+  if (!els.genreFilter) return;
+  const chip = (genre) => `
+    <button type="button" data-genre="${escapeHtml(genre)}" class="rounded-full border px-3.5 py-1.5 text-xs font-medium transition
+      ${state.genre === genre
+        ? 'border-amber-600 bg-amber-600 text-white shadow-sm dark:border-amber-500 dark:bg-amber-500'
+        : 'border-stone-300 text-stone-600 hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800'}">
+      ${escapeHtml(genre || 'Tất cả')}
+    </button>`;
+  els.genreFilter.innerHTML = chip('') + GENRES.map((g) => chip(g)).join('');
+}
+
+function setGenre(genre) {
+  state.genre = genre;
+  state.page = 1;
+  // Đồng bộ URL để chia sẻ / F5 giữ đúng bộ lọc
+  const q = new URLSearchParams(location.search);
+  if (genre) q.set('genre', genre); else q.delete('genre');
+  const qs = q.toString();
+  history.replaceState(null, '', 'index.html' + (qs ? `?${qs}` : ''));
+  renderGenreChips();
+  loadStories();
+}
+
 // ------------------------- Sự kiện & khởi động -------------------------
 
 function bindEvents() {
@@ -194,11 +229,20 @@ function bindEvents() {
     loadStories();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
+
+  els.genreFilter?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-genre]');
+    if (!btn || btn.dataset.genre === state.genre) return;
+    setGenre(btn.dataset.genre);
+  });
 }
 
 async function init() {
-  // Đọc từ khóa tìm kiếm ban đầu (nếu đến từ header trang khác): index.html?search=...
-  const urlSearch = new URLSearchParams(location.search).get('search') || '';
+  // Đọc từ khóa tìm kiếm + thể loại ban đầu từ URL: index.html?search=...&genre=...
+  const urlParams = new URLSearchParams(location.search);
+  const urlSearch = urlParams.get('search') || '';
+  const urlGenre = urlParams.get('genre') || '';
+  if (GENRES.includes(urlGenre)) state.genre = urlGenre;
 
   // Header (có ô tìm kiếm) + footer dùng chung
   await mountHeader({
@@ -214,6 +258,7 @@ async function init() {
   cacheEls();
   state.search = urlSearch;
   if (urlSearch) els.input.value = urlSearch;
+  renderGenreChips();
 
   bindEvents();
   await loadStories();

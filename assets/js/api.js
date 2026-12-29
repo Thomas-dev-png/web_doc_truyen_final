@@ -16,9 +16,10 @@ import { supabase } from './config.js';
 // quytrinh.md) thì tự thử lại không đếm — danh sách vẫn hoạt động,
 // chỉ ẩn huy hiệu số chương.
 // ============================================================
-const STORY_COLS = 'id, title, description, cover_url, author_id, status';
+const STORY_COLS =
+  'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views';
 
-export async function fetchStories({ search = '', page = 1, pageSize = 12 } = {}) {
+export async function fetchStories({ search = '', genre = '', page = 1, pageSize = 12 } = {}) {
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
 
@@ -31,6 +32,7 @@ export async function fetchStories({ search = '', page = 1, pageSize = 12 } = {}
       const escaped = keyword.replace(/[\\%_]/g, (c) => `\\${c}`);
       query = query.ilike('title', `%${escaped}%`);
     }
+    if (genre) query = query.eq('genre', genre);
 
     return query.order('title', { ascending: true }).range(from, to);
   };
@@ -59,12 +61,15 @@ export async function fetchStoryById(id) {
 export async function fetchStoriesForAdmin() {
   const { data, error } = await supabase
     .from('stories')
-    .select('id, title, description, cover_url, author_id, status')
+    .select('id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views')
     .order('title', { ascending: true });
   return { stories: data ?? [], error };
 }
 
-export async function createStory({ title, description, cover_url, status = 'published' }) {
+export async function createStory({
+  title, description, cover_url, status = 'published',
+  author_name = '', genre = '', progress_status = '',
+}) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { story: null, error: new Error('Chưa đăng nhập.') };
 
@@ -75,6 +80,9 @@ export async function createStory({ title, description, cover_url, status = 'pub
       description: (description || '').trim(),
       cover_url: (cover_url || '').trim(),
       status,
+      author_name: (author_name || '').trim(),
+      genre: (genre || '').trim(),
+      progress_status: (progress_status || '').trim(),
       author_id: user.id, // RLS insert yêu cầu author_id = auth.uid()
     })
     .select()
@@ -88,6 +96,9 @@ export async function updateStory(id, fields) {
   if ('description' in fields) payload.description = (fields.description || '').trim();
   if ('cover_url' in fields) payload.cover_url = (fields.cover_url || '').trim();
   if ('status' in fields) payload.status = fields.status;
+  if ('author_name' in fields) payload.author_name = (fields.author_name || '').trim();
+  if ('genre' in fields) payload.genre = (fields.genre || '').trim();
+  if ('progress_status' in fields) payload.progress_status = (fields.progress_status || '').trim();
 
   const { data, error } = await supabase
     .from('stories')
@@ -231,4 +242,42 @@ export async function uploadCover(blob) {
 
   const { data } = supabase.storage.from(COVER_BUCKET).getPublicUrl(path);
   return { url: data?.publicUrl ?? null, error: null };
+}
+
+// ============================================================
+// LƯỢT XEM — RPC increment_story_views(p_story_id)
+// (hàm đã tạo trên Supabase; read.js gọi kèm sessionStorage chống spam F5)
+// ============================================================
+export async function incrementStoryViews(storyId) {
+  const { error } = await supabase.rpc('increment_story_views', { p_story_id: storyId });
+  return { error };
+}
+
+// ============================================================
+// BÌNH LUẬN — bảng comments (xem schema + policies: sql/comments.sql)
+// RLS: ai cũng đọc; đã đăng nhập mới viết (user_id = auth.uid());
+// xóa: chủ bình luận hoặc admin.
+// ============================================================
+export async function fetchComments(storyId) {
+  const { data, error } = await supabase
+    .from('comments')
+    .select('id, story_id, user_id, email, content, created_at')
+    .eq('story_id', storyId)
+    .order('created_at', { ascending: false })
+    .limit(100);
+  return { comments: data ?? [], error };
+}
+
+export async function createComment({ story_id, user_id, email, content }) {
+  const { data, error } = await supabase
+    .from('comments')
+    .insert({ story_id, user_id, email: email || '', content: content.trim() })
+    .select()
+    .maybeSingle();
+  return { comment: data, error };
+}
+
+export async function deleteComment(id) {
+  const { error } = await supabase.from('comments').delete().eq('id', id);
+  return { error };
 }

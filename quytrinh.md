@@ -18,9 +18,11 @@
 
 ### 2.1 Schema hiện có
 - `profiles`: `id` (uuid), `email` (text), `role` ('admin' | 'author' | 'reader'), `is_approved` (boolean), `requested_author` (boolean).
-- `stories`: `id` (uuid), `title` (text), `description` (text), `cover_url` (text), `author_id` (uuid), `status` ('pending' | 'published').
+- `stories`: `id` (uuid), `title` (text), `description` (text), `cover_url` (text), `author_id` (uuid), `status` ('pending' | 'published'), `author_name` (text — bút danh), `genre` (text), `progress_status` (text — 'Đang ra' | 'Hoàn thành'), `views` (int — lượt xem).
 - `chapters`: `id` (uuid), `story_id` (uuid), `chapter_number` (int), `title` (text), `content` (text).
+- `comments` (mới): `id` (uuid), `story_id` (uuid), `user_id` (uuid), `email` (text), `content` (text), `created_at` (timestamptz) — RLS xem mục 4.6.
 - **Storage:** bucket `covers` (public) chứa ảnh bìa truyện — tạo bucket + policies bằng `sql/storage.sql` (xem mục 4.5).
+- **RPC:** `increment_story_views(p_story_id)` — tăng `views` cho truyện (đã tạo trên Supabase).
 
 ### 2.2 Ràng buộc & index (đề xuất, chạy khi bảng còn trống / đã dọn dữ liệu)
 ```sql
@@ -180,6 +182,12 @@ Bucket + policies nằm gọn trong file **`sql/storage.sql`** — chạy 1 lầ
 - `select`: công khai. `insert`: chỉ tác giả **đã duyệt** hoặc admin (kiểm tra qua bảng `profiles`).
 - `update` / `delete`: đúng chủ file (`owner_id = auth.uid()`) hoặc admin.
 
+### 4.6 Bình luận `comments`
+Schema + policies nằm trong **`sql/comments.sql`** (schema khớp code trong `api.js`):
+- `select`: công khai (kể cả khách chưa đăng nhập).
+- `insert`: yêu cầu `auth.uid() = user_id` — client không thể giả mạo danh tính.
+- `delete`: chủ bình luận hoặc admin (`public.is_admin()`). Không có update (đăng rồi không sửa — v1).
+
 ## 5. Quyết định chức năng (đã thống nhất)
 | # | Điểm | Quyết định |
 |---|------|-----------|
@@ -200,12 +208,16 @@ Bucket + policies nằm gọn trong file **`sql/storage.sql`** — chạy 1 lầ
 | 15 | Hero banner | Trang chủ có hero gọn, sang trọng (tông amber/stone, hỗ trợ dark mode) |
 | 16 | Huy hiệu số chương trên card | Đếm qua embed `chapters(count)`; tự ẩn nếu DB chưa chạy SQL quan hệ (mục 2.2) |
 | 17 | Trải nghiệm đọc | Thanh tiến độ cuộn ở mép trên + phím **← / →** chuyển chương Trước/Sau |
+| 18 | Thông tin truyện | `author_name`, `genre`, `progress_status` nhập ở form quản lý; hiển thị trên chi tiết truyện (kèm tổng chương + lượt xem); trang chủ có bộ lọc thể loại + huy hiệu tình trạng |
+| 19 | Lượt xem | RPC `increment_story_views` khi mở chương đọc; `sessionStorage` chặn đếm lại khi F5 trong cùng phiên; hiển thị ở trang chủ + chi tiết |
+| 20 | Bình luận | Ở trang chi tiết, dưới danh sách chương; ai cũng xem; đã đăng nhập mới gửi; xóa: chủ bình luận hoặc admin |
 
 ## 6. User Flows
 1. **Độc giả (Guest / Reader):**
    - Trang chủ có **hero banner** giới thiệu; danh sách truyện `published`, tìm kiếm theo tên (server-side `ilike`), phân trang; thẻ truyện có **huy hiệu số chương**.
    - Bấm vào truyện → xem giới thiệu + danh sách chương → bấm đọc chương.
-   - Trang đọc: chuyển chương **Trước/Sau** (bấm nút hoặc phím **← / →**), đổi màu nền (Trắng / Vàng giấy / Tối), tăng/giảm cỡ chữ, **thanh tiến độ cuộn** → lưu tùy chọn vào `localStorage`.
+   - Trang đọc: chuyển chương **Trước/Sau** (bấm nút hoặc phím **← / →**), đổi màu nền (Trắng / Vàng giấy / Tối), tăng/giảm cỡ chữ, **thanh tiến độ cuộn** → lưu tùy chọn vào `localStorage`; mở chương sẽ **+1 lượt xem** cho truyện (1 lần/phiên).
+   - Trang chi tiết truyện: xem đầy đủ bút danh, thể loại, tình trạng, lượt xem, tổng số chương; **bình luận** dưới danh sách chương (đăng nhập để gửi; xóa bình luận của mình nếu là chủ/admin).
 2. **Xin quyền Tác giả:**
    - Đăng ký/đăng nhập bằng Email & Password.
    - Vào `profile.html`; nếu `is_approved = false` hiện nút **"Gửi yêu cầu làm Tác giả"** → bấm cập nhật `requested_author = true`.
@@ -215,6 +227,9 @@ Bucket + policies nằm gọn trong file **`sql/storage.sql`** — chạy 1 lầ
 
 ## 7. Giả định mặc định
 - UI tiếng Việt.
+- Thể loại (danh sách cố định): Tiên hiệp, Đô thị, Ngôn tình, Huyền huyễn, Kiếm hiệp, Tự sáng tác, Khác.
+- `progress_status` lưu trực tiếp giá trị tiếng Việt `'Đang ra'` / `'Hoàn thành'` (hiển thị dạng badge: emerald = Hoàn thành, amber = Đang ra).
+- Bảng `comments` theo schema trong `sql/comments.sql` — nếu cấu trúc thực tế khác, sửa cột trong `api.js`.
 - `chapter.title` không bắt buộc → mặc định "Chương {n}".
 - `chapter_number` duy nhất mỗi truyện, sắp xếp tăng dần.
 - Phân trang 12 truyện/trang (hoặc nút "Xem thêm").
@@ -229,6 +244,7 @@ Bucket + policies nằm gọn trong file **`sql/storage.sql`** — chạy 1 lầ
 ├── profile.html     tài khoản, trạng thái tác giả                     ✅
 ├── admin.html       quản lý dùng chung: duyệt tác giả + truyện/chương  ✅
 ├── sql/storage.sql  bucket + policies cho ảnh bìa (Supabase Storage)   ✅
+├── sql/comments.sql bảng bình luận + RLS policies                      ✅
 ├── assets/img/favicon.svg  logo "Tài Văn Các" (favicon)                ✅
 └── assets/js/
     ├── config.js    PROJECT_URL + PUBLISHABLE_KEY + supabase client    ✅
@@ -274,7 +290,7 @@ Site tĩnh, không build — deploy trực tiếp từ thư mục gốc của re
 3. **Tắt Confirm email:** Supabase → Authentication → Sign In / Providers → Email → "Confirm email" = OFF.
 4. **Thay key** trong `assets/js/config.js`.
 5. **Chạy thử:** mở bằng static server (ví dụ `python3 -m http.server`) — ES Modules không chạy đúng từ `file://`.
-6. **Test luồng:** đăng ký → gửi yêu cầu tác giả → admin duyệt → tạo truyện (**upload ảnh bìa**) + chương → đọc → tìm kiếm → đổi nền/cỡ chữ → nút Sáng/Tối ở header.
+6. **Test luồng:** đăng ký → gửi yêu cầu tác giả → admin duyệt → tạo truyện (nhập bút danh/thể loại/tình trạng, **upload ảnh bìa**) + chương → đọc (xem lượt xem tăng, phím ← →, thanh tiến độ) → tìm kiếm + **lọc thể loại** ở trang chủ → bình luận ở trang chi tiết (gửi + xóa) → nút Sáng/Tối ở header.
 7. **Deploy:** Cloudflare Pages (xem mục 10) + thêm domain vào Supabase URL Configuration.
 
 > Ghi chú: schema chưa có `created_at` nên danh sách truyện sắp theo `title`. Muốn "mới nhất trước",

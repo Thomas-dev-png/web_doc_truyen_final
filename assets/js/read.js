@@ -7,7 +7,7 @@
 // ============================================================
 
 import { mountHeader, mountFooter } from './layout.js';
-import { fetchChapterById, fetchChapterList, fetchStoryById } from './api.js';
+import { fetchChapterById, fetchChapterList, fetchStoryById, incrementStoryViews } from './api.js';
 import { escapeHtml, storyUrl, readUrl } from './utils.js';
 
 const params = new URLSearchParams(location.search);
@@ -241,6 +241,14 @@ async function init() {
   state.chapters = listError ? [] : chapters;
   state.story = storyError ? null : story;
   state.index = state.chapters.findIndex((c) => c.id === chapter.id);
+
+  // Đếm lượt xem truyện: tối đa 1 lần mỗi truyện trong mỗi phiên đọc
+  // (sessionStorage chặn spam F5); gọi RPC fire & forget, không chặn trang.
+  const viewKey = `tvc_viewed_${storyId}`;
+  if (state.story && !sessionStorage.getItem(viewKey)) {
+    sessionStorage.setItem(viewKey, '1');
+    incrementStoryViews(storyId);
+  }
 
   renderTop();
   renderChapter();

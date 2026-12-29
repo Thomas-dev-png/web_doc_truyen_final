@@ -44,6 +44,9 @@ const els = {
   storyId: document.getElementById('story-id'),
   storyTitle: document.getElementById('story-title'),
   storyDescription: document.getElementById('story-description'),
+  storyAuthorName: document.getElementById('story-author-name'),
+  storyGenre: document.getElementById('story-genre'),
+  storyProgress: document.getElementById('story-progress'),
   storySave: document.getElementById('story-save'),
   storyStatus: document.getElementById('story-status'),
   storyFormError: document.getElementById('story-form-error'),
@@ -287,6 +290,9 @@ function renderStories() {
         <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div class="min-w-0 flex-1">
             <p class="font-medium">${escapeHtml(s.title)} ${badge}</p>
+            ${(s.genre || s.progress_status)
+              ? `<p class="mt-0.5 text-xs text-stone-400 dark:text-stone-500">${escapeHtml([s.genre, s.progress_status].filter(Boolean).join(' · '))}</p>`
+              : ''}
           </div>
           <div class="flex gap-2">
             <button type="button" data-chapters="${s.id}"
@@ -301,11 +307,21 @@ function renderStories() {
     </ul>`;
 }
 
+// Giữ giá trị cũ nếu select không có option tương ứng (dữ liệu cũ nhập tay)
+function ensureSelectOption(select, value) {
+  if (!value) return;
+  if (![...select.options].some((o) => o.value === value)) select.add(new Option(value, value));
+  select.value = value;
+}
+
 function openStoryModal(story) {
   els.storyModalTitle.textContent = story ? 'Sửa truyện' : 'Thêm truyện';
   els.storyId.value = story?.id || '';
   els.storyTitle.value = story?.title || '';
   els.storyDescription.value = story?.description || '';
+  els.storyAuthorName.value = story?.author_name || '';
+  ensureSelectOption(els.storyGenre, story?.genre || '');
+  ensureSelectOption(els.storyProgress, story?.progress_status || '');
   els.storyStatus.value = story?.status || 'published';
   els.storyFormError.classList.add('hidden');
 
@@ -334,6 +350,9 @@ els.storyForm.addEventListener('submit', async (e) => {
   const fields = {
     title: els.storyTitle.value,
     description: els.storyDescription.value,
+    author_name: els.storyAuthorName.value,
+    genre: els.storyGenre.value,
+    progress_status: els.storyProgress.value,
     status: els.storyStatus.value,
   };
   if (!fields.title.trim()) {
