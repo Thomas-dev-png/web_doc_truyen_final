@@ -126,3 +126,105 @@ export function timeAgo(dateStr) {
   if (days < 30) return `${days} ngày trước`;
   return new Date(dateStr).toLocaleDateString('vi-VN');
 }
+
+// ============================================================
+// TỦ SÁCH (localStorage) — Theo dõi / Đề cử / Tiến độ đọc dở
+// - tvc_follows:   [{id,title,cover_url,author_name,genre,progress_status,at}]
+// - tvc_nominated: [storyId]
+// - tvc_progress:  { [storyId]: {chapterId, chapterNumber, storyTitle, ...} }
+// ============================================================
+const FOLLOWS_KEY = 'tvc_follows';
+const NOMINATED_KEY = 'tvc_nominated';
+const PROGRESS_KEY = 'tvc_progress';
+
+function readJson(key, fallback) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key));
+    return value ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(key, value) {
+  localStorage.setItem(key, JSON.stringify(value));
+}
+
+export function getFollows() {
+  return readJson(FOLLOWS_KEY, []);
+}
+
+export function isFollowed(id) {
+  return getFollows().some((s) => s.id === id);
+}
+
+// Thêm/bỏ theo dõi; trả về true nếu giờ đang theo dõi
+export function toggleFollow(story) {
+  const list = getFollows();
+  const i = list.findIndex((s) => s.id === story.id);
+  if (i >= 0) {
+    list.splice(i, 1);
+  } else {
+    list.unshift({
+      id: story.id,
+      title: story.title || '',
+      cover_url: story.cover_url || '',
+      author_name: story.author_name || '',
+      genre: story.genre || '',
+      progress_status: story.progress_status || '',
+      at: Date.now(),
+    });
+  }
+  writeJson(FOLLOWS_KEY, list);
+  return i < 0;
+}
+
+export function removeFollow(id) {
+  writeJson(FOLLOWS_KEY, getFollows().filter((s) => s.id !== id));
+}
+
+export function isNominated(id) {
+  return readJson(NOMINATED_KEY, []).includes(id);
+}
+
+// Bật/tắt đề cử; trả về true nếu giờ đã đề cử
+export function toggleNominated(id) {
+  const list = readJson(NOMINATED_KEY, []);
+  const i = list.indexOf(id);
+  if (i >= 0) list.splice(i, 1);
+  else list.push(id);
+  writeJson(NOMINATED_KEY, list);
+  return i < 0;
+}
+
+export function getReadingProgress() {
+  return readJson(PROGRESS_KEY, {});
+}
+
+export function getProgressFor(storyId) {
+  return getReadingProgress()[storyId] || null;
+}
+
+// Lưu chương đang đọc dở (gọi từ read.js khi mở chương)
+export function saveProgress(story, chapter) {
+  if (!story?.id || !chapter?.id) return;
+  const map = getReadingProgress();
+  map[story.id] = {
+    chapterId: chapter.id,
+    chapterNumber: chapter.chapter_number,
+    storyTitle: story.title || '',
+    cover_url: story.cover_url || '',
+    author_name: story.author_name || '',
+    genre: story.genre || '',
+    progress_status: story.progress_status || '',
+    at: Date.now(),
+  };
+  writeJson(PROGRESS_KEY, map);
+}
+
+// Ngày đăng DD/MM/YYYY ('' nếu thiếu/ sai định dạng)
+export function formatDate(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('vi-VN');
+}
