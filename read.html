@@ -23,6 +23,18 @@
   <!-- Tailwind CSS qua CDN (không cần build) -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>tailwind.config = { darkMode: 'class' };</script>
+
+  <!-- CSS Trình nghe audio: highlight câu đang đọc bằng nền nhấn dịu + viền trái
+       (box-shadow inset — không lệch layout, hiển thị đẹp trên cả 3 nền Trắng/Vàng giấy/Tối) -->
+  <style>
+    .tts-sentence { border-radius: 4px; cursor: pointer; transition: background-color .15s ease; }
+    .tts-sentence:hover { background: rgba(184, 92, 72, .12); }
+    .tts-sentence.tts-active {
+      background: rgba(184, 92, 72, .2);
+      box-shadow: inset 3px 0 0 #b85c48;
+    }
+    #tts-progress { accent-color: #b85c48; }
+  </style>
 </head>
 
 <body class="flex min-h-screen flex-col bg-stone-50 text-stone-800 transition-colors dark:bg-[#121212] dark:text-stone-100">
