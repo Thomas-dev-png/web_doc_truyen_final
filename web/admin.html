@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quản lý — Truyện Chữ</title>
+  <meta name="description" content="Trang quản lý dành cho quản trị viên và tác giả." />
+
+  <!-- Tailwind CSS qua CDN (không cần build) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="min-h-screen flex flex-col bg-stone-50 text-stone-800">
+  <!-- Header được render bởi assets/js/layout.js -->
+  <div id="site-header"></div>
+
+  <!-- ===== Main ===== -->
+  <main class="flex-1 w-full max-w-6xl mx-auto px-4 py-8">
+    <h1 class="text-2xl font-bold">Quản lý</h1>
+
+    <!-- Trạng thái tải -->
+    <div id="admin-loading" class="mt-6 text-stone-500">Đang tải...</div>
+
+    <!-- Không có quyền -->
+    <div id="admin-forbidden" class="mt-6 hidden">
+      <div class="rounded-xl border border-stone-200 bg-white p-8 text-center">
+        <p class="font-medium text-red-600">Bạn không có quyền truy cập trang này.</p>
+        <a href="index.html" class="mt-3 inline-block text-sm text-amber-700 hover:underline">← Về trang chủ</a>
+      </div>
+    </div>
+
+    <!-- Ứng dụng quản trị -->
+    <div id="admin-app" class="mt-6 hidden">
+      <!-- Tabs. Tab "authors" chỉ hiện cho admin (admin.js ẩn nếu là tác giả) -->
+      <div class="flex gap-1 border-b border-stone-200">
+        <button id="tab-authors" type="button" data-tab="authors"
+                class="border-b-2 border-transparent px-4 py-2 text-sm font-medium text-stone-500 hover:text-stone-800">
+          Duyệt tác giả
+          <span id="author-count" class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700"></span>
+        </button>
+        <button id="tab-stories" type="button" data-tab="stories"
+                class="border-b-2 border-transparent px-4 py-2 text-sm font-medium text-stone-500 hover:text-stone-800">
+          Quản lý truyện
+        </button>
+      </div>
+
+      <!-- Panel: Duyệt tác giả -->
+      <section id="panel-authors">
+        <div id="author-requests" class="mt-4 text-sm text-stone-500">Đang tải...</div>
+      </section>
+
+      <!-- Panel: Quản lý truyện / chương -->
+      <section id="panel-stories" class="hidden">
+        <!-- Danh sách truyện -->
+        <div id="story-view">
+          <div class="flex items-center justify-between">
+            <h2 class="text-lg font-semibold">Truyện</h2>
+            <button id="btn-add-story" type="button"
+                    class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700">
+              + Thêm truyện
+            </button>
+          </div>
+          <div id="story-list" class="mt-3 text-sm text-stone-500">Đang tải...</div>
+        </div>
+
+        <!-- Chương của 1 truyện -->
+        <div id="chapter-view" class="hidden">
+          <div class="flex items-center justify-between">
+            <div>
+              <button id="chapter-back" type="button" class="text-sm text-stone-500 hover:text-amber-700">
+                ← Quay lại truyện
+              </button>
+              <h2 id="chapter-story-title" class="text-lg font-semibold"></h2>
+            </div>
+            <button id="btn-add-chapter" type="button"
+                    class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700">
+              + Thêm chương
+            </button>
+          </div>
+          <div id="chapter-list" class="mt-3 text-sm text-stone-500">Đang tải...</div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- ===== Modal: tạo/sửa truyện ===== -->
+  <div id="story-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
+    <div class="w-full max-w-lg rounded-xl bg-white p-6 shadow-lg">
+      <h3 id="story-modal-title" class="text-lg font-bold">Thêm truyện</h3>
+      <form id="story-form" class="mt-4 space-y-4">
+        <input type="hidden" id="story-id" />
+        <div>
+          <label for="story-title" class="mb-1 block text-sm font-medium">Tiêu đề</label>
+          <input id="story-title" required
+                 class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
+                        focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+        </div>
+        <div>
+          <label for="story-description" class="mb-1 block text-sm font-medium">Mô tả</label>
+          <textarea id="story-description" rows="4"
+                    class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
+                           focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500"></textarea>
+        </div>
+        <div>
+          <label for="story-cover" class="mb-1 block text-sm font-medium">URL ảnh bìa</label>
+          <input id="story-cover" type="url" placeholder="https://..."
+                 class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
+                        focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+        </div>
+        <div>
+          <label for="story-status" class="mb-1 block text-sm font-medium">Trạng thái</label>
+          <select id="story-status"
+                  class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
+                         focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500">
+            <option value="published">Công bố</option>
+            <option value="pending">Ẩn (pending)</option>
+          </select>
+        </div>
+        <p id="story-form-error" class="hidden text-sm text-red-600"></p>
+        <div class="flex justify-end gap-2">
+          <button id="story-cancel" type="button"
+                  class="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100">Hủy</button>
+          <button id="story-save" type="submit"
+                  class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700">Lưu</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== Modal: tạo/sửa chương ===== -->
+  <div id="chapter-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
+    <div class="w-full max-w-2xl rounded-xl bg-white p-6 shadow-lg">
+      <h3 id="chapter-modal-title" class="text-lg font-bold">Thêm chương</h3>
+      <form id="chapter-form" class="mt-4 space-y-4">
+        <input type="hidden" id="chapter-id" />
+        <input type="hidden" id="chapter-story-id" />
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label for="chapter-number" class="mb-1 block text-sm font-medium">Số chương</label>
+            <input id="chapter-number" type="number" min="1" required
+                   class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
+                          focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+          </div>
+          <div class="col-span-2">
+            <label for="chapter-title" class="mb-1 block text-sm font-medium">Tiêu đề (có thể để trống)</label>
+            <input id="chapter-title"
+                   class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
+                          focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500" />
+          </div>
+        </div>
+        <div>
+          <label for="chapter-content" class="mb-1 block text-sm font-medium">
+            Nội dung (mỗi đoạn cách nhau 1 dòng trống)
+          </label>
+          <textarea id="chapter-content" rows="12" required
+                    class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm
+                           focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500"></textarea>
+        </div>
+        <p id="chapter-form-error" class="hidden text-sm text-red-600"></p>
+        <div class="flex justify-end gap-2">
+          <button id="chapter-cancel" type="button"
+                  class="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100">Hủy</button>
+          <button id="chapter-save" type="submit"
+                  class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700">Lưu</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== Modal: xác nhận xóa ===== -->
+  <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 p-4">
+    <div class="w-full max-w-sm rounded-xl bg-white p-6 shadow-lg">
+      <p id="confirm-message" class="text-sm"></p>
+      <div class="mt-4 flex justify-end gap-2">
+        <button id="confirm-cancel" type="button"
+                class="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100">Hủy</button>
+        <button id="confirm-ok" type="button"
+                class="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700">Xóa</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer được render bởi assets/js/layout.js -->
+  <div id="site-footer"></div>
+
+  <!-- Phần logic quản trị (admin.js) sẽ viết ở lượt tiếp theo -->
+  <script type="module" src="./assets/js/admin.js"></script>
+</body>
+</html>

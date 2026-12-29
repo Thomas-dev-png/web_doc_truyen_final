@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tài khoản — Truyện Chữ</title>
+  <meta name="description" content="Thông tin tài khoản và trạng thái tác giả." />
+
+  <!-- Tailwind CSS qua CDN (không cần build) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="min-h-screen flex flex-col bg-stone-50 text-stone-800">
+  <!-- Header được render bởi assets/js/layout.js -->
+  <div id="site-header"></div>
+
+  <!-- ===== Main ===== -->
+  <main class="flex-1 w-full max-w-3xl mx-auto px-4 py-8">
+    <h1 class="text-2xl font-bold">Tài khoản</h1>
+    <div id="profile-detail" class="mt-6">Đang tải...</div>
+  </main>
+
+  <!-- Footer được render bởi assets/js/layout.js -->
+  <div id="site-footer"></div>
+
+  <noscript>Bật JavaScript để sử dụng trang này.</noscript>
+  <script type="module" src="./assets/js/profile.js"></script>
+</body>
+</html>

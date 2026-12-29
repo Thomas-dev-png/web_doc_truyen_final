@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Đọc truyện — Truyện Chữ</title>
+  <meta name="description" content="Đọc truyện chữ trực tuyến." />
+
+  <!-- Tailwind CSS qua CDN (không cần build) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="min-h-screen flex flex-col bg-stone-50 text-stone-800">
+  <!-- Header được render bởi assets/js/layout.js -->
+  <div id="site-header"></div>
+
+  <!-- ===== Main ===== -->
+  <main class="flex-1">
+    <!-- Bề mặt đọc: đổi màu nền / cỡ chữ theo tùy chọn (lưu localStorage) -->
+    <div id="reader" class="mx-auto min-h-[60vh] w-full max-w-2xl px-4 py-8 sm:py-10 bg-white text-stone-800">
+      <!-- Tên truyện, chọn chương, tùy chọn nền/cỡ chữ -->
+      <div id="reader-top">Đang tải...</div>
+
+      <!-- Nội dung chương -->
+      <article id="reader-content" class="mt-6">Đang tải...</article>
+
+      <!-- Điều hướng chương -->
+      <div id="reader-bottom" class="mt-10"></div>
+    </div>
+  </main>
+
+  <!-- Footer được render bởi assets/js/layout.js -->
+  <div id="site-footer"></div>
+
+  <noscript>Bật JavaScript để sử dụng trang này.</noscript>
+  <script type="module" src="./assets/js/read.js"></script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Truyện Chữ — Web đọc truyện</title>
+  <meta name="description" content="Web đọc truyện chữ trực tuyến." />
+
+  <!-- Tailwind CSS qua CDN (không cần build) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <style>
+    /* Một chút style tùy chỉnh không nằm trong utility của Tailwind */
+    .line-clamp-2 {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+  </style>
+</head>
+
+<body class="min-h-screen flex flex-col bg-stone-50 text-stone-800">
+  <!-- Header được render bởi assets/js/layout.js -->
+  <div id="site-header"></div>
+
+  <!-- ===== Main ===== -->
+  <main class="flex-1 w-full max-w-6xl mx-auto px-4 py-8">
+    <div class="mb-5">
+      <h1 class="text-2xl font-bold sm:text-3xl">Danh sách truyện</h1>
+      <p id="result-meta" class="mt-1 text-sm text-stone-500">Đang tải...</p>
+    </div>
+
+    <!-- Lưới truyện -->
+    <div id="story-grid" class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5"></div>
+
+    <!-- Phân trang -->
+    <nav id="pagination" class="mt-8 flex flex-wrap items-center justify-center gap-2" aria-label="Phân trang"></nav>
+  </main>
+
+  <!-- Footer được render bởi assets/js/layout.js -->
+  <div id="site-footer"></div>
+
+  <noscript>Bật JavaScript để sử dụng trang này.</noscript>
+  <script type="module" src="./assets/js/home.js"></script>
+</body>
+</html>

@@ -1,0 +1,259 @@
+# QUY TRÌNH XÂY DỰNG WEB ĐỌC TRUYỆN CHỮ (BẢN CẬP NHẬT CUỐI)
+
+> Bản này gộp: nội dung gốc + các quyết định kỹ thuật đã thống nhất + RLS policies + cấu trúc file + lộ trình viết code.
+> Cập nhật: 2026-12-29.
+
+---
+
+## 1. Kiến trúc & Công nghệ
+- **Frontend:** HTML5, Tailwind CSS (qua CDN), JavaScript thuần (ES Modules) — không build, chạy trực tiếp.
+- **Backend & Database:** Supabase (Auth + PostgreSQL), Supabase JS SDK v2 (import qua CDN `jsDelivr +esm`).
+- **Thông số kết nối:** `PROJECT_URL` và `PUBLISHABLE_KEY` (`sb_publishable_...`) đặt trong `assets/js/config.js`. Khoá publishable an toàn khi public; bảo mật thật sự do RLS đảm nhiệm.
+- **Deploy:** Vercel / GitHub Pages (site tĩnh). Cần thêm domain vào **Supabase → Authentication → URL Configuration**.
+
+## 2. Database (đã tạo sẵn trên Supabase, bật RLS)
+
+### 2.1 Schema hiện có
+- `profiles`: `id` (uuid), `email` (text), `role` ('admin' | 'author' | 'reader'), `is_approved` (boolean), `requested_author` (boolean).
+- `stories`: `id` (uuid), `title` (text), `description` (text), `cover_url` (text), `author_id` (uuid), `status` ('pending' | 'published').
+- `chapters`: `id` (uuid), `story_id` (uuid), `chapter_number` (int), `title` (text), `content` (text).
+
+### 2.2 Ràng buộc & index (đề xuất, chạy khi bảng còn trống / đã dọn dữ liệu)
+```sql
+alter table public.chapters
+  add constraint chapters_story_id_fkey
+  foreign key (story_id) references public.stories(id) on delete cascade;
+
+alter table public.chapters
+  add constraint chapters_story_number_key unique (story_id, chapter_number);
+
+alter table public.profiles
+  add constraint profiles_id_fkey
+  foreign key (id) references auth.users(id) on delete cascade;
+
+create index if not exists chapters_story_id_idx on public.chapters (story_id);
+create index if not exists stories_status_idx on public.stories (status);
+create index if not exists stories_author_id_idx on public.stories (author_id);
+```
+
+## 3. Xác thực (Supabase Auth)
+- Đăng ký / đăng nhập bằng **Email & Password**.
+- **TẮT** "Confirm email" → đăng ký xong đăng nhập được ngay.
+- **Không** làm: quên mật khẩu, đổi mật khẩu, đổi email (phạm vi v1).
+- Không có trang riêng cho "quản trị viên đặc biệt": admin là user có `role = 'admin'`.
+- **Admin đầu tiên:** đăng ký 6 tài khoản bình thường, rồi chạy SQL:
+  ```sql
+  update public.profiles set role = 'admin' where email = 'admin@example.com';
+  ```
+- **Profile tự tạo** khi đăng ký (trigger, xem mục 4.1).
+
+## 4. RLS Policies
+
+### 4.1 Hàm phụ + trigger
+```sql
+create or replace function public.is_admin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles p
+                 where p.id = auth.uid() and p.role = 'admin');
+$$;
+
+create or replace function public.can_manage_stories()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles p
+                 where p.id = auth.uid()
+                   and (p.role = 'admin' or (p.role = 'author' and p.is_approved)));
+$$;
+
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, email) values (new.id, new.email::text);
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users for each row execute function public.handle_new_user();
+
+-- Chặn user thường tự sửa role/is_approved/email (chống leo thang quyền)
+create or replace function public.enforce_profiles_update()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if public.is_admin() then return new; end if;
+  if new.role is distinct from old.role
+     or new.is_approved is distinct from old.is_approved
+     or new.email is distinct from old.email then
+    raise exception 'Forbidden: cannot change role/is_approved/email';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists profiles_enforce_update on public.profiles;
+create trigger profiles_enforce_update
+  before update on public.profiles for each row execute function public.enforce_profiles_update();
+```
+
+### 4.2 RLS `profiles`
+```sql
+alter table public.profiles enable row level security;
+
+drop policy if exists profiles_select_own_or_admin on public.profiles;
+create policy profiles_select_own_or_admin on public.profiles for select
+  using (auth.uid() = id or public.is_admin());
+
+drop policy if exists profiles_update_own on public.profiles;
+create policy profiles_update_own on public.profiles for update
+  using (auth.uid() = id) with check (auth.uid() = id);
+
+drop policy if exists profiles_update_admin on public.profiles;
+create policy profiles_update_admin on public.profiles for update
+  using (public.is_admin()) with check (public.is_admin());
+```
+
+### 4.3 RLS `stories`
+```sql
+alter table public.stories enable row level security;
+
+drop policy if exists stories_select on public.stories;
+create policy stories_select on public.stories for select
+  using (status = 'published' or author_id = auth.uid() or public.is_admin());
+
+drop policy if exists stories_insert on public.stories;
+create policy stories_insert on public.stories for insert
+  with check (public.can_manage_stories() and author_id = auth.uid());
+
+drop policy if exists stories_update_owner on public.stories;
+create policy stories_update_owner on public.stories for update
+  using (author_id = auth.uid()) with check (author_id = auth.uid());
+
+drop policy if exists stories_update_admin on public.stories;
+create policy stories_update_admin on public.stories for update
+  using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists stories_delete_owner on public.stories;
+create policy stories_delete_owner on public.stories for delete
+  using (author_id = auth.uid());
+
+drop policy if exists stories_delete_admin on public.stories;
+create policy stories_delete_admin on public.stories for delete
+  using (public.is_admin());
+```
+
+### 4.4 RLS `chapters`
+Quyền đọc chương = quyền đọc truyện cha (tự động tôn trọng `status` và chủ sở hữu).
+```sql
+alter table public.chapters enable row level security;
+
+drop policy if exists chapters_select on public.chapters;
+create policy chapters_select on public.chapters for select
+  using (exists (select 1 from public.stories s where s.id = chapters.story_id));
+
+drop policy if exists chapters_insert on public.chapters;
+create policy chapters_insert on public.chapters for insert
+  with check (exists (select 1 from public.stories s
+                      where s.id = chapters.story_id
+                        and (s.author_id = auth.uid() or public.is_admin())));
+
+drop policy if exists chapters_update on public.chapters;
+create policy chapters_update on public.chapters for update
+  using (exists (select 1 from public.stories s
+                 where s.id = chapters.story_id
+                   and (s.author_id = auth.uid() or public.is_admin())))
+  with check (exists (select 1 from public.stories s
+                      where s.id = chapters.story_id
+                        and (s.author_id = auth.uid() or public.is_admin())));
+
+drop policy if exists chapters_delete on public.chapters;
+create policy chapters_delete on public.chapters for delete
+  using (exists (select 1 from public.stories s
+                 where s.id = chapters.story_id
+                   and (s.author_id = auth.uid() or public.is_admin())));
+```
+
+## 5. Quyết định chức năng (đã thống nhất)
+| # | Điểm | Quyết định |
+|---|------|-----------|
+| 1 | Quyền đọc | Guest (anon) xem listing + đọc chương truyện `published` |
+| 2 | Xuất bản | Tác giả tự xuất bản ngay (`published`) |
+| 3 | Tạo profile | DB trigger `on_auth_user_created` |
+| 4 | Admin đầu tiên | Gán thủ công bằng SQL |
+| 5 | Xác nhận email | Tắt |
+| 6 | RLS policies | Đề xuất ở mục 4 |
+| 7 | Ảnh bìa | Dán URL, không dùng Storage |
+| 8 | Trang quản lý | 1 trang dùng chung cho admin + author |
+| 9 | Chương | Full CRUD (thêm/sửa/xóa) |
+| 10 | Nội dung chương | Plain text, tách đoạn bằng dòng trống |
+| 11 | Tìm kiếm | Server-side `ilike` + phân trang |
+| 12 | Quên mật khẩu | Không |
+| 13 | Tiến độ/bookmark | Không |
+| 14 | `pending` | Admin/tác giả chuyển `published` ↔ `pending` |
+
+## 6. User Flows
+1. **Độc giả (Guest / Reader):**
+   - Xem danh sách truyện `published` ở trang chủ, tìm kiếm theo tên (server-side `ilike`), phân trang.
+   - Bấm vào truyện → xem giới thiệu + danh sách chương → bấm đọc chương.
+   - Trang đọc: chuyển chương **Trước/Sau**, đổi màu nền (Trắng / Vàng giấy / Tối), tăng/giảm cỡ chữ → lưu vào `localStorage`.
+2. **Xin quyền Tác giả:**
+   - Đăng ký/đăng nhập bằng Email & Password.
+   - Vào `profile.html`; nếu `is_approved = false` hiện nút **"Gửi yêu cầu làm Tác giả"** → bấm cập nhật `requested_author = true`.
+3. **Admin / Author (`admin.html` — dùng chung):**
+   - Tab **Duyệt Tác giả** (chỉ admin): liệt kê user có `requested_author = true` và `is_approved = false`; bấm **"Duyệt"** → `role = 'author'`, `is_approved = true`.
+   - Tab **Quản lý Truyện** (admin + author đã duyệt): tạo/sửa/xóa truyện (admin: mọi truyện; author: truyện của mình); quản lý chương (thêm/sửa/xóa); chuyển `published` ↔ `pending`.
+
+## 7. Giả định mặc định
+- UI tiếng Việt.
+- `chapter.title` không bắt buộc → mặc định "Chương {n}".
+- `chapter_number` duy nhất mỗi truyện, sắp xếp tăng dần.
+- Phân trang 12 truyện/trang (hoặc nút "Xem thêm").
+- Không có lịch sử đọc / bookmark / bình luận / đánh giá (v1).
+
+## 8. Cấu trúc file (hoàn chỉnh)
+```
+├── index.html       trang chủ: listing + search + phân trang          ✅
+├── story.html       chi tiết truyện + danh sách chương                ✅
+├── read.html        đọc chương: prev/next, đổi nền, cỡ chữ           ✅
+├── login.html       đăng nhập + đăng ký                               ✅
+├── profile.html     tài khoản, trạng thái tác giả                     ✅
+├── admin.html       quản lý dùng chung: duyệt tác giả + truyện/chương  ✅
+└── assets/js/
+    ├── config.js    PROJECT_URL + PUBLISHABLE_KEY + supabase client    ✅
+    ├── auth.js      signIn/signUp/signOut/getSession                  ✅
+    ├── api.js       tầng dữ liệu (stories/chapters/profile + CRUD)    ✅
+    ├── layout.js    header/footer + khu vực auth dùng chung           ✅
+    ├── utils.js     escapeHtml, debounce, URL helper                  ✅
+    ├── home.js      logic trang chủ                                   ✅
+    ├── story.js     logic trang chi tiết truyện                       ✅
+    ├── read.js      logic trang đọc                                   ✅
+    ├── login.js     logic đăng nhập/đăng ký                           ✅
+    ├── profile.js   logic trang cá nhân                               ✅
+    └── admin.js     logic trang quản lý                               ✅
+```
+
+## 9. Lộ trình viết code (theo từng file) — ĐÃ HOÀN THÀNH
+1. `assets/js/config.js` ✅
+2. `assets/js/auth.js` ✅
+3. `assets/js/api.js` + `assets/js/utils.js` ✅
+4. `assets/js/layout.js` ✅
+5. `index.html` + `assets/js/home.js` ✅
+6. `story.html` + `assets/js/story.js` ✅
+7. `read.html` + `assets/js/read.js` ✅
+8. `login.html` + `assets/js/login.js` ✅
+9. `profile.html` + `assets/js/profile.js` ✅
+10. `admin.html` + `assets/js/admin.js` ✅
+
+## 10. Deploy
+- Thêm domain (Vercel/GitHub Pages) vào **Supabase → Authentication → URL Configuration → Redirect URLs**.
+- Thay `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` trong `assets/js/config.js`.
+
+## 11. Việc còn lại trước khi chạy thật
+1. **Chạy SQL** trong Supabase SQL Editor (mục 2.2 + 4.1 + 4.2 + 4.3 + 4.4) để tạo ràng buộc, trigger, hàm và policies.
+2. **Tạo admin đầu tiên:** đăng ký 1 tài khoản rồi chạy
+   `update public.profiles set role = 'admin' where email = 'admin@example.com';`
+3. **Tắt Confirm email:** Supabase → Authentication → Sign In / Providers → Email → "Confirm email" = OFF.
+4. **Thay key** trong `assets/js/config.js`.
+5. **Chạy thử:** mở bằng static server (ví dụ `python3 -m http.server`) — ES Modules không chạy đúng từ `file://`.
+6. **Test luồng:** đăng ký → gửi yêu cầu tác giả → admin duyệt → tạo truyện + chương → đọc → tìm kiếm → đổi nền/cỡ chữ.
+7. **Deploy:** Vercel / GitHub Pages + thêm domain vào Supabase URL Configuration.
+
+> Ghi chú: schema chưa có `created_at` nên danh sách truyện sắp theo `title`. Muốn "mới nhất trước",
+> thêm `created_at timestamptz default now()` vào `stories` rồi đổi `.order(...)`.
