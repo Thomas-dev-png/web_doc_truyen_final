@@ -10,6 +10,7 @@
 // ============================================================
 
 import { mountHeader, mountFooter } from './layout.js';
+import { getCurrentUser } from './auth.js';
 import { fetchStories, fetchFirstChapters } from './api.js';
 import {
   escapeHtml, debounce, storyUrl, readUrl, formatViews, formatDate, GENRES,
@@ -33,6 +34,7 @@ function cacheEls() {
     input: document.getElementById('search-input'),
     genreFilter: document.getElementById('genre-filter'),
     shelf: document.getElementById('shelf'),
+    heroSignup: document.getElementById('hero-signup'),
   };
 }
 
@@ -351,6 +353,15 @@ function setGenre(genre) {
 }
 
 function bindEvents() {
+  // "Đăng ký làm tác giả": đã đăng nhập -> profile.html (bấm Gửi yêu cầu
+  // tại đó); chưa -> login.html?mode=signup&next=profile.html để sau khi
+  // đăng ký/đăng nhập tự nhảy về trang cá nhân (không vòng về trang chủ).
+  els.heroSignup?.addEventListener('click', async (e) => {
+    e.preventDefault();
+    const user = await getCurrentUser().catch(() => null);
+    window.location.href = user ? 'profile.html' : 'login.html?mode=signup&next=profile.html';
+  });
+
   els.form.addEventListener('submit', (e) => {
     e.preventDefault();
     state.search = els.input.value;
