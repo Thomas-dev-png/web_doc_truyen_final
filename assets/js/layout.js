@@ -193,23 +193,12 @@ export async function mountHeader(opts = {}) {
         </button>
       </div>
 
-      <!-- Mobile Menu Drawer: thả xuống dưới header, chỉ hiện trên điện thoại -->
-      <div id="mobile-menu-backdrop" class="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm md:hidden transition-opacity duration-200 opacity-0 pointer-events-none"></div>
-      <div id="mobile-menu" class="md:hidden transition-all duration-200 ease-out opacity-0 -translate-y-2 pointer-events-none">
-        <div class="mx-auto max-w-6xl px-4 pb-4 pt-2">
-          <div id="mobile-menu-content" class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xl dark:border-white/10 dark:bg-[#1c1c1c]">
-            <div class="flex items-center justify-between border-b border-stone-200 px-4 py-2.5 dark:border-white/10">
-              <span class="text-sm font-semibold text-stone-700 dark:text-stone-200">Menu</span>
-              <button type="button" id="mobile-menu-close" aria-label="Đóng menu"
-                      class="flex h-8 w-8 items-center justify-center rounded-full text-stone-500 transition hover:bg-stone-100 hover:text-[#b85c48] dark:hover:bg-white/5">${ICON_CLOSE}</button>
-            </div>
-            <div class="p-4">
-              <div id="mobile-menu-body">Đang tải...</div>
-            </div>
-          </div>
-        </div>
-      </div>
     </div>`;
+
+  // Render Mobile Menu Drawer ra document.body (portal) để thoát stacking
+  // context của header (backdrop-blur) — drawer luôn nổi sắc nét trên mọi
+  // thành phần, kể cả Mini-Player trên trang đọc.
+  ensureMobileMenuPortal();
 
   // Nút Sáng/Tối — lưu lựa chọn vào localStorage (theme.js)
   document.getElementById('theme-toggle')?.addEventListener('click', () => toggleSiteTheme());
@@ -360,6 +349,33 @@ function bindMobileSearch(scope, onSearch) {
     if (typeof onSearch === 'function') onSearch(q);
     else window.location.href = 'index.html' + (q ? `?search=${encodeURIComponent(q)}` : '');
   });
+}
+
+// Render Mobile Menu Drawer ra document.body (portal) để thoát stacking
+// context của header (backdrop-blur). Backdrop z-40 nằm dưới, panel z-50
+// nổi trên cùng với nền đặc sắc nét — không bao giờ bị mờ hay bị Mini-Player
+// đè lên. Chạm backdrop/close/ESC để đóng.
+function ensureMobileMenuPortal() {
+  if (document.getElementById('mobile-menu')) return;
+
+  const host = document.createElement('div');
+  host.innerHTML = `
+    <div id="mobile-menu-backdrop" class="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm md:hidden transition-opacity duration-200 opacity-0 pointer-events-none"></div>
+    <div id="mobile-menu" class="fixed inset-x-0 top-[3.5rem] z-50 md:hidden transition-all duration-200 ease-out opacity-0 -translate-y-2 pointer-events-none">
+      <div class="mx-auto max-w-6xl px-4 pb-4 pt-2">
+        <div id="mobile-menu-content" class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#161616]">
+          <div class="flex items-center justify-between border-b border-stone-200 px-4 py-2.5 dark:border-white/10">
+            <span class="text-sm font-semibold text-stone-700 dark:text-stone-200">Menu</span>
+            <button type="button" id="mobile-menu-close" aria-label="Đóng menu"
+                    class="flex h-8 w-8 items-center justify-center rounded-full text-stone-500 transition hover:bg-stone-100 hover:text-[#b85c48] dark:hover:bg-white/5">${ICON_CLOSE}</button>
+          </div>
+          <div class="p-4">
+            <div id="mobile-menu-body">Đang tải...</div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  document.body.appendChild(host);
 }
 
 // Điều khiển mở/đóng drawer Mobile (Hamburger)
