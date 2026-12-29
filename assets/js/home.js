@@ -36,11 +36,13 @@ function coverHtml(story) {
       <span class="text-lg opacity-50" aria-hidden="true">📖</span>
     </div>`;
   if (!story.cover_url) return fallback;
+  // Fallback đứng TRƯỚC, ảnh đứng SAU trong DOM: phần tử sau luôn vẽ đè lên,
+  // nên ảnh đè lên placeholder; nếu ảnh lỗi, onerror ẩn ảnh -> lộ placeholder.
   return `
+    ${fallback}
     <img src="${escapeHtml(story.cover_url)}" alt="${escapeHtml(story.title)}" loading="lazy"
          class="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105"
-         onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden');" />
-    ${fallback}`;
+         onerror="this.classList.add('hidden');" />`;
 }
 
 function renderCard(story) {
