@@ -20,8 +20,9 @@
 ### 2.1 Schema hiện có
 - `profiles`: `id` (uuid), `email` (text), `role` ('admin' | 'author' | 'reader'), `is_approved` (boolean), `requested_author` (boolean).
 - `stories`: `id` (uuid), `title` (text), `description` (text), `cover_url` (text), `author_id` (uuid), `status` ('pending' | 'published'), `author_name` (text — bút danh), `genre` (text), `progress_status` (text — **enum tiếng Anh theo CHECK**: 'ongoing' | 'completed' | 'paused', UI hiển thị tiếng Việt qua `progressInfo`), `views` (int — lượt xem), `created_at` (timestamptz — ngày đăng; **nếu chưa có cột**, chạy: `alter table public.stories add column if not exists created_at timestamptz not null default now();` — trang chủ tự ẩn cột ngày nếu thiếu).
-- `chapters`: `id` (uuid), `story_id` (uuid), `chapter_number` (int), `title` (text), `content` (text).
+- `chapters`: `id` (uuid), `story_id` (uuid), `chapter_number` (int), `title` (text), `content` (text), `created_at` (timestamptz — ngày đăng chương; trang chi tiết tự fallback bộ cột cơ bản nếu thiếu).
 - `comments` (mới): `id` (uuid), `story_id` (uuid), `user_id` (uuid), `email` (text), `content` (text), `created_at` (timestamptz) — RLS xem mục 4.6.
+- `story_ratings`: `id` (uuid), `story_id` (uuid), `user_id` (uuid), `rating` (int 1–5) — đánh giá sao trang chi tiết (quyết định #36); code tự ẩn/nhẹ nhàng nếu bảng chưa sẵn sàng, không cần chạy thêm SQL.
 - **Storage:** bucket `covers` (public) chứa ảnh bìa truyện — tạo bucket + policies bằng `sql/storage.sql` (xem mục 4.5).
 - **RPC:** `increment_story_views(p_story_id)` — tăng `views` cho truyện; `get_admin_stats()` — thống kê tổng quan cho dashboard admin (shape trả về được code chuẩn hóa linh hoạt: object hoặc mảng 1 dòng, tên cột phổ biến — xem `pickNum` trong `admin.js`).
 
@@ -227,6 +228,7 @@ Schema + policies nằm trong **`sql/comments.sql`** (schema khớp code trong `
 | 33 | Fix CHECK constraint | DB có ràng buộc `stories_progress_status_check` nhận **enum tiếng Anh** `ongoing`/`completed`/`paused` — form cũ gửi tiếng Việt/`''` nên vi phạm. Fix: `toProgressValue` (utils.js) map mọi giá trị (kể cả legacy tiếng Việt: 'Đang ra', 'Hoàn thành', 'Tạm dừng', 'Đang tiến hành', 'Full'…) → enum trước khi ghi; `''`/không nhận diện được → NULL; nếu vẫn vấp CHECK → **retry 1 lần không gửi progress_status** để truyện vẫn lưu được + toast cảnh báo (xem `api.js`) |
 | 34 | Audio v2 — theo câu | `read.js` tách chương thành câu hoàn chỉnh (`splitSentences` + `softSplit` câu >280 ký tự tại dấu phẩy), bọc `<span class="tts-sentence" data-sentence-index>`; **generation counter** (`tts.generation`) hủy utterance cũ dứt điểm khi tua/đổi tốc độ/chọn câu — chống chồng giọng/kẹt bộ đọc; Chrome speak-sau-cancel được đợi 80ms; highlight qua `.tts-active` (read.html `<style>`, box-shadow inset không lệch layout); thanh tiến trình `<input type=range>` dùng event `change` (thả tay mới nhảy) |
 | 35 | Audio v3 — Mini-Player & Đĩa Than | Header Reader tối giản: quay-lại + nút chuyển nhanh [📖 Đọc & Nghe ⇄ 🎧 Đĩa Than] + chọn chương + popover `[Aa]` (nền/fon ẩn mặc định). **Mini-Player** kính mờ cố định đáy — chỉ hiện khi bấm Nghe/bấm câu; `syncPlayerUI()` đồng bộ cả 2 player. **Đĩa Than**: đĩa CSS vân repeating-radial + `.vinyl-spinning` xoay khi playing + hào quang `#b85c48` pulse, Live Lyrics prev/current/next, sleep timer (setInterval đếm ngược MM:SS / stopAtChapterEnd), TOC drawer; footer có nút [🎧 Nghe truyện] lớn |
+| 36 | Trang chi tiết 3.0 + Đánh giá sao | Hero: bìa trái đổ bóng sâu + hào quang nhấn, tiêu đề lớn, badge trạng thái (chấm màu) & thể loại; **lưới Metadata 5 ô** (✍️ Tác giả nổi bật · 📅 Ngày đăng dd/mm/yyyy từ `created_at` · 🔄 Cập nhật = chương mới nhất/`updated_at` · 👁️ Lượt xem · 📚 Tổng chương); văn án **thu gọn 4 dòng** + Xem thêm/Thu gọn khi tràn. **Đánh giá sao**: bảng `story_ratings` — điểm trung bình vàng `#f59e0b` (sao lẻ theo %), hover 1–5 sao, upsert `story_id,user_id` (fallback update/insert thủ công nếu chưa có unique constraint), optimistic + hoàn tác khi lỗi; khách bấm sao được mời đăng nhập. Danh sách chương: nút **Cũ nhất/Mới nhất** + ngày đăng từng chương (`formatDate`) |
 
 ## 6. User Flows
 1. **Độc giả (Guest / Reader):**
@@ -255,7 +257,7 @@ Schema + policies nằm trong **`sql/comments.sql`** (schema khớp code trong `
 - `chapter.title` không bắt buộc → mặc định "Chương {n}".
 - `chapter_number` duy nhất mỗi truyện, sắp xếp tăng dần.
 - Phân trang 12 truyện/trang (hoặc nút "Xem thêm").
-- Không có lịch sử đọc / bookmark / bình luận / đánh giá (v1).
+- Không có lịch sử đọc / bookmark (v1). Đánh giá sao 1–5 đã có từ quyết định #36 (bảng `story_ratings`).
 
 ## 8. Cấu trúc file (hoàn chỉnh)
 ```

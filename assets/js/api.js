@@ -178,11 +178,20 @@ export async function deleteStory(id) {
 // CHƯƠNG — danh sách, chi tiết & CRUD
 // ============================================================
 export async function fetchChapterList(storyId) {
-  const { data, error } = await supabase
+  // Ưu tiên kèm created_at (ngày đăng từng chương ở trang chi tiết).
+  // Nếu cột chưa có trên DB -> thử lại bộ cột cơ bản, danh sách vẫn hoạt động.
+  let { data, error } = await supabase
     .from('chapters')
-    .select('id, chapter_number, title')
+    .select('id, chapter_number, title, created_at')
     .eq('story_id', storyId)
     .order('chapter_number', { ascending: true });
+  if (error) {
+    ({ data, error } = await supabase
+      .from('chapters')
+      .select('id, chapter_number, title')
+      .eq('story_id', storyId)
+      .order('chapter_number', { ascending: true }));
+  }
   return { chapters: data ?? [], error };
 }
 
@@ -380,6 +389,70 @@ export async function createComment({ story_id, user_id, email, content }) {
 export async function deleteComment(id) {
   const { error } = await supabase.from('comments').delete().eq('id', id);
   return { error };
+}
+
+// ============================================================
+// ĐÁNH GIÁ SAO — bảng story_ratings (id, story_id, user_id, rating)
+// RLS (theo cấu hình Supabase hiện có): ai cũng đọc được điểm của truyện;
+// đã đăng nhập mới ghi được đánh giá của chính mình (user_id = auth.uid()).
+// ============================================================
+
+// Tính điểm trung bình + tổng số từ danh sách rating thô.
+export function summarizeRatings(ratings = []) {
+  const valid = (ratings ?? [])
+    .map((r) => ({ user_id: r.user_id, rating: Number(r.rating) || 0 }))
+    .filter((r) => r.rating >= 1 && r.rating <= 5);
+  const count = valid.length;
+  const average = count ? valid.reduce((sum, r) => sum + r.rating, 0) / count : 0;
+  return { ratings: valid, average, count };
+}
+
+export async function fetchStoryRatings(storyId) {
+  const { data, error } = await supabase
+    .from('story_ratings')
+    .select('user_id, rating')
+    .eq('story_id', storyId);
+  if (error) return { ratings: [], average: 0, count: 0, error };
+  return { ...summarizeRatings(data ?? []), error: null };
+}
+
+// Gửi/cập nhật 1 sao: upsert theo cặp khóa (story_id, user_id).
+// Nếu DB chưa có unique constraint cho onConflict -> fallback thủ công:
+// đã có đánh giá của user thì update, chưa thì insert.
+export async function upsertStoryRating({ story_id, user_id, rating }) {
+  const value = Math.min(5, Math.max(1, Math.round(Number(rating) || 0)));
+  if (!story_id || !user_id) return { rating: null, error: new Error('Thiếu truyện hoặc người dùng.') };
+
+  const payload = { story_id, user_id, rating: value };
+  let { data, error } = await supabase
+    .from('story_ratings')
+    .upsert(payload, { onConflict: 'story_id,user_id' })
+    .select()
+    .maybeSingle();
+
+  if (error) {
+    const { data: existing } = await supabase
+      .from('story_ratings')
+      .select('id')
+      .eq('story_id', story_id)
+      .eq('user_id', user_id)
+      .maybeSingle();
+    if (existing?.id) {
+      ({ data, error } = await supabase
+        .from('story_ratings')
+        .update({ rating: value })
+        .eq('id', existing.id)
+        .select()
+        .maybeSingle());
+    } else {
+      ({ data, error } = await supabase
+        .from('story_ratings')
+        .insert(payload)
+        .select()
+        .maybeSingle());
+    }
+  }
+  return { rating: data, error };
 }
 
 // Bình luận mới nhất toàn web (chỉ admin — dùng ở tab giám sát).
