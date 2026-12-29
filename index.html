@@ -72,8 +72,7 @@
         <h2 class="text-xl font-bold tracking-tight text-stone-900 dark:text-white">Tủ sách</h2>
         <span class="text-xs text-stone-400">Truyện bạn theo dõi &amp; đọc dở</span>
       </div>
-      <div id="shelf" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2"></div>
-    </section>
+      <div id="shelf" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2" aria-busy="true"><div class="flex animate-pulse items-center gap-3 rounded-xl border border-stone-200 bg-white p-2.5 dark:border-white/10 dark:bg-[#1c1c1c]"><div class="h-20 w-[3.75rem] shrink-0 rounded-lg bg-stone-200 dark:bg-[#262626]"></div><div class="flex-1 space-y-2"><div class="h-3.5 w-2/3 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div></div><div class="h-7 w-16 shrink-0 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div><div class="flex animate-pulse items-center gap-3 rounded-xl border border-stone-200 bg-white p-2.5 dark:border-white/10 dark:bg-[#1c1c1c]"><div class="h-20 w-[3.75rem] shrink-0 rounded-lg bg-stone-200 dark:bg-[#262626]"></div><div class="flex-1 space-y-2"><div class="h-3.5 w-2/3 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div></div><div class="h-7 w-16 shrink-0 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div></div>
 
     <!-- ===== Danh sách truyện ===== -->
     <div id="danh-sach-truyen" class="mb-6 mt-10 scroll-mt-24">
@@ -81,7 +80,7 @@
         <div>
           <h2 class="text-xl font-bold tracking-tight text-stone-900 sm:text-2xl dark:text-white">Danh sách truyện</h2>
           <p class="mt-1 text-sm text-stone-500 dark:text-stone-400">Vừa đọc vừa nghe — trải nghiệm truyện theo cách mới</p>
-          <p id="result-meta" class="mt-0.5 text-xs text-stone-400 dark:text-stone-500">Đang tải...</p>
+          <p id="result-meta" class="mt-0.5 text-xs text-stone-400 dark:text-stone-500"><span class="block h-3 w-32 animate-pulse rounded bg-stone-200 dark:bg-[#262626]" aria-hidden="true"></span></p>
         </div>
         <!-- Phân trang góc phải: ‹ Trang X / Y › (home.js render) -->
         <div id="header-pagination" class="flex items-center gap-1"></div>
@@ -91,9 +90,8 @@
     </div>
 
     <!-- Lưới truyện: card ngang, 2 cột trên desktop -->
-    <div id="story-grid" class="grid grid-cols-1 gap-4 lg:grid-cols-2"></div>
+    <div id="story-grid" class="grid grid-cols-1 gap-4 lg:grid-cols-2" aria-busy="true"><div class="flex animate-pulse gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4"><div class="aspect-[3/4] w-28 shrink-0 rounded-xl bg-stone-200 dark:bg-[#262626] sm:w-36"></div><div class="flex-1 space-y-2.5 py-1"><div class="h-4 w-3/4 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-full rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-5/6 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-7 w-24 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div></div><div class="flex animate-pulse gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4"><div class="aspect-[3/4] w-28 shrink-0 rounded-xl bg-stone-200 dark:bg-[#262626] sm:w-36"></div><div class="flex-1 space-y-2.5 py-1"><div class="h-4 w-3/4 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-full rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-5/6 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-7 w-24 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div></div><div class="flex animate-pulse gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4"><div class="aspect-[3/4] w-28 shrink-0 rounded-xl bg-stone-200 dark:bg-[#262626] sm:w-36"></div><div class="flex-1 space-y-2.5 py-1"><div class="h-4 w-3/4 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-full rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-5/6 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-7 w-24 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div></div><div class="flex animate-pulse gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4"><div class="aspect-[3/4] w-28 shrink-0 rounded-xl bg-stone-200 dark:bg-[#262626] sm:w-36"></div><div class="flex-1 space-y-2.5 py-1"><div class="h-4 w-3/4 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-full rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-5/6 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-7 w-24 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div></div></div>
 
-    <!-- Phân trang (dưới) -->
     <nav id="pagination" class="mt-8 flex flex-wrap items-center justify-center gap-2" aria-label="Phân trang"></nav>
   </main>
 

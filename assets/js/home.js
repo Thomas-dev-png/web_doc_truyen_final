@@ -127,12 +127,12 @@ function renderGrid(stories, firstChapters) {
 function renderLoading() {
   els.grid.innerHTML = Array.from({ length: PAGE_SIZE }).map(() => `
     <div class="flex animate-pulse gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4">
-      <div class="aspect-[3/4] w-28 shrink-0 rounded-xl bg-stone-200 dark:bg-white/5 sm:w-36"></div>
+      <div class="aspect-[3/4] w-28 shrink-0 rounded-xl bg-stone-200 dark:bg-[#262626] sm:w-36"></div>
       <div class="flex-1 space-y-2 py-1">
-        <div class="h-4 w-3/4 rounded bg-stone-200 dark:bg-white/5"></div>
-        <div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-white/5"></div>
-        <div class="h-3 w-full rounded bg-stone-200 dark:bg-white/5"></div>
-        <div class="h-3 w-2/3 rounded bg-stone-200 dark:bg-white/5"></div>
+        <div class="h-4 w-3/4 rounded bg-stone-200 dark:bg-[#262626]"></div>
+        <div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div>
+        <div class="h-3 w-full rounded bg-stone-200 dark:bg-[#262626]"></div>
+        <div class="h-3 w-2/3 rounded bg-stone-200 dark:bg-[#262626]"></div>
       </div>
     </div>`).join('');
 }

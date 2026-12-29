@@ -10,6 +10,22 @@
 import { supabase } from './config.js';
 import { toProgressValue, normalizeUnicode } from './utils.js';
 
+// Timeout an toàn cho truy vấn đọc: quá 8 giây thì coi như lỗi (throw) để
+// các trang tự hiện thông báo nhẹ thay vì kẹt "Đang tải..." vô tận khi
+// mạng chập chờn. Truy vấn nền bị bỏ kết quả nhưng không chặn giao diện.
+const QUERY_TIMEOUT_MS = 8000;
+
+function withTimeout(promise, label = 'Truy vấn') {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`${label} quá ${QUERY_TIMEOUT_MS / 1000} giây — mạng có thể đang chập chờn.`)),
+      QUERY_TIMEOUT_MS,
+    );
+  });
+  return Promise.race([Promise.resolve(promise), timeout]).finally(() => clearTimeout(timer));
+}
+
 // ============================================================
 // TRUYỆN — danh sách trang chủ (chỉ 'published')
 // Kèm số chương mỗi truyện qua embed `chapters(count)`. Nếu quan hệ
@@ -41,9 +57,18 @@ export async function fetchStories({ search = '', genre = '', page = 1, pageSize
   // Cố gắng lấy đủ: created_at (ngày đăng) + chapters(count) (số chương).
   // Nếu cột/quan hệ chưa có trên DB thì thử lại bộ cột cơ bản — danh sách
   // vẫn hoạt động, chỉ ẩn ngày đăng / huy hiệu số chương.
-  let { data, error, count } = await buildQuery(`${STORY_COLS}, created_at, chapters(count)`);
+  let data, error, count;
+  try {
+    ({ data, error, count } = await withTimeout(buildQuery(`${STORY_COLS}, created_at, chapters(count)`), 'Tải danh sách truyện'));
+  } catch (e) {
+    return { stories: [], count: 0, error: e };
+  }
   if (error) {
-    ({ data, error, count } = await buildQuery(STORY_COLS));
+    try {
+      ({ data, error, count } = await withTimeout(buildQuery(STORY_COLS), 'Tải danh sách truyện'));
+    } catch (e) {
+      return { stories: [], count: 0, error: e };
+    }
   }
 
   return { stories: data ?? [], count: count ?? 0, error };
@@ -52,29 +77,39 @@ export async function fetchStories({ search = '', genre = '', page = 1, pageSize
 // Lấy chương đầu tiên của mỗi truyện trong 1 trang chủ (để nút "Đọc ngay")
 export async function fetchFirstChapters(storyIds) {
   if (!storyIds?.length) return { map: {}, error: null };
-  const { data, error } = await supabase
-    .from('chapters')
-    .select('id, story_id, chapter_number')
-    .in('story_id', storyIds)
-    .order('chapter_number', { ascending: true });
-  if (error) return { map: {}, error };
-  const map = {};
-  for (const row of data ?? []) {
-    if (!map[row.story_id]) map[row.story_id] = row; // bản ghi chương số nhỏ nhất
+  try {
+    const { data, error } = await withTimeout(
+      supabase
+        .from('chapters')
+        .select('id, story_id, chapter_number')
+        .in('story_id', storyIds)
+        .order('chapter_number', { ascending: true }),
+      'Tải chương đầu truyện',
+    );
+    if (error) return { map: {}, error };
+    const map = {};
+    for (const row of data ?? []) {
+      if (!map[row.story_id]) map[row.story_id] = row; // bản ghi chương số nhỏ nhất
+    }
+    return { map, error: null };
+  } catch (e) {
+    return { map: {}, error: e };
   }
-  return { map, error: null };
 }
 
 // ============================================================
 // TRUYỆN — chi tiết & CRUD (admin + tác giả)
 // ============================================================
 export async function fetchStoryById(id) {
-  const { data, error } = await supabase
-    .from('stories')
-    .select('*')
-    .eq('id', id)
-    .maybeSingle();
-  return { story: data, error };
+  try {
+    const { data, error } = await withTimeout(
+      supabase.from('stories').select('*').eq('id', id).maybeSingle(),
+      'Tải thông tin truyện',
+    );
+    return { story: data, error };
+  } catch (e) {
+    return { story: null, error: e };
+  }
 }
 
 // Danh sách cho trang quản trị. RLS: admin thấy tất cả, tác giả chỉ thấy truyện của mình.
@@ -178,30 +213,44 @@ export async function deleteStory(id) {
 // CHƯƠNG — danh sách, chi tiết & CRUD
 // ============================================================
 export async function fetchChapterList(storyId) {
-  // Ưu tiên kèm created_at (ngày đăng từng chương ở trang chi tiết).
-  // Nếu cột chưa có trên DB -> thử lại bộ cột cơ bản, danh sách vẫn hoạt động.
-  let { data, error } = await supabase
-    .from('chapters')
-    .select('id, chapter_number, title, created_at')
-    .eq('story_id', storyId)
-    .order('chapter_number', { ascending: true });
-  if (error) {
-    ({ data, error } = await supabase
-      .from('chapters')
-      .select('id, chapter_number, title')
-      .eq('story_id', storyId)
-      .order('chapter_number', { ascending: true }));
+  // Siêu nhẹ cho danh sách chương: CHỈ lấy metadata (tuyệt đối không tải
+  // cột content nặng). Ưu tiên kèm created_at (ngày đăng từng chương);
+  // cột chưa có trên DB -> thử lại bộ cột cơ bản, danh sách vẫn hoạt động.
+  try {
+    let { data, error } = await withTimeout(
+      supabase
+        .from('chapters')
+        .select('id, story_id, chapter_number, title, created_at')
+        .eq('story_id', storyId)
+        .order('chapter_number', { ascending: true }),
+      'Tải danh sách chương',
+    );
+    if (error) {
+      ({ data, error } = await withTimeout(
+        supabase
+          .from('chapters')
+          .select('id, story_id, chapter_number, title')
+          .eq('story_id', storyId)
+          .order('chapter_number', { ascending: true }),
+        'Tải danh sách chương',
+      ));
+    }
+    return { chapters: data ?? [], error };
+  } catch (e) {
+    return { chapters: [], error: e };
   }
-  return { chapters: data ?? [], error };
 }
 
 export async function fetchChapterById(chapterId) {
-  const { data, error } = await supabase
-    .from('chapters')
-    .select('*')
-    .eq('id', chapterId)
-    .maybeSingle();
-  return { chapter: data, error };
+  try {
+    const { data, error } = await withTimeout(
+      supabase.from('chapters').select('*').eq('id', chapterId).maybeSingle(),
+      'Tải nội dung chương',
+    );
+    return { chapter: data, error };
+  } catch (e) {
+    return { chapter: null, error: e };
+  }
 }
 
 export async function createChapter({ story_id, chapter_number, title, content }) {
@@ -242,12 +291,15 @@ export async function deleteChapter(id) {
 // PROFILE — hồ sơ, yêu cầu tác giả, duyệt tác giả (admin)
 // ============================================================
 export async function fetchMyProfile(userId) {
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', userId)
-    .maybeSingle();
-  return { profile: data, error };
+  try {
+    const { data, error } = await withTimeout(
+      supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
+      'Tải hồ sơ',
+    );
+    return { profile: data, error };
+  } catch (e) {
+    return { profile: null, error: e };
+  }
 }
 
 export async function requestAuthorRole(userId) {
@@ -368,13 +420,20 @@ export async function incrementStoryViews(storyId) {
 // xóa: chủ bình luận hoặc admin.
 // ============================================================
 export async function fetchComments(storyId) {
-  const { data, error } = await supabase
-    .from('comments')
-    .select('id, story_id, user_id, email, content, created_at')
-    .eq('story_id', storyId)
-    .order('created_at', { ascending: false })
-    .limit(100);
-  return { comments: data ?? [], error };
+  try {
+    const { data, error } = await withTimeout(
+      supabase
+        .from('comments')
+        .select('id, story_id, user_id, email, content, created_at')
+        .eq('story_id', storyId)
+        .order('created_at', { ascending: false })
+        .limit(100),
+      'Tải bình luận',
+    );
+    return { comments: data ?? [], error };
+  } catch (e) {
+    return { comments: [], error: e };
+  }
 }
 
 export async function createComment({ story_id, user_id, email, content }) {
@@ -408,12 +467,16 @@ export function summarizeRatings(ratings = []) {
 }
 
 export async function fetchStoryRatings(storyId) {
-  const { data, error } = await supabase
-    .from('story_ratings')
-    .select('user_id, rating')
-    .eq('story_id', storyId);
-  if (error) return { ratings: [], average: 0, count: 0, error };
-  return { ...summarizeRatings(data ?? []), error: null };
+  try {
+    const { data, error } = await withTimeout(
+      supabase.from('story_ratings').select('user_id, rating').eq('story_id', storyId),
+      'Tải đánh giá sao',
+    );
+    if (error) return { ratings: [], average: 0, count: 0, error };
+    return { ...summarizeRatings(data ?? []), error: null };
+  } catch (e) {
+    return { ratings: [], average: 0, count: 0, error: e };
+  }
 }
 
 // Gửi/cập nhật 1 sao: upsert theo cặp khóa (story_id, user_id).
