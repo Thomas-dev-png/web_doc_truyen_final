@@ -608,6 +608,8 @@ function bindPlayerControls() {
   on('mp-fwd5', () => ttsSkip(5));
   on('mp-rate', cycleRate);
   on('mp-expand', enterVinyl);
+  // Chạm vào tên chương/truyện trên Mini-Player -> Chế độ Đĩa Than toàn màn hình
+  on('mp-meta', enterVinyl);
   on('mp-close', closePlayer);
   on('btn-listen', ttsPlay);
   // Đĩa Than

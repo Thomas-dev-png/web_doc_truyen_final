@@ -65,9 +65,12 @@
     [data-rate-star] { transition: transform .12s ease, color .12s ease; line-height: 1; }
     [data-rate-star]:hover { transform: scale(1.18); }
   </style>
+  <style>
+    html, body { overflow-x: hidden; max-width: 100%; }
+  </style>
 </head>
 
-<body class="flex min-h-screen flex-col bg-stone-50 text-stone-800 transition-colors dark:bg-[#121212] dark:text-stone-100">
+<body class="flex min-h-screen flex-col overflow-x-hidden bg-stone-50 text-stone-800 transition-colors dark:bg-[#121212] dark:text-stone-100">
   <!-- Header được render bởi assets/js/layout.js -->
   <div id="site-header"></div>
 

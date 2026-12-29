@@ -22,9 +22,12 @@
   <!-- Tailwind CSS qua CDN (không cần build) -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script>tailwind.config = { darkMode: 'class' };</script>
+  <style>
+    html, body { overflow-x: hidden; max-width: 100%; }
+  </style>
 </head>
 
-<body class="flex min-h-screen flex-col bg-stone-50 text-stone-800 transition-colors dark:bg-[#121212] dark:text-stone-100">
+<body class="flex min-h-screen flex-col overflow-x-hidden bg-stone-50 text-stone-800 transition-colors dark:bg-[#121212] dark:text-stone-100">
   <!-- Header được render bởi assets/js/layout.js -->
   <div id="site-header"></div>
 
