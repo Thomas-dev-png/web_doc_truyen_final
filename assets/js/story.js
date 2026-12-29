@@ -130,7 +130,7 @@ function renderStory(story, chapters) {
       ${updatedRel && updatedDate !== '—' ? `<p class="mt-2 text-right text-xs text-stone-400">Cập nhật ${escapeHtml(updatedRel)}</p>` : ''}
 
       <div id="story-rating" class="mt-5 rounded-2xl border border-stone-200 bg-stone-50/70 p-4 dark:border-white/10 dark:bg-white/5 sm:p-5">
-        <p class="text-sm text-stone-400">Đang tải đánh giá…</p>
+        <div class="animate-pulse space-y-2.5" aria-hidden="true"><div class="h-3 w-32 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-6 w-56 rounded bg-stone-200 dark:bg-[#262626]"></div></div>
       </div>
     </div>`;
 
@@ -244,6 +244,15 @@ function paintStars() {
 function renderRating() {
   const container = document.getElementById('story-rating');
   if (!container) return;
+  if (ratingState.loading) {
+    container.innerHTML = `
+      <div class="animate-pulse space-y-2.5" aria-label="Đang tải đánh giá">
+        <div class="h-3 w-32 rounded bg-stone-200 dark:bg-[#262626]"></div>
+        <div class="h-6 w-56 rounded bg-stone-200 dark:bg-[#262626]"></div>
+        <div class="h-3 w-44 rounded bg-stone-200 dark:bg-[#262626]"></div>
+      </div>`;
+    return;
+  }
 
   const avgText = ratingState.count ? ratingState.average.toFixed(1) : '0.0';
   const starsDisabled = ratingState.loading || ratingState.submitting || !ratingState.available;
@@ -302,26 +311,33 @@ els.detail?.addEventListener('mouseout', (e) => {
 async function loadRatings() {
   ratingState.loading = true;
   renderRating();
-  if (!ratingState.user) {
-    try { ratingState.user = await getCurrentUser(); } catch { /* khách */ }
-  }
-
-  const { ratings, average, count, error } = await fetchStoryRatings(storyId);
-  ratingState.loading = false;
-  if (error) {
-    ratingState.available = false;
-    ratingState.notice = 'Chưa tải được đánh giá sao cho truyện này.';
-    ratingState.noticeIsError = true;
+  try {
+    if (!ratingState.user) {
+      try { ratingState.user = await getCurrentUser(); } catch { /* khách */ }
+    }
+    const { ratings, average, count, error } = await fetchStoryRatings(storyId);
+    if (error) throw error;
+    ratingState.ratings = ratings;
+    ratingState.average = average;
+    ratingState.count = count;
+    ratingState.myRating = ratingState.user
+      ? (ratings.find((r) => r.user_id === ratingState.user.id)?.rating || 0)
+      : 0;
+  } catch (e) {
+    // Bảng story_ratings chưa có / lỗi mạng: về trạng thái mặc định sạch
+    // ("Chưa có đánh giá" + khung sao vẫn hiện) thay vì treo hay đỏ trang.
+    console.warn('[story] Chưa tải được đánh giá sao, hiển thị mặc định:', e);
+    ratingState.ratings = [];
+    ratingState.average = 0;
+    ratingState.count = 0;
+    ratingState.myRating = 0;
+    ratingState.available = true;
+    ratingState.notice = '';
+    ratingState.noticeIsError = false;
+  } finally {
+    ratingState.loading = false;
     renderRating();
-    return;
   }
-  ratingState.ratings = ratings;
-  ratingState.average = average;
-  ratingState.count = count;
-  ratingState.myRating = ratingState.user
-    ? (ratings.find((r) => r.user_id === ratingState.user.id)?.rating || 0)
-    : 0;
-  renderRating();
 }
 
 async function handleRateClick(value) {
@@ -356,7 +372,10 @@ async function handleRateClick(value) {
   ratingState.notice = '';
   renderRating();
 
-  const { error } = await upsertStoryRating({ story_id: storyId, user_id: userId, rating: value });
+  let error = null;
+  try {
+    ({ error } = await upsertStoryRating({ story_id: storyId, user_id: userId, rating: value }));
+  } catch (e) { error = e; }
   ratingState.submitting = false;
   if (error) {
     ratingState.ratings = prev.ratings;
@@ -494,13 +513,16 @@ function renderComments() {
 
 async function loadComments() {
   if (!els.comments) return;
-  const { comments, error } = await fetchComments(storyId);
-  if (error) {
+  try {
+    const { comments, error } = await fetchComments(storyId);
+    if (error) throw error;
+    commentState.comments = comments;
+  } catch (e) {
+    console.error('[story] Lỗi tải bình luận:', e);
     els.comments.innerHTML =
-      `<p class="text-red-600">Lỗi tải bình luận: ${escapeHtml(error.message)}</p>`;
+      `<p class="rounded-2xl border border-dashed border-white/20 p-6 text-center text-sm text-red-600">Chưa tải được bình luận: ${escapeHtml(e?.message || e)}</p>`;
     return;
   }
-  commentState.comments = comments;
   renderComments();
 }
 
@@ -585,6 +607,68 @@ function mountScrollTop() {
   toggle();
 }
 
+// ------------------------- Tải độc lập từng khu (song song, không kẹt lẫn nhau) -------------------------
+// Mỗi khu (Chương / Bình luận / Đánh giá) là một hàm async riêng có
+// try/catch/finally và được kích hoạt đồng thời bằng Promise.allSettled:
+// lỗi hoặc treo của một khu (vd bảng story_ratings chưa tồn tại) không
+// bao giờ chặn các khu còn lại hay làm chết toàn trang.
+
+async function loadCurrentUser() {
+  try {
+    commentState.user = await getCurrentUser();
+    ratingState.user = commentState.user;
+    if (commentState.user) {
+      try {
+        const { profile } = await fetchMyProfile(commentState.user.id);
+        commentState.isAdmin = profile?.role === 'admin';
+      } catch { /* quyền mặc định: không phải admin */ }
+    }
+  } catch (e) {
+    console.warn('[story] Không lấy được phiên đăng nhập:', e);
+    commentState.user = null;
+    ratingState.user = null;
+  }
+}
+
+async function loadChaptersSection() {
+  try {
+    const { chapters, error } = await fetchChapterList(storyId);
+    if (error) throw error;
+    storyData.chapters = chapters;
+    storyData.firstChapterId = chapters[0]?.id || null;
+    renderStory(storyData.story, chapters); // cập nhật metadata + nút Đọc ngay/Nghe
+    renderChapters(chapters);
+  } catch (e) {
+    console.error('[story] Lỗi tải danh sách chương:', e);
+    els.chapters.innerHTML =
+      `<p class="rounded-xl border border-dashed border-white/20 py-8 text-center text-sm text-red-600">Lỗi tải danh sách chương: ${escapeHtml(e?.message || e)}</p>`;
+  }
+}
+
+async function loadCommentsSection(userPromise) {
+  try {
+    await userPromise;
+    renderComments(); // khung soạn theo trạng thái đăng nhập
+    await loadComments();
+  } catch (e) {
+    console.error('[story] Lỗi khu bình luận:', e);
+    els.comments.innerHTML =
+      `<p class="rounded-2xl border border-dashed border-white/20 p-6 text-center text-sm text-red-600">Chưa tải được bình luận${e?.message ? `: ${escapeHtml(e.message)}` : ''}.</p>`;
+  }
+}
+
+async function loadRatingsSection(userPromise) {
+  try {
+    await userPromise;
+    await loadRatings();
+  } catch (e) {
+    console.warn('[story] Đánh giá sao tạm thời chưa tải được, hiển thị mặc định:', e);
+    ratingState.loading = false;
+    ratingState.available = true;
+    renderRating();
+  }
+}
+
 // ------------------------- Khởi động -------------------------
 
 async function init() {
@@ -597,37 +681,38 @@ async function init() {
     return;
   }
 
-  const { story, error } = await fetchStoryById(storyId);
-  if (error) { renderMessage(`Lỗi tải truyện: ${error.message}`, true); return; }
+  let story = null;
+  try {
+    const res = await fetchStoryById(storyId);
+    if (res.error) throw res.error;
+    story = res.story;
+  } catch (e) {
+    console.error('[story] Lỗi tải truyện:', e);
+    renderMessage(`Lỗi tải truyện: ${e?.message || e}`, true);
+    return;
+  }
   if (!story) { renderMessage('Không tìm thấy truyện.', true); return; }
 
-  const { chapters, error: chapterError } = await fetchChapterList(storyId);
   storyData.story = story;
-  storyData.chapters = chapterError ? [] : chapters;
-  storyData.firstChapterId = storyData.chapters[0]?.id || null;
-
+  storyData.chapters = [];
+  storyData.firstChapterId = null;
   updateChapterSortButtons();
-  renderStory(story, storyData.chapters);
+  renderStory(story, []); // khung truyện + skeleton hiện ngay
 
-  if (chapterError) {
-    els.chapters.innerHTML = `<p class="text-red-600">Lỗi tải danh sách chương: ${escapeHtml(chapterError.message)}</p>`;
-  } else {
-    renderChapters(storyData.chapters);
-  }
-
-  // Đăng nhập + quyền admin (quyết định nút xóa bình luận)
-  commentState.user = await getCurrentUser();
-  if (commentState.user) {
-    try {
-      const { profile } = await fetchMyProfile(commentState.user.id);
-      commentState.isAdmin = profile?.role === 'admin';
-    } catch { /* quyền mặc định: không phải admin */ }
-  }
-
-  ratingState.user = commentState.user; // để loadRatings biết sao của mình
-  renderComments();
-  loadRatings(); // fire & forget: trỏ đánh giá tự cập nhật khi tải xong
-  await loadComments();
+  // Đánh giá / Chương / Bình luận chạy SONG SONG ngay sau khi có storyId
+  const userPromise = loadCurrentUser();
+  const results = await Promise.allSettled([
+    loadChaptersSection(),
+    loadCommentsSection(userPromise),
+    loadRatingsSection(userPromise),
+  ]);
+  results.forEach((r, i) => {
+    if (r.status === 'rejected') console.error(`[story] Section phụ ${i} lỗi ngoài dự kiến:`, r.reason);
+  });
 }
 
-init();
+init().catch((e) => {
+  console.error('[story] Lỗi khởi tạo trang chi tiết:', e);
+  els.comments.innerHTML = '';
+  renderMessage(`Không tải được truyện: ${e?.message || e}`, true);
+});
