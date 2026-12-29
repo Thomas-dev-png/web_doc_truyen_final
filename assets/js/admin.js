@@ -7,15 +7,16 @@
 // ============================================================
 
 import { getCurrentUser } from './auth.js';
-import { mountHeader, mountFooter } from './layout.js';
+import { mountHeader, mountFooter, subscribeOnlineUsers } from './layout.js';
 import {
   fetchMyProfile,
-  fetchAuthorRequests, approveAuthor,
+  fetchMembers, approveAuthor, rejectAuthor, revokeAuthor, getAdminStats,
   fetchStoriesForAdmin, createStory, updateStory, deleteStory,
   fetchChapterList, fetchChapterById, createChapter, updateChapter, deleteChapter,
+  fetchAllComments, deleteComment,
   uploadCover,
 } from './api.js';
-import { escapeHtml, compressImage, formatBytes, validateCoverFile } from './utils.js';
+import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo } from './utils.js';
 
 const els = {
   loading: document.getElementById('admin-loading'),
@@ -24,10 +25,21 @@ const els = {
 
   tabAuthors: document.getElementById('tab-authors'),
   tabStories: document.getElementById('tab-stories'),
+  tabComments: document.getElementById('tab-comments'),
   panelAuthors: document.getElementById('panel-authors'),
   panelStories: document.getElementById('panel-stories'),
-  authorRequests: document.getElementById('author-requests'),
+  panelComments: document.getElementById('panel-comments'),
   authorCount: document.getElementById('author-count'),
+
+  // KPI + Online (chỉ admin)
+  adminStats: document.getElementById('admin-stats'),
+  onlinePanel: document.getElementById('online-panel'),
+  onlineCount: document.getElementById('online-count'),
+  onlineList: document.getElementById('online-list'),
+
+  // Ủy quyền & Thành viên + Bình luận mới nhất (chỉ admin)
+  membersList: document.getElementById('members-list'),
+  latestComments: document.getElementById('latest-comments'),
 
   storyView: document.getElementById('story-view'),
   chapterView: document.getElementById('chapter-view'),
@@ -81,6 +93,11 @@ const state = {
   stories: [],
   currentStory: null,
   chapters: [],
+  members: [],
+  stats: null,
+  onlineCount: 0,
+  comments: [],
+  commentTitles: {},
 };
 
 // ------------------------- Ảnh bìa (upload trực tiếp) -------------------------
@@ -207,60 +224,253 @@ function confirmAction(message) {
 // ------------------------- Tab -------------------------
 
 function setTab(name) {
-  const active = 'border-amber-600 text-amber-700 dark:border-amber-400 dark:text-amber-400';
+  const active = 'border-[#b85c48] text-[#b85c48]';
   const inactive = 'border-transparent text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200';
   els.tabAuthors.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'authors' ? active : inactive}`;
   els.tabStories.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'stories' ? active : inactive}`;
+  els.tabComments.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'comments' ? active : inactive}`;
   els.panelAuthors.classList.toggle('hidden', name !== 'authors');
-  els.panelStories.classList.toggle('hidden', name === 'authors');
+  els.panelStories.classList.toggle('hidden', name === 'authors' || name === 'comments');
+  els.panelComments.classList.toggle('hidden', name !== 'comments');
 }
 
 els.tabAuthors.addEventListener('click', () => setTab('authors'));
 els.tabStories.addEventListener('click', () => setTab('stories'));
+els.tabComments.addEventListener('click', () => setTab('comments'));
 
-// ------------------------- Duyệt tác giả -------------------------
+// ------------------------- KPI thống kê (chỉ admin) -------------------------
 
-async function loadAuthorRequests() {
-  const { requests, error } = await fetchAuthorRequests();
-  if (error) {
-    els.authorRequests.innerHTML = `<p class="text-red-600">Lỗi: ${escapeHtml(error.message)}</p>`;
-    return;
+// RPC get_admin_stats có thể trả object/tên cột khác nhau -> chọn an toàn
+function pickNum(obj, keys) {
+  for (const k of keys) {
+    const v = obj?.[k];
+    if (v != null && v !== '') return Number(v) || 0;
   }
-  els.authorCount.textContent = requests.length ? String(requests.length) : '';
-
-  if (!requests.length) {
-    els.authorRequests.innerHTML = '<p class="text-stone-500 dark:text-stone-400">Không có yêu cầu làm tác giả nào.</p>';
-    return;
-  }
-
-  els.authorRequests.innerHTML = `
-    <ul class="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm dark:divide-stone-800 dark:border-stone-700 dark:bg-stone-900">
-      ${requests.map((r) => `
-        <li class="flex items-center justify-between gap-3 px-4 py-3">
-          <div class="min-w-0">
-            <p class="truncate font-medium">${escapeHtml(r.email)}</p>
-            <p class="text-xs text-stone-400">Đã gửi yêu cầu</p>
-          </div>
-          <button type="button" data-approve="${r.id}"
-                  class="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700">
-            Duyệt
-          </button>
-        </li>`).join('')}
-    </ul>`;
+  return null;
 }
 
-els.authorRequests.addEventListener('click', async (e) => {
-  const btn = e.target.closest('button[data-approve]');
-  if (!btn) return;
-  btn.disabled = true;
-  const { error } = await approveAuthor(btn.dataset.approve);
+function kpiCard(label, value, extra = '') {
+  return `
+    <div class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+      <p class="text-xs font-medium text-stone-500 dark:text-stone-400">${label}</p>
+      <p class="mt-1.5 text-2xl font-bold text-[#b85c48] dark:text-[#d1745f]">${value}</p>
+      ${extra}
+    </div>`;
+}
+
+function renderStatsCards() {
+  if (!els.adminStats) return;
+  const s = state.stats || {};
+  const dash = '—';
+
+  const stories = pickNum(s, ['total_stories', 'stories_count', 'story_count', 'stories']);
+  const chapters = pickNum(s, ['total_chapters', 'chapters_count', 'chapter_count', 'chapters']);
+  const views = pickNum(s, ['total_views', 'views_count', 'view_count', 'views']);
+  const members = pickNum(s, ['total_members', 'members_count', 'users_count', 'total_users', 'members']);
+  const authors = pickNum(s, ['total_authors', 'authors_count', 'approved_authors', 'total_approved_authors', 'authors']);
+
+  els.adminStats.innerHTML = [
+    kpiCard(
+      'Đang Online',
+      state.onlineCount,
+      '<p class="mt-1 flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400"><span class="live-dot inline-block h-1.5 w-1.5 rounded-full bg-emerald-500"></span>Live · Realtime Presence</p>',
+    ),
+    kpiCard('Tổng Truyện / Chương', stories == null ? dash : `${stories} / ${chapters ?? dash}`),
+    kpiCard('Tổng Lượt Xem', views == null ? dash : formatViews(views)),
+    kpiCard('Thành Viên / Tác Giả', members == null ? dash : `${members} / ${authors ?? dash}`),
+  ].join('');
+}
+
+async function loadStats() {
+  if (!state.isAdmin) return;
+  const { stats, error } = await getAdminStats();
   if (error) {
-    toast(`Lỗi duyệt: ${error.message}`, 'error');
+    console.warn('get_admin_stats:', error.message);
+    state.stats = null;
+  } else {
+    state.stats = stats;
+  }
+  renderStatsCards();
+}
+
+// ------------------------- Online (Realtime Presence) -------------------------
+
+function renderOnline(list) {
+  if (!els.onlineList || els.onlinePanel?.classList.contains('hidden')) return;
+
+  state.onlineCount = list.length;
+  els.onlineCount.textContent = `${list.length} phiên`;
+
+  if (!list.length) {
+    els.onlineList.innerHTML = '<p class="py-3 text-center text-sm">Chưa ai online.</p>';
+    renderStatsCards();
+    return;
+  }
+
+  els.onlineList.innerHTML = `
+    <ul class="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 dark:divide-white/5 dark:border-white/10">
+      ${list.map((p) => `
+        <li class="flex items-center gap-3 px-3 py-2.5">
+          <span class="live-dot h-2 w-2 shrink-0 rounded-full bg-emerald-500"></span>
+          <span class="min-w-0 flex-1 truncate text-sm font-medium text-stone-700 dark:text-stone-200">${escapeHtml(p.email || 'Khách vãng lai')}</span>
+          <span class="shrink-0 rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-500 dark:bg-white/5 dark:text-stone-400">${escapeHtml(p.title || p.page || '')}</span>
+        </li>`).join('')}
+    </ul>`;
+  renderStatsCards();
+}
+
+// ------------------------- Ủy quyền & Thành viên (chỉ admin) -------------------------
+
+function memberStatusLabel(m) {
+  if (m.role === 'admin') return 'Quản trị viên';
+  if (m.role === 'author' && m.is_approved) return 'Tác giả đã duyệt';
+  if (m.requested_author) return 'Đã gửi yêu cầu làm tác giả';
+  return 'Độc giả';
+}
+
+const btnSmall = (action, id, label, cls) =>
+  `<button type="button" data-m-action="${action}" data-m-id="${escapeHtml(id)}"
+     class="rounded-lg px-3 py-1.5 text-xs font-medium transition ${cls}">${label}</button>`;
+
+function renderMembers() {
+  const adminCount = state.members.filter((m) => m.role === 'admin').length;
+
+  const pending = state.members.filter((m) => m.requested_author && !m.is_approved && m.role !== 'author');
+  const authors = state.members.filter((m) => m.role === 'author' && m.is_approved);
+  const readers = state.members.filter((m) => m.role !== 'author' && m.role !== 'admin' && !m.requested_author);
+
+  els.authorCount.textContent = pending.length ? String(pending.length) : '';
+
+  const group = (title, rows) => `
+    <h3 class="mt-4 mb-2 text-sm font-semibold text-stone-500 dark:text-stone-400">${title}</h3>
+    ${rows
+      ? `<ul class="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm dark:divide-white/5 dark:border-white/10 dark:bg-[#1c1c1c]">${rows}</ul>`
+      : '<p class="rounded-xl border border-dashed border-stone-300 p-4 text-center text-sm dark:border-white/10">Không có ai.</p>'}`;
+
+  const pendingRows = pending.map((m) => `
+    <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <div class="min-w-0 flex-1">
+        <p class="truncate font-medium">${escapeHtml(m.email)}</p>
+        <p class="text-xs text-stone-400">${memberStatusLabel(m)}</p>
+      </div>
+      <div class="flex gap-2">
+        ${btnSmall('approve', m.id, 'Duyệt', 'bg-[#b85c48] text-white hover:bg-[#a04f3d]')}
+        ${btnSmall('reject', m.id, 'Từ chối', 'border border-stone-300 text-stone-600 hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5')}
+      </div>
+    </li>`).join('');
+
+  const authorRows = authors.map((m) => `
+    <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <div class="min-w-0 flex-1">
+        <p class="truncate font-medium">${escapeHtml(m.email)}</p>
+        <p class="text-xs text-stone-400">${memberStatusLabel(m)}</p>
+      </div>
+      <div class="flex gap-2">
+        ${btnSmall('revoke', m.id, 'Thu hồi quyền', 'border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950')}
+      </div>
+    </li>`).join('');
+
+  const readerRows = readers.map((m) => `
+    <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <div class="min-w-0 flex-1">
+        <p class="truncate font-medium">${escapeHtml(m.email)}</p>
+        <p class="text-xs text-stone-400">${memberStatusLabel(m)}</p>
+      </div>
+      <div class="flex gap-2">
+        ${btnSmall('approve', m.id, 'Cấp quyền Tác giả', 'border border-[#b85c48] text-[#b85c48] hover:bg-[#b85c48]/10')}
+      </div>
+    </li>`).join('');
+
+  els.membersList.innerHTML =
+    group(`⏳ Đang chờ duyệt (${pending.length})`, pendingRows) +
+    group(`✒️ Đang được ủy quyền Tác giả (${authors.length})`, authorRows) +
+    group(`👥 Tất cả Độc giả (${readers.length})`, readerRows) +
+    (adminCount
+      ? `<p class="mt-4 text-xs text-stone-400">${adminCount} tài khoản quản trị viên không hiển thị trong danh sách.</p>`
+      : '');
+}
+
+async function loadMembers() {
+  if (!state.isAdmin) return;
+  const { members, error } = await fetchMembers();
+  if (error) {
+    els.membersList.innerHTML = `<p class="text-red-600">Lỗi tải thành viên: ${escapeHtml(error.message)}</p>`;
+    return;
+  }
+  state.members = members;
+  renderMembers();
+}
+
+els.membersList.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-m-action]');
+  if (!btn) return;
+  const action = btn.dataset.mAction;
+  const member = state.members.find((m) => m.id === btn.dataset.mId);
+  if (!member) return;
+
+  if (action === 'revoke'
+      && !(await confirmAction(`Thu hồi quyền tác giả của "${member.email}"? Người dùng sẽ trở lại vai trò Độc giả.`))) {
+    return;
+  }
+
+  btn.disabled = true;
+  const fn = action === 'approve' ? approveAuthor : action === 'reject' ? rejectAuthor : revokeAuthor;
+  const { error } = await fn(member.id);
+  if (error) {
+    toast(`Lỗi cập nhật quyền: ${error.message}`, 'error');
     btn.disabled = false;
     return;
   }
-  toast('Đã duyệt tác giả.');
-  await loadAuthorRequests();
+  toast('Đã cập nhật quyền thành viên.');
+  await loadMembers();
+});
+
+// ------------------------- Bình luận mới nhất (chỉ admin) -------------------------
+
+function renderLatestComments() {
+  if (!state.comments.length) {
+    els.latestComments.innerHTML =
+      '<p class="rounded-xl border border-dashed border-stone-300 p-6 text-center text-sm dark:border-white/10">Chưa có bình luận nào trên toàn web.</p>';
+    return;
+  }
+
+  els.latestComments.innerHTML = `
+    <ul class="space-y-3">${state.comments.map((c) => `
+      <li class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="truncate text-xs font-semibold text-[#b85c48]">📖 ${escapeHtml(state.commentTitles[c.story_id] || 'Truyện đã xóa')}</span>
+          <span class="truncate text-xs text-stone-400">· ${escapeHtml(c.email || 'Thành viên')}</span>
+          <span class="ml-auto shrink-0 text-xs text-stone-400">${timeAgo(c.created_at)}</span>
+          <button type="button" data-del-latest="${escapeHtml(c.id)}"
+                  class="rounded-lg px-2 py-1 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:hover:bg-red-950">Xóa</button>
+        </div>
+        <p class="mt-2 whitespace-pre-line text-sm leading-relaxed text-stone-700 dark:text-stone-200">${escapeHtml(c.content)}</p>
+      </li>`).join('')}</ul>`;
+}
+
+async function loadLatestComments() {
+  if (!state.isAdmin) return;
+  const { comments, titles, error } = await fetchAllComments(20);
+  if (error) {
+    els.latestComments.innerHTML = `<p class="text-red-600">Lỗi tải bình luận: ${escapeHtml(error.message)}</p>`;
+    return;
+  }
+  state.comments = comments;
+  state.commentTitles = titles;
+  renderLatestComments();
+}
+
+els.latestComments.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-del-latest]');
+  if (!btn) return;
+  if (!window.confirm('Xóa bình luận này?')) return;
+  const { error } = await deleteComment(btn.dataset.delLatest);
+  if (error) {
+    toast(`Lỗi xóa bình luận: ${error.message}`, 'error');
+    return;
+  }
+  toast('Đã xóa bình luận.');
+  await loadLatestComments();
 });
 
 // ------------------------- Truyện -------------------------
@@ -286,15 +496,24 @@ function renderStories() {
         const badge = s.status === 'published'
           ? '<span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">Công bố</span>'
           : '<span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">Ẩn</span>';
+        // Admin giám sát toàn hệ thống: hiện bút danh + email người đăng
+        const ownerEmail = state.isAdmin
+          ? (state.members.find((m) => m.id === s.author_id)?.email || '')
+          : '';
         return `
         <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div class="min-w-0 flex-1">
             <p class="font-medium">${escapeHtml(s.title)} ${badge}</p>
-            ${(s.genre || s.progress_status)
-              ? `<p class="mt-0.5 text-xs text-stone-400 dark:text-stone-500">${escapeHtml([s.genre, s.progress_status].filter(Boolean).join(' · '))}</p>`
-              : ''}
+            <p class="mt-0.5 text-xs text-stone-400 dark:text-stone-500">
+              ${s.author_name ? `✒️ ${escapeHtml(s.author_name)}` : ''}${ownerEmail ? `${s.author_name ? ' · ' : ''}📧 ${escapeHtml(ownerEmail)}` : ''}
+              ${(s.genre || s.progress_status) ? ` · ${escapeHtml([s.genre, s.progress_status].filter(Boolean).join(' · '))}` : ''}
+            </p>
           </div>
           <div class="flex gap-2">
+            ${state.isAdmin
+              ? `<button type="button" data-toggle-story="${s.id}"
+                      class="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium transition hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800">${s.status === 'published' ? 'Ẩn' : 'Hiện'}</button>`
+              : ''}
             <button type="button" data-chapters="${s.id}"
                     class="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium transition hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800">Chương</button>
             <button type="button" data-edit-story="${s.id}"
@@ -398,6 +617,22 @@ els.storyList.addEventListener('click', async (e) => {
   if (chaptersBtn) {
     const story = state.stories.find((s) => s.id === chaptersBtn.dataset.chapters);
     if (story) await openChapters(story);
+    return;
+  }
+  const toggleBtn = e.target.closest('button[data-toggle-story]');
+  if (toggleBtn) {
+    const story = state.stories.find((s) => s.id === toggleBtn.dataset.toggleStory);
+    if (!story) return;
+    toggleBtn.disabled = true;
+    const nextStatus = story.status === 'published' ? 'pending' : 'published';
+    const { error } = await updateStory(story.id, { status: nextStatus });
+    if (error) {
+      toast(`Lỗi cập nhật trạng thái: ${error.message}`, 'error');
+      toggleBtn.disabled = false;
+      return;
+    }
+    toast(nextStatus === 'published' ? 'Đã công bố truyện.' : 'Đã ẩn truyện.');
+    await loadStories();
     return;
   }
   if (editBtn) {
@@ -572,14 +807,26 @@ async function init() {
     return;
   }
 
-  // Tab "Duyệt tác giả" chỉ dành cho admin
-  if (!state.isAdmin) els.tabAuthors.classList.add('hidden');
+  if (!state.isAdmin) {
+    // Tác giả thường: chỉ giữ khu vực quản lý truyện của mình —
+    // ẩn toàn bộ KPI hệ thống, danh sách online, tab Ủy quyền & Bình luận
+    els.tabAuthors.classList.add('hidden');
+    els.tabComments.classList.add('hidden');
+  } else {
+    els.adminStats.classList.remove('hidden');
+    els.onlinePanel.classList.remove('hidden');
+    loadStats();
+    subscribeOnlineUsers(renderOnline);
+  }
 
   els.loading.classList.add('hidden');
   els.app.classList.remove('hidden');
 
   setTab(state.isAdmin ? 'authors' : 'stories');
-  if (state.isAdmin) await loadAuthorRequests();
+  if (state.isAdmin) {
+    await loadMembers();   // cần trước loadStories để hiện email người đăng
+    await loadLatestComments();
+  }
   await loadStories();
 }
 
