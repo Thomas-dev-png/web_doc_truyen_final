@@ -34,7 +34,7 @@ function withTimeout(promise, label = 'Truy vấn') {
 // chỉ ẩn huy hiệu số chương.
 // ============================================================
 const STORY_COLS =
-  'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views';
+  'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags';
 
 export async function fetchStories({ search = '', genre = '', progress = '', tag = '', sort = '', page = 1, pageSize = 12, all = false } = {}) {
   const limit = all ? 60 : pageSize;
@@ -168,7 +168,7 @@ export async function fetchStoryById(id) {
 export async function fetchStoriesForAdmin({ authorId = null } = {}) {
   let query = supabase
     .from('stories')
-    .select('id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views')
+    .select('id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags')
     .order('title', { ascending: true });
   // Cô lập dữ liệu: tác giả thường chỉ tải truyện của chính mình
   // (RLS đã chặn, thêm điều kiện để chặt chẽ ở phía client nữa).

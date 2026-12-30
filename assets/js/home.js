@@ -26,6 +26,9 @@ const PAGE_SIZE = 12;
 const SHELF_LIMIT = 4; // mỗi tab tủ sách hiển thị tối đa số thẻ để giữ gọn dọc
 
 const state = { search: '', genre: '', progress: '', sort: 'updated', page: 1, tag: '', ratings: {}, leaderboard: null, shelfTab: 'reading' };
+
+// Chuẩn hóa tag: trim + chữ thường — so sánh không phân biệt hoa/thường (Cool-writer == cool-writer)
+function normTag(t) { return String(t ?? '').trim().toLowerCase(); }
 let leaderboardTab = 'views';
 let requestSeq = 0; // chống response cũ ghi đè response mới khi gõ nhanh
 
@@ -394,7 +397,10 @@ export function renderEventSection(event) {
     return;
   }
   const tag = (event.tag || '').trim();
-  const stories = (Array.isArray(event.stories) && event.stories.length) ? event.stories : [];
+  const want = normTag(tag);
+  const stories = (Array.isArray(event.stories) && event.stories.length)
+    ? event.stories.filter((st) => !tag || (Array.isArray(st.tags) && st.tags.some((t) => normTag(t) === want)))
+    : [];
   const cards = stories.length
     ? stories.map((st) => renderCard(st)).join('')
     : `<p class="py-6 text-center text-sm text-stone-500 dark:text-stone-400">Chưa có truyện nào tham gia sự kiện này.</p>`;
@@ -427,10 +433,18 @@ export async function loadActiveEventSection() {
   const { event, error } = await fetchActiveEvent();
   if (error) { section.innerHTML = ''; return; }
   if (!event || event.enabled !== true) { section.innerHTML = ''; activeEventCache = null; return; }
-  // Nếu sự kiện có tag -> lấy truyện gắn tag đó để hiển thị
+  // Nếu sự kiện có tag -> lấy truyện gắn tag đó để hiển thị.
+  // So sánh không phân biệt hoa/thường: chuẩn hóa tag sự kiện lẫn story.tags.
   if (event.tag && event.tag.trim()) {
-    const { stories } = await fetchStories({ tag: event.tag.trim(), page: 1, pageSize: 4, all: false });
-    activeEventCache = { ...event, stories: stories || [] };
+    const want = normTag(event.tag);
+    const { stories: tagged } = await fetchStories({ tag: event.tag.trim(), page: 1, pageSize: 4, all: false });
+    let stories = (tagged || []).filter((st) => Array.isArray(st.tags) && st.tags.some((t) => normTag(t) === want));
+    // Fallback: server lọc over() có thể không khớp nếu khác hoa/thường -> fetch toàn bộ rồi lọc client-side
+    if (!stories.length) {
+      const { stories: allStories } = await fetchStories({ page: 1, pageSize: 60, all: true });
+      stories = (allStories || []).filter((st) => Array.isArray(st.tags) && st.tags.some((t) => normTag(t) === want));
+    }
+    activeEventCache = { ...event, stories };
   } else {
     activeEventCache = event;
   }
@@ -468,6 +482,13 @@ async function loadStories() {
   if (error) {
     renderError(error.message);
     return;
+  }
+
+  // Lọc tag không phân biệt hoa/thường (phủ thêm server-side filter):
+  // chuẩn hóa cả tag lọc lẫn story.tags trước khi so sánh
+  if (state.tag) {
+    const want = normTag(state.tag);
+    stories = (stories || []).filter((st) => Array.isArray(st.tags) && st.tags.some((t) => normTag(t) === want));
   }
 
   let sorted = mergeRatings(stories);
