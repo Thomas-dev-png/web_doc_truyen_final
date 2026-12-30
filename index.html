@@ -41,18 +41,98 @@
 </head>
 
 <body class="flex min-h-screen flex-col overflow-x-hidden bg-stone-50 text-stone-800 transition-colors dark:bg-[#121212] dark:text-stone-100">
+  <!-- ===== Dải băng rôn Chúc Mừng Năm Mới Đinh Mùi 2027 ===== -->
+  <div id="tet-ribbon" role="status"
+       class="relative overflow-hidden border-b border-[#f59e0b]/40 bg-gradient-to-r from-[#7f1d1d] via-[#6b1414] to-[#450a0a] text-center">
+    <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(245,158,11,0.16),transparent_70%)]" aria-hidden="true"></div>
+    <div class="relative mx-auto flex w-full max-w-6xl items-center gap-2.5 px-4 py-2.5">
+      <!-- Đèn lồng SVG bên trái -->
+      <svg class="pointer-events-none h-8 w-5 shrink-0 sm:h-9 sm:w-6" viewBox="0 0 64 96" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="rib-lan" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#fde68a" /><stop offset="0.5" stop-color="#f59e0b" /><stop offset="1" stop-color="#b45309" />
+          </linearGradient>
+        </defs>
+        <path d="M32 4 L32 13" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" />
+        <rect x="22" y="12" width="20" height="7" rx="2.5" fill="#f59e0b" />
+        <ellipse cx="32" cy="46" rx="22" ry="28" fill="url(#rib-lan)" />
+        <path d="M18 44 a22 28 0 0 1 28 0" stroke="#fde68a" stroke-width="2" opacity="0.6" fill="none" />
+        <rect x="22" y="70" width="20" height="7" rx="2.5" fill="#f59e0b" />
+        <path d="M32 77 L32 89" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" />
+        <circle cx="32" cy="92" r="2.5" fill="#f59e0b" />
+      </svg>
+      <!-- Dòng chữ ánh kim -->
+      <p class="flex-1 text-center text-[11px] font-medium leading-relaxed tracking-wide text-[#f59e0b] drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)] sm:text-xs">
+        Chúc Mừng Năm Mới Đinh Mùi 2027 — Tài Văn Các kính chúc độc giả &amp; tác giả một năm vạn sự hanh thông, bút lực dồi dào
+      </p>
+      <!-- Hoa mai vàng SVG bên phải -->
+      <svg class="pointer-events-none h-8 w-8 shrink-0 sm:h-9 sm:w-10" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <g fill="#f59e0b">
+          <circle cx="32" cy="14" r="10" /><circle cx="50" cy="24" r="10" /><circle cx="42" cy="48" r="10" /><circle cx="22" cy="48" r="10" /><circle cx="14" cy="24" r="10" />
+        </g>
+        <circle cx="32" cy="32" r="6.5" fill="#fde68a" />
+        <circle cx="32" cy="32" r="2.5" fill="#b45309" />
+      </svg>
+      <!-- Nút đóng X SVG (vector) -->
+      <button type="button" id="tet-ribbon-close" title="Đóng băng rôn" aria-label="Đóng băng rôn Tết"
+              class="-mr-1 shrink-0 rounded-full p-1 text-white/70 transition hover:bg-white/15 hover:text-white">
+        <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+  </div>
+
   <!-- Header được render bởi assets/js/layout.js (có nút Kính lúp mở thanh tìm kiếm chung cho toàn trang) -->
   <div id="site-header"></div>
 
   <!-- ===== Main ===== -->
   <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
-    <!-- ===== Tầng 1 — Hero banner tinh gọn ===== -->
-    <section class="relative mt-1 overflow-hidden rounded-2xl border border-stone-200 bg-white px-5 py-6 shadow-sm sm:px-8 sm:py-8 dark:border-white/10 dark:bg-[#1c1c1c]">
-      <div class="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-[#b85c48]/10 blur-3xl" aria-hidden="true"></div>
-      <div class="pointer-events-none absolute -bottom-24 -left-16 h-48 w-48 rounded-full bg-[#d1745f]/10 blur-3xl" aria-hidden="true"></div>
+    <!-- ===== Tầng 1 — Hero banner tinh gọn (trang trí Tết Đinh Mùi 2027) ===== -->
+    <section class="relative mt-1 overflow-hidden rounded-2xl border border-amber-500/25 bg-white px-5 py-6 shadow-sm sm:px-8 sm:py-8 dark:bg-[#1c1c1c]">
+      <div class="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-[#991b1b]/10 blur-3xl" aria-hidden="true"></div>
+      <div class="pointer-events-none absolute -bottom-24 -left-16 h-48 w-48 rounded-full bg-amber-500/10 blur-3xl" aria-hidden="true"></div>
+
+      <!-- Họa tiết cành mai vàng + đèn lồng treo — góc trên bên phải (pointer-events-none, mờ nhẹ, không che chữ) -->
+      <svg class="pointer-events-none absolute -right-2 -top-2 h-32 w-44 shrink-0 opacity-70 sm:-right-4 sm:-top-4 sm:h-40 sm:w-52"
+           viewBox="0 0 220 160" fill="none" aria-hidden="true">
+        <!-- Cành mai vàng cong -->
+        <path d="M8 150 C 46 118, 84 88, 132 40" stroke="#b45309" stroke-width="3.5" stroke-linecap="round" fill="none" opacity="0.9" />
+        <path d="M52 122 L66 112 M78 102 L92 96 M108 74 L122 66" stroke="#b45309" stroke-width="2.5" stroke-linecap="round" fill="none" opacity="0.85" />
+        <!-- Hoa mai vàng dọc cành -->
+        <g fill="#f59e0b" opacity="0.95">
+          <circle cx="46" cy="128" r="7" /><circle cx="60" cy="114" r="7" /><circle cx="84" cy="98" r="7" /><circle cx="106" cy="78" r="7" />
+        </g>
+        <g fill="#fde68a">
+          <circle cx="46" cy="128" r="2.4" /><circle cx="60" cy="114" r="2.4" /><circle cx="84" cy="98" r="2.4" /><circle cx="106" cy="78" r="2.4" />
+        </g>
+        <!-- Đèn lồng treo góc phải -->
+        <path d="M186 8 L186 26" stroke="#b45309" stroke-width="2" stroke-linecap="round" />
+        <rect x="176" y="24" width="20" height="7" rx="2.5" fill="#f59e0b" />
+        <ellipse cx="186" cy="62" rx="17" ry="22" fill="#f59e0b" opacity="0.85" />
+        <path d="M172 60 a17 22 0 0 1 28 0" stroke="#fde68a" stroke-width="1.8" opacity="0.7" fill="none" />
+        <rect x="176" y="80" width="20" height="7" rx="2.5" fill="#f59e0b" />
+        <path d="M186 87 L186 100" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" />
+        <circle cx="186" cy="103" r="2.4" fill="#f59e0b" />
+      </svg>
+      <!-- Góc đối xứng (trái) — cành mai nhỏ hơn, mờ hơn -->
+      <svg class="pointer-events-none absolute -left-2 -top-2 h-24 w-36 shrink-0 opacity-55 sm:-left-4 sm:-top-4 sm:h-28 sm:w-40"
+           viewBox="0 0 180 130" fill="none" aria-hidden="true">
+        <path d="M8 122 C 44 92, 82 62, 128 22" stroke="#b45309" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.85" />
+        <path d="M48 96 L60 88 M86 70 L98 62 M118 42 L130 34" stroke="#b45309" stroke-width="2.2" stroke-linecap="round" fill="none" opacity="0.8" />
+        <g fill="#f59e0b" opacity="0.9">
+          <circle cx="40" cy="104" r="6" /><circle cx="64" cy="86" r="6" /><circle cx="92" cy="66" r="6" /><circle cx="120" cy="42" r="6" />
+        </g>
+        <g fill="#fde68a">
+          <circle cx="40" cy="104" r="2.2" /><circle cx="64" cy="86" r="2.2" /><circle cx="92" cy="66" r="2.2" /><circle cx="120" cy="42" r="2.2" />
+        </g>
+      </svg>
 
       <div class="relative max-w-2xl">
-        <p class="text-xs font-semibold uppercase tracking-[0.22em] text-[#b85c48]">Tài Văn Các · Thư các truyện chữ</p>
+        <p class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs font-semibold uppercase tracking-[0.22em] text-[#b85c48]">
+          <span>Tài Văn Các · Thư các truyện chữ</span>
+          <span class="inline-flex items-center rounded-full border border-[#f59e0b]/60 bg-[#f59e0b]/10 px-2.5 py-0.5 text-[10px] font-bold tracking-[0.18em] text-[#f59e0b] dark:text-amber-400">XUÂN ĐINH MÙI 2027</span>
+        </p>
         <h1 class="mt-3 text-2xl font-bold leading-snug tracking-tight text-stone-900 sm:text-3xl dark:text-white">
           Đọc truyện chữ — trọn vẹn từng chương
         </h1>
@@ -125,6 +205,16 @@
             <option value="chapters">Nhiều chương nhất</option>
           </select>
         </label>
+        <!-- Nút bật/tắt hiệu ứng cánh hoa mai rơi -->
+        <button type="button" id="petal-toggle" title="Bật/tắt hiệu ứng hoa mai rơi" aria-label="Bật/tắt hiệu ứng hoa mai rơi" aria-pressed="false"
+                class="inline-flex h-8 w-8 items-center justify-center rounded-full border border-stone-300 text-stone-600 transition hover:border-[#f59e0b] hover:text-[#f59e0b] dark:border-white/10 dark:text-stone-300">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <g fill="currentColor">
+              <circle cx="12" cy="4.5" r="3.6" /><circle cx="17.6" cy="7.6" r="3.6" /><circle cx="15.2" cy="14.4" r="3.6" /><circle cx="8.8" cy="14.4" r="3.6" /><circle cx="6.4" cy="7.6" r="3.6" />
+            </g>
+            <circle cx="12" cy="9.5" r="2.2" fill="#fde68a" />
+          </svg>
+        </button>
       </div>
 
       <!-- Lưới truyện: card ngang, 2 cột trên desktop (home.js render) -->
@@ -215,6 +305,9 @@
 
   <!-- Footer được render bởi assets/js/layout.js -->
   <div id="site-footer"></div>
+
+  <!-- Lớp canvas cánh hoa mai rơi (pointer-events-none, không chặn click, không tràn ngang) -->
+  <canvas id="petal-canvas" class="pointer-events-none fixed inset-0 z-[30] h-full w-full" aria-hidden="true"></canvas>
 
   <noscript>Bật JavaScript để sử dụng trang này.</noscript>
   <script type="module" src="./assets/js/home.js"></script>
