@@ -19,7 +19,7 @@ import {
   fetchSiteBanner, upsertSiteBanner,
   fetchAllStoriesForAdmin,
   banUser, unbanUser,
-  insertNotification, fetchActiveEvent, upsertActiveEvent,
+  createNotification, fetchStoryFollowerIds, fetchActiveEvent, upsertActiveEvent,
 } from './api.js';
 import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, renderContentHtml } from './utils.js';
 
@@ -847,7 +847,7 @@ els.membersList.addEventListener('click', async (e) => {
   toast('Đã cập nhật quyền thành viên.');
   // Chuông thông báo: chúc mừng người vừa được duyệt quyền tác giả
   if (action === 'approve') {
-    insertNotification({
+    createNotification({
       user_id: member.id,
       story_id: null,
       type: 'author_approved',
@@ -1630,6 +1630,39 @@ bindEditorToolbar();
 
 // ------------------------- Chương (CRUD) -------------------------
 
+// Gửi thông báo "Chương mới" cho mọi người đang Theo dõi truyện (bảng follows),
+// loại trừ chính tác giả. Chỉ gọi khi TẠO chương mới (không phải sửa chương cũ).
+async function notifyFollowersNewChapter(story, chapter, chapterNumber) {
+  if (!story?.id) return;
+  try {
+    // Lấy danh sách user_id đang theo dõi truyện từ bảng public.follows
+    const { userIds, error } = await fetchStoryFollowerIds(story.id);
+    if (error) {
+      console.warn('[admin] Không gửi được thông báo chương mới (lỗi tải follows):', error);
+      return;
+    }
+    const authorId = story.author_id || state.userId;
+    const followers = userIds.filter((uid) => uid && uid !== authorId);
+    if (!followers.length) return;
+
+    const title = 'Chương mới: ' + story.title;
+    const message = 'Vừa cập nhật ' + (chapter?.title?.trim() || `Chương ${chapterNumber}`);
+    const results = await Promise.allSettled(followers.map((uid) => createNotification({
+      user_id: uid,
+      story_id: story.id,
+      type: 'comment',
+      title,
+      message,
+    })));
+    results.forEach((r, i) => {
+      const notifError = r.status === 'fulfilled' ? r.value?.error : r.reason;
+      if (notifError) console.warn('[admin] Ghi thông báo chương mới thất bại:', followers[i], notifError);
+    });
+  } catch (e) {
+    console.warn('[admin] Lỗi gửi thông báo chương mới:', e);
+  }
+}
+
 els.btnAddChapter.addEventListener('click', () => openChapterModal(null));
 
 els.chapterBack.addEventListener('click', () => {
@@ -1652,13 +1685,17 @@ els.chapterForm.addEventListener('submit', async (e) => {
     return;
   }
 
-  const { error } = id
+  const { chapter, error } = id
     ? await updateChapter(id, fields)
     : await createChapter({ ...fields, story_id: els.chapterStoryId.value });
 
   if (error) {
     showFormError(els.chapterFormError, error.message);
     return;
+  }
+  // Chỉ gửi thông báo khi tạo chương MỚI (không tính lúc sửa chương cũ)
+  if (!id) {
+    await notifyFollowersNewChapter(state.currentStory, chapter, fields.chapter_number);
   }
   clearChapterDraft();
   closeModal('chapter-modal');

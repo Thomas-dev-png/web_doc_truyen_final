@@ -152,12 +152,25 @@ export async function fetchFirstChapters(storyIds) {
 // ============================================================
 // TRUYỆN — chi tiết & CRUD (admin + tác giả)
 // ============================================================
+// Luôn select tường minh author_id (quyết định #61): trang chi tiết cần
+// author_id để gửi thông báo cho tác giả khi có bình luận / đánh giá sao.
+// Nếu DB thiếu cột mở rộng (tags/created_at/updated_at) thì fallback '*
+// (vẫn bao gồm author_id của bảng stories).
+const STORY_DETAIL_COLS =
+  'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags, created_at, updated_at';
+
 export async function fetchStoryById(id) {
   try {
-    const { data, error } = await withTimeout(
-      supabase.from('stories').select('*').eq('id', id).maybeSingle(),
+    let { data, error } = await withTimeout(
+      supabase.from('stories').select(STORY_DETAIL_COLS).eq('id', id).maybeSingle(),
       'Tải thông tin truyện',
     );
+    if (error) {
+      ({ data, error } = await withTimeout(
+        supabase.from('stories').select('*').eq('id', id).maybeSingle(),
+        'Tải thông tin truyện',
+      ));
+    }
     return { story: data, error };
   } catch (e) {
     return { story: null, error: e };
@@ -846,20 +859,47 @@ export async function fetchBanStatus(userId) {
 // CHƯƠNG THÔNG BÁO (notifications) — Chuông header
 // ============================================================
 
-// Ghi thông báo (fire-and-forget, im lặng: lỗi không ảnh hưởng hành động chính).
-export async function insertNotification({ user_id, story_id = null, type = 'comment', title, message }) {
-  if (!user_id) return null;
+// Danh sách user_id đang Theo dõi một truyện từ bảng public.follows.
+// Dùng khi tác giả đăng chương mới để gửi thông báo "Chương mới".
+// Lỗi bảng chưa có / mạng -> trả mảng rỗng, không làm hỏng thao tác chính.
+export async function fetchStoryFollowerIds(storyId) {
+  if (!storyId) return { userIds: [], error: null };
+  try {
+    const { data, error } = await withTimeout(
+      supabase.from('follows').select('user_id').eq('story_id', storyId),
+      'Tải danh sách theo dõi',
+    );
+    if (error) {
+      console.warn('[notifications] Không tải được danh sách theo dõi:', error.message);
+      return { userIds: [], error };
+    }
+    const userIds = [...new Set((data ?? []).map((r) => r.user_id).filter(Boolean))];
+    return { userIds, error: null };
+  } catch (e) {
+    console.warn('[notifications] Lỗi tải danh sách theo dõi:', e);
+    return { userIds: [], error: e };
+  }
+}
+
+// Ghi 1 thông báo vào public.notifications (fire-and-forget, an toàn tuyệt đối:
+// lỗi chỉ console.warn, không ảnh hưởng hành động chính của người dùng).
+export async function createNotification({ user_id, story_id = null, type = 'comment', title, message }) {
+  if (!user_id) return { error: null };
   try {
     const { error } = await supabase
       .from('notifications')
       .insert({ user_id, story_id, type, title, message })
       .select('id');
     if (error) console.warn('[notifications] Ghi thông báo thất bại:', error.message);
+    return { error: error || null };
   } catch (e) {
     console.warn('[notifications] Ghi thông báo lỗi:', e);
+    return { error: e };
   }
-  return null;
 }
+
+// Giữ tương thích tên cũ cho các module đã gọi insertNotification.
+export const insertNotification = createNotification;
 
 // Danh sách thông báo của user (mới nhất lên đầu). RLS chặn người khác.
 export async function fetchNotifications(userId, { limit = 20 } = {}) {
