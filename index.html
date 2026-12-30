@@ -41,13 +41,13 @@
 </head>
 
 <body class="flex min-h-screen flex-col overflow-x-hidden bg-stone-50 text-stone-800 transition-colors dark:bg-[#121212] dark:text-stone-100">
-  <!-- Header được render bởi assets/js/layout.js -->
+  <!-- Header được render bởi assets/js/layout.js (có nút Kính lúp mở thanh tìm kiếm chung cho toàn trang) -->
   <div id="site-header"></div>
 
   <!-- ===== Main ===== -->
-  <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
-    <!-- ===== Hero banner ===== -->
-    <section class="relative mt-2 overflow-hidden rounded-2xl border border-stone-200 bg-white px-6 py-9 shadow-sm sm:px-10 sm:py-11 dark:border-white/10 dark:bg-[#1c1c1c]">
+  <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+    <!-- ===== Tầng 1 — Hero banner tinh gọn ===== -->
+    <section class="relative mt-1 overflow-hidden rounded-2xl border border-stone-200 bg-white px-5 py-6 shadow-sm sm:px-8 sm:py-8 dark:border-white/10 dark:bg-[#1c1c1c]">
       <div class="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-[#b85c48]/10 blur-3xl" aria-hidden="true"></div>
       <div class="pointer-events-none absolute -bottom-24 -left-16 h-48 w-48 rounded-full bg-[#d1745f]/10 blur-3xl" aria-hidden="true"></div>
 
@@ -60,7 +60,7 @@
           Không gian đọc tĩnh tại: khám phá tác phẩm từ cộng đồng tác giả, đọc ngay không cần tài khoản,
           và bắt đầu viết nên câu chuyện của chính bạn.
         </p>
-        <div class="mt-6 flex flex-wrap gap-3">
+        <div class="mt-5 flex flex-wrap gap-3">
           <a href="#danh-sach-truyen"
              class="rounded-full bg-[#b85c48] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_6px_20px_rgba(184,92,72,0.4)] ring-1 ring-white/20 transition hover:bg-[#a04f3d] hover:shadow-[0_8px_26px_rgba(184,92,72,0.55)]">Khám phá truyện</a>
           <a id="hero-signup" href="login.html?tab=register&next=profile.html"
@@ -74,8 +74,88 @@
       </div>
     </section>
 
-    <!-- ===== Góc Tác Giả — kêu gọi người dùng viết truyện ===== -->
-    <section class="mt-8 scroll-mt-24">
+    <!-- ===== Tầng 2 — Tủ sách cá nhân gọn 1 tầng (chỉ hiện khi có dữ liệu) ===== -->
+    <section id="tu-sach" class="mt-6 scroll-mt-24 hidden">
+      <div class="mb-3 flex items-center justify-between gap-2">
+        <h2 class="text-lg font-bold tracking-tight text-stone-900 dark:text-white">Tủ sách</h2>
+        <span class="text-xs text-stone-400">Truyện bạn theo dõi &amp; đọc dở</span>
+      </div>
+      <div id="shelf-tabs" role="tablist" aria-label="Chọn nhóm trong tủ sách"
+           class="flex gap-1 rounded-full border border-stone-200 bg-white p-1 dark:border-white/10 dark:bg-[#1c1c1c]">
+        <button type="button" role="tab" data-shelf="reading" aria-selected="true"
+                class="rounded-full px-3.5 py-1.5 text-xs font-medium transition text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5">Đang đọc dở</button>
+        <button type="button" role="tab" data-shelf="following" aria-selected="false"
+                class="rounded-full px-3.5 py-1.5 text-xs font-medium transition text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5">Đang theo dõi</button>
+      </div>
+      <div id="shelf" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2" aria-busy="true"><div class="flex animate-pulse items-center gap-3 rounded-xl border border-stone-200 bg-white p-2.5 dark:border-white/10 dark:bg-[#1c1c1c]"><div class="h-20 w-[3.75rem] shrink-0 rounded-lg bg-stone-200 dark:bg-[#262626]"></div><div class="flex-1 space-y-2"><div class="h-3.5 w-2/3 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div></div><div class="h-7 w-16 shrink-0 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div><div class="flex animate-pulse items-center gap-3 rounded-xl border border-stone-200 bg-white p-2.5 dark:border-white/10 dark:bg-[#1c1c1c]"><div class="h-20 w-[3.75rem] shrink-0 rounded-lg bg-stone-200 dark:bg-[#262626]"></div><div class="flex-1 space-y-2"><div class="h-3.5 w-2/3 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div></div><div class="h-7 w-16 shrink-0 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div></div>
+    </section>
+
+    <!-- ===== Tầng 3 — Kho Truyện Chính (lưới + bộ lọc & sắp xếp gọn 1 hàng) ===== -->
+    <div id="danh-sach-truyen" class="mb-8 mt-8 scroll-mt-24">
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-bold tracking-tight text-stone-900 sm:text-2xl dark:text-white">Kho Truyện</h2>
+          <p class="mt-1 text-sm text-stone-500 dark:text-stone-400">Vừa đọc vừa nghe — trải nghiệm truyện theo cách mới</p>
+          <p id="result-meta" class="mt-0.5 text-xs text-stone-400 dark:text-stone-500"><span class="block h-3 w-32 animate-pulse rounded bg-stone-200 dark:bg-[#262626]" aria-hidden="true"></span></p>
+        </div>
+        <!-- Phân trang góc phải: ‹ Trang X / Y › (home.js render) + Xóa bộ lọc -->
+        <div class="flex items-center gap-2">
+          <div id="header-pagination" class="flex items-center gap-1"></div>
+          <button type="button" id="clear-filters" title="Quên hết điều kiện lọc"
+                  class="hidden rounded-full border border-stone-300 px-3 py-1 text-xs font-medium text-stone-600 transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/10 dark:text-stone-300">Xóa bộ lọc</button>
+        </div>
+      </div>
+
+      <!-- Thanh Bộ lọc & Sắp xếp: Thể loại + Trạng thái + Sắp xếp trên cùng 1 hàng (flex-wrap, không tràn ngang) -->
+      <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div id="genre-filter" class="flex flex-wrap items-center gap-1.5"></div>
+        <div class="flex flex-wrap items-center gap-1.5" id="status-filter" role="group" aria-label="Lọc theo trạng thái">
+          <button type="button" data-status="" class="rounded-full border px-3 py-1 text-xs font-medium transition text-stone-600 border-stone-300 hover:bg-stone-100 dark:text-stone-300 dark:border-white/10 dark:hover:bg-white/5">Tất cả</button>
+          <button type="button" data-status="ongoing" class="rounded-full border px-3 py-1 text-xs font-medium transition text-stone-600 border-stone-300 hover:bg-stone-100 dark:text-stone-300 dark:border-white/10 dark:hover:bg-white/5">Đang ra</button>
+          <button type="button" data-status="completed" class="rounded-full border px-3 py-1 text-xs font-medium transition text-stone-600 border-stone-300 hover:bg-stone-100 dark:text-stone-300 dark:border-white/10 dark:hover:bg-white/5">Hoàn thành</button>
+          <button type="button" data-status="paused" class="rounded-full border px-3 py-1 text-xs font-medium transition text-stone-600 border-stone-300 hover:bg-stone-100 dark:text-stone-300 dark:border-white/10 dark:hover:bg-white/5">Tạm dừng</button>
+        </div>
+        <label class="flex items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400">
+          Sắp xếp
+          <select id="sort-select" aria-label="Sắp xếp danh sách"
+                  class="rounded-full border border-stone-300 bg-white px-3 py-1 text-xs font-medium text-stone-700 transition focus:border-[#b85c48] focus:outline-none dark:border-white/10 dark:bg-[#1c1c1c] dark:text-stone-200">
+            <option value="updated">Mới cập nhật</option>
+            <option value="views">Lượt xem cao nhất</option>
+            <option value="rating">Đánh giá sao cao nhất</option>
+            <option value="chapters">Nhiều chương nhất</option>
+          </select>
+        </label>
+      </div>
+
+      <!-- Lưới truyện: card ngang, 2 cột trên desktop (home.js render) -->
+      <div id="story-grid" class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2" aria-busy="true"><div class="flex animate-pulse gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4"><div class="aspect-[3/4] w-28 shrink-0 rounded-xl bg-stone-200 dark:bg-[#262626] sm:w-36"></div><div class="flex-1 space-y-2.5 py-1"><div class="h-4 w-3/4 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-full rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-5/6 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-7 w-24 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div></div><div class="flex animate-pulse gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4"><div class="aspect-[3/4] w-28 shrink-0 rounded-xl bg-stone-200 dark:bg-[#262626] sm:w-36"></div><div class="flex-1 space-y-2.5 py-1"><div class="h-4 w-3/4 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-full rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-5/6 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-7 w-24 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div></div><div class="flex animate-pulse gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4"><div class="aspect-[3/4] w-28 shrink-0 rounded-xl bg-stone-200 dark:bg-[#262626] sm:w-36"></div><div class="flex-1 space-y-2.5 py-1"><div class="h-4 w-3/4 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-full rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-5/6 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-7 w-24 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div></div><div class="flex animate-pulse gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4"><div class="aspect-[3/4] w-28 shrink-0 rounded-xl bg-stone-200 dark:bg-[#262626] sm:w-36"></div><div class="flex-1 space-y-2.5 py-1"><div class="h-4 w-3/4 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-full rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-5/6 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-7 w-24 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div></div></div>
+
+      <nav id="pagination" class="mt-6 flex flex-wrap items-center justify-center gap-2" aria-label="Phân trang"></nav>
+    </div>
+
+    <!-- ===== Tầng 4 — Bảng Xếp Hạng Tài Văn Các ===== -->
+    <section id="leaderboard" class="mt-6 scroll-mt-24">
+      <div class="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-[0.22em] text-[#b85c48]">Cộng đồng Tài Văn Các</p>
+          <h2 class="mt-1 text-xl font-bold tracking-tight text-stone-900 dark:text-white sm:text-2xl">Bảng Xếp Hạng Tài Văn Các</h2>
+          <p class="mt-1 text-sm text-stone-500 dark:text-stone-400">Tác phẩm được yêu thích nhất cộng đồng</p>
+        </div>
+        <div id="leaderboard-tabs" role="tablist" aria-label="Chọn xếp hạng"
+             class="flex gap-1 rounded-full border border-stone-200 bg-white p-1 dark:border-white/10 dark:bg-[#1c1c1c]">
+          <button type="button" role="tab" data-lb="views" aria-selected="true"
+                  class="rounded-full px-3.5 py-1.5 text-xs font-medium transition text-[#b85c48] bg-[#b85c48]/10 shadow-sm">Top Lượt xem</button>
+          <button type="button" role="tab" data-lb="rating" aria-selected="false"
+                  class="rounded-full px-3.5 py-1.5 text-xs font-medium transition text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5">Top Đánh giá cao</button>
+          <button type="button" role="tab" data-lb="newest" aria-selected="false"
+                  class="rounded-full px-3.5 py-1.5 text-xs font-medium transition text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5">Truyện mới nhất</button>
+        </div>
+      </div>
+      <div id="leaderboard-list" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true"><div class="flex animate-pulse items-center gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c]"><div class="h-10 w-10 shrink-0 rounded-full bg-stone-200 dark:bg-[#262626]"></div><div class="flex-1 space-y-2"><div class="h-4 w-2/3 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div></div></div><div class="flex animate-pulse items-center gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c]"><div class="h-10 w-10 shrink-0 rounded-full bg-stone-200 dark:bg-[#262626]"></div><div class="flex-1 space-y-2"><div class="h-4 w-2/3 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div></div></div><div class="flex animate-pulse items-center gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c]"><div class="h-10 w-10 shrink-0 rounded-full bg-stone-200 dark:bg-[#262626]"></div><div class="flex-1 space-y-2"><div class="h-4 w-2/3 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div></div></div></div>
+    </section>
+
+    <!-- ===== Tầng 5 — Góc Tác Giả (di chuyển xuống cuối trang, phía trên Footer) ===== -->
+    <section class="mt-10 scroll-mt-24">
       <div class="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div>
           <p class="text-xs font-semibold uppercase tracking-[0.22em] text-[#b85c48]">Cho người viết</p>
@@ -131,90 +211,6 @@
         </article>
       </div>
     </section>
-
-    <!-- ===== Bảng Xếp Hạng Tài Văn Các ===== -->
-    <section id="leaderboard" class="mt-8 scroll-mt-24">
-      <div class="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p class="text-xs font-semibold uppercase tracking-[0.22em] text-[#b85c48]">Cộng đồng Tài Văn Các</p>
-          <h2 class="mt-1 text-xl font-bold tracking-tight text-stone-900 dark:text-white sm:text-2xl">Bảng Xếp Hạng Tài Văn Các</h2>
-          <p class="mt-1 text-sm text-stone-500 dark:text-stone-400">Tác phẩm được yêu thích nhất cộng đồng</p>
-        </div>
-        <div id="leaderboard-tabs" role="tablist" aria-label="Chọn xếp hạng"
-             class="flex gap-1 rounded-full border border-stone-200 bg-white p-1 dark:border-white/10 dark:bg-[#1c1c1c]">
-          <button type="button" role="tab" data-lb="views" aria-selected="true"
-                  class="rounded-full px-3.5 py-1.5 text-xs font-medium transition text-[#b85c48] bg-[#b85c48]/10 shadow-sm">Top Lượt xem</button>
-          <button type="button" role="tab" data-lb="rating" aria-selected="false"
-                  class="rounded-full px-3.5 py-1.5 text-xs font-medium transition text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5">Top Đánh giá cao</button>
-          <button type="button" role="tab" data-lb="newest" aria-selected="false"
-                  class="rounded-full px-3.5 py-1.5 text-xs font-medium transition text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5">Truyện mới nhất</button>
-        </div>
-      </div>
-      <div id="leaderboard-list" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true"><div class="flex animate-pulse items-center gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c]"><div class="h-10 w-10 shrink-0 rounded-full bg-stone-200 dark:bg-[#262626]"></div><div class="flex-1 space-y-2"><div class="h-4 w-2/3 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div></div></div><div class="flex animate-pulse items-center gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c]"><div class="h-10 w-10 shrink-0 rounded-full bg-stone-200 dark:bg-[#262626]"></div><div class="flex-1 space-y-2"><div class="h-4 w-2/3 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div></div></div><div class="flex animate-pulse items-center gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c]"><div class="h-10 w-10 shrink-0 rounded-full bg-stone-200 dark:bg-[#262626]"></div><div class="flex-1 space-y-2"><div class="h-4 w-2/3 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div></div></div></div>
-    </section>
-
-    <!-- ===== Tủ sách (Theo dõi + Đọc dở — localStorage) ===== -->
-    <section id="tu-sach" class="mt-8 scroll-mt-24">
-      <div class="flex items-center justify-between">
-        <h2 class="text-xl font-bold tracking-tight text-stone-900 dark:text-white">Tủ sách</h2>
-        <span class="text-xs text-stone-400">Truyện bạn theo dõi &amp; đọc dở</span>
-      </div>
-      <div id="shelf" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2" aria-busy="true"><div class="flex animate-pulse items-center gap-3 rounded-xl border border-stone-200 bg-white p-2.5 dark:border-white/10 dark:bg-[#1c1c1c]"><div class="h-20 w-[3.75rem] shrink-0 rounded-lg bg-stone-200 dark:bg-[#262626]"></div><div class="flex-1 space-y-2"><div class="h-3.5 w-2/3 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div></div><div class="h-7 w-16 shrink-0 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div><div class="flex animate-pulse items-center gap-3 rounded-xl border border-stone-200 bg-white p-2.5 dark:border-white/10 dark:bg-[#1c1c1c]"><div class="h-20 w-[3.75rem] shrink-0 rounded-lg bg-stone-200 dark:bg-[#262626]"></div><div class="flex-1 space-y-2"><div class="h-3.5 w-2/3 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div></div><div class="h-7 w-16 shrink-0 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div></div>
-
-    <!-- ===== Danh sách truyện ===== -->
-    <div id="danh-sach-truyen" class="mb-6 mt-10 scroll-mt-24">
-      <div class="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 class="text-xl font-bold tracking-tight text-stone-900 sm:text-2xl dark:text-white">Danh sách truyện</h2>
-          <p class="mt-1 text-sm text-stone-500 dark:text-stone-400">Vừa đọc vừa nghe — trải nghiệm truyện theo cách mới</p>
-          <p id="result-meta" class="mt-0.5 text-xs text-stone-400 dark:text-stone-500"><span class="block h-3 w-32 animate-pulse rounded bg-stone-200 dark:bg-[#262626]" aria-hidden="true"></span></p>
-        </div>
-        <!-- Phân trang góc phải: ‹ Trang X / Y › (home.js render) + Xóa bộ lọc -->
-        <div class="flex items-center gap-2">
-          <div id="header-pagination" class="flex items-center gap-1"></div>
-          <button type="button" id="clear-filters" title="Quên hết điều kiện lọc"
-                  class="hidden rounded-full border border-stone-300 px-3 py-1 text-xs font-medium text-stone-600 transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/10 dark:text-stone-300">Xóa bộ lọc</button>
-        </div>
-      </div>
-      <!-- Ô tìm kiếm chính của trang chủ (home.js: submit + gõ debounce 350ms) -->
-      <form id="search-form" role="search" class="mt-4">
-        <div class="relative mx-auto max-w-md">
-          <svg class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
-          </svg>
-          <input id="search-input" type="search" placeholder="Tìm truyện theo tên hoặc từ khóa..."
-                 aria-label="Tìm truyện"
-                 class="w-full rounded-full border border-stone-300 bg-white py-2.5 pl-10 pr-4 text-sm text-stone-800 transition placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-[#1c1c1c] dark:text-stone-100" />
-        </div>
-      </form>
-      <!-- Bộ lọc thể loại (home.js render chips) -->
-      <div id="genre-filter" class="mt-4 flex flex-wrap gap-2"></div>
-
-      <!-- Bộ lọc nâng cao: Trạng thái + Sắp xếp (flex-wrap, không tràn ngang) -->
-      <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
-        <div class="flex flex-wrap items-center gap-1.5" id="status-filter" role="group" aria-label="Lọc theo trạng thái">
-          <button type="button" data-status="" class="rounded-full border px-3 py-1 text-xs font-medium transition text-stone-600 border-stone-300 hover:bg-stone-100 dark:text-stone-300 dark:border-white/10 dark:hover:bg-white/5">Tất cả</button>
-          <button type="button" data-status="ongoing" class="rounded-full border px-3 py-1 text-xs font-medium transition text-stone-600 border-stone-300 hover:bg-stone-100 dark:text-stone-300 dark:border-white/10 dark:hover:bg-white/5">Đang ra</button>
-          <button type="button" data-status="completed" class="rounded-full border px-3 py-1 text-xs font-medium transition text-stone-600 border-stone-300 hover:bg-stone-100 dark:text-stone-300 dark:border-white/10 dark:hover:bg-white/5">Hoàn thành</button>
-          <button type="button" data-status="paused" class="rounded-full border px-3 py-1 text-xs font-medium transition text-stone-600 border-stone-300 hover:bg-stone-100 dark:text-stone-300 dark:border-white/10 dark:hover:bg-white/5">Tạm dừng</button>
-        </div>
-        <label class="flex items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400">
-          Sắp xếp
-          <select id="sort-select" aria-label="Sắp xếp danh sách"
-                  class="rounded-full border border-stone-300 bg-white px-3 py-1 text-xs font-medium text-stone-700 transition focus:border-[#b85c48] focus:outline-none dark:border-white/10 dark:bg-[#1c1c1c] dark:text-stone-200">
-            <option value="updated">Mới cập nhật</option>
-            <option value="views">Lượt xem cao nhất</option>
-            <option value="rating">Đánh giá sao cao nhất</option>
-            <option value="chapters">Nhiều chương nhất</option>
-          </select>
-        </label>
-      </div>
-    </div>
-
-    <!-- Lưới truyện: card ngang, 2 cột trên desktop -->
-    <div id="story-grid" class="grid grid-cols-1 gap-4 lg:grid-cols-2" aria-busy="true"><div class="flex animate-pulse gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4"><div class="aspect-[3/4] w-28 shrink-0 rounded-xl bg-stone-200 dark:bg-[#262626] sm:w-36"></div><div class="flex-1 space-y-2.5 py-1"><div class="h-4 w-3/4 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-full rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-5/6 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-7 w-24 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div></div><div class="flex animate-pulse gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4"><div class="aspect-[3/4] w-28 shrink-0 rounded-xl bg-stone-200 dark:bg-[#262626] sm:w-36"></div><div class="flex-1 space-y-2.5 py-1"><div class="h-4 w-3/4 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-full rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-5/6 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-7 w-24 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div></div><div class="flex animate-pulse gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4"><div class="aspect-[3/4] w-28 shrink-0 rounded-xl bg-stone-200 dark:bg-[#262626] sm:w-36"></div><div class="flex-1 space-y-2.5 py-1"><div class="h-4 w-3/4 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-full rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-5/6 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-7 w-24 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div></div><div class="flex animate-pulse gap-3 rounded-2xl border border-stone-200 bg-white p-3 dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4"><div class="aspect-[3/4] w-28 shrink-0 rounded-xl bg-stone-200 dark:bg-[#262626] sm:w-36"></div><div class="flex-1 space-y-2.5 py-1"><div class="h-4 w-3/4 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-1/2 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-full rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-3 w-5/6 rounded bg-stone-200 dark:bg-[#262626]"></div><div class="h-7 w-24 rounded-lg bg-stone-200 dark:bg-[#262626]"></div></div></div></div>
-
-    <nav id="pagination" class="mt-8 flex flex-wrap items-center justify-center gap-2" aria-label="Phân trang"></nav>
   </main>
 
   <!-- Footer được render bởi assets/js/layout.js -->
