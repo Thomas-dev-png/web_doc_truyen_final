@@ -16,7 +16,7 @@
 
 import { mountHeader, mountFooter } from './layout.js';
 import { getCurrentUser } from './auth.js';
-import { fetchStories, fetchFirstChapters, fetchMyProfile, fetchStoryRatingsSummary } from './api.js';
+import { fetchStories, fetchFirstChapters, fetchMyProfile, fetchStoryRatingsSummary, fetchActiveEvent } from './api.js';
 import {
   escapeHtml, storyUrl, readUrl, formatViews, formatDate, GENRES,
   getFollows, removeFollow, getReadingProgress, progressInfo, svgIcon,
@@ -25,7 +25,7 @@ import {
 const PAGE_SIZE = 12;
 const SHELF_LIMIT = 4; // mỗi tab tủ sách hiển thị tối đa số thẻ để giữ gọn dọc
 
-const state = { search: '', genre: '', progress: '', sort: 'updated', page: 1, ratings: {}, leaderboard: null, shelfTab: 'reading' };
+const state = { search: '', genre: '', progress: '', sort: 'updated', page: 1, tag: '', ratings: {}, leaderboard: null, shelfTab: 'reading' };
 let leaderboardTab = 'views';
 let requestSeq = 0; // chống response cũ ghi đè response mới khi gõ nhanh
 
@@ -116,6 +116,10 @@ function renderCard(story, firstChapter) {
         <div class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-stone-500 dark:text-stone-400">${meta1}</div>
         <div class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-stone-400 dark:text-stone-500">${meta2}</div>
         <p class="mt-1.5 line-clamp-2 text-sm leading-relaxed text-stone-500 dark:text-stone-400">${escapeHtml(story.description || '')}</p>
+        ${(Array.isArray(story.tags) && story.tags.length) ? `
+          <div class="mt-1.5 flex flex-wrap gap-1.5">
+            ${story.tags.map((t) => `<a href="index.html?tag=${encodeURIComponent(t)}" class="inline-flex items-center gap-1 rounded-full border border-[#f59e0b]/40 px-2.5 py-0.5 text-[11px] font-medium text-amber-600 transition hover:bg-[#f59e0b]/10 dark:text-amber-400" title="Lọc truyện theo tag: ${escapeHtml(t)}">${svgIcon('tag', 'h-2.5 w-2.5')} ${escapeHtml(t)}</a>`).join('')}
+          </div>` : ''}
         <div class="mt-auto flex flex-wrap gap-2 pt-2.5">${cardActions(story, firstChapter)}</div>
       </div>
     </article>`;
@@ -152,12 +156,12 @@ function renderMeta(count, shown) {
   const n = shown ?? count;
   els.meta.textContent = keyword
     ? `Tìm "${keyword}": ${n} kết quả`
-    : `Hiển thị ${n} tác phẩm`;
+    : state.tag ? `Tag \"${state.tag}\": ${n} kết quả` : `Hiển thị ${n} tác phẩm`;
 }
 
 // Nút "Xóa bộ lọc" chỉ hiện khi có ít nhất 1 điều kiện lọc/sắp xếp đang bật
 function renderClearButton() {
-  const active = !!(state.search.trim() || state.genre || state.progress || state.sort !== 'updated');
+  const active = !!(state.search.trim() || state.genre || state.progress || state.tag || state.sort !== 'updated');
   els.clearFilters?.classList.toggle('hidden', !active);
 }
 
@@ -354,6 +358,85 @@ function mergeRatings(stories) {
   });
 }
 
+// Hiển thị chip lọc tag hiện tại (có nút x bỏ lọc)
+export function renderTagFilter() {
+  const wrap = document.getElementById('tag-filter');
+  if (!wrap) return;
+  if (!state.tag) { wrap.innerHTML = ''; return; }
+  wrap.innerHTML = `
+    <div class="inline-flex items-center gap-1.5 rounded-full border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-3 py-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+      ${svgIcon('tag', 'h-3 w-3')} Tag: ${escapeHtml(state.tag)}
+      <button type="button" data-clear-tag aria-label="Bỏ lọc theo tag"
+              class="ml-0.5 inline-flex items-center justify-center rounded-full text-amber-600 transition hover:bg-[#f59e0b]/20 dark:text-amber-400">${svgIcon('x', 'h-3 w-3')}</button>
+    </div>`;
+}
+
+// Đọc tag từ URL (?tag=...) khi vào trang
+export function loadTagFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  state.tag = (params.get('tag') || '').trim();
+}
+
+// ============================================================
+// KHÓ SỰ KIỆN ĐANG DIỄN RA (Event Dashboard)
+// - Chỉ hiển thị khi event enabled === true
+// - Viền vàng #f59e0b; nếu có tag tham gia -> liệt kê truyện gắn tag
+// - Click nút "Xem tất cả" -> lọc trang chủ theo tag sự kiện
+// ============================================================
+
+let activeEventCache = null;
+
+export function renderEventSection(event) {
+  const section = document.getElementById('event-section');
+  if (!section) return;
+  if (!event || event.enabled !== true) {
+    section.innerHTML = '';
+    return;
+  }
+  const tag = (event.tag || '').trim();
+  const stories = (Array.isArray(event.stories) && event.stories.length) ? event.stories : [];
+  const cards = stories.length
+    ? stories.map((st) => renderCard(st)).join('')
+    : `<p class="py-6 text-center text-sm text-stone-500 dark:text-stone-400">Chưa có truyện nào tham gia sự kiện này.</p>`;
+  section.innerHTML = `
+    <div class="rounded-2xl border-2 border-[#f59e0b]/50 bg-gradient-to-br from-[#f59e0b]/5 via-[#f59e0b]/2 to-transparent p-5 shadow-sm dark:from-[#f59e0b]/10 dark:via-[#f59e0b]/5">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center gap-1 rounded-full bg-[#f59e0b] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#121212]">${svgIcon('flag', 'h-3 w-3')} Đang diễn ra</span>
+            <h2 class="text-lg font-bold text-stone-900 dark:text-white">${escapeHtml(event.name || 'Sự kiện đặc biệt')}</h2>
+          </div>
+          ${event.description ? `<p class="mt-1.5 max-w-2xl text-sm leading-relaxed text-stone-600 dark:text-stone-300">${escapeHtml(event.description)}</p>` : ''}
+          <div class="mt-2 flex flex-wrap gap-2 text-xs text-stone-500 dark:text-stone-400">
+            ${event.end_date ? `<span class="inline-flex items-center gap-1">${svgIcon('calendar', 'h-3.5 w-3.5')} Kết thúc: ${escapeHtml(event.end_date)}</span>` : ''}
+            ${event.prize ? `<span class="inline-flex items-center gap-1">${svgIcon('trophy', 'h-3.5 w-3.5')} Phần thưởng: ${escapeHtml(event.prize)}</span>` : ''}
+          </div>
+        </div>
+        ${tag ? `<a href="index.html?tag=${encodeURIComponent(tag)}" class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#f59e0b]/50 bg-[#f59e0b]/10 px-3 py-1.5 text-xs font-semibold text-amber-600 transition hover:bg-[#f59e0b]/20 dark:text-amber-400">${svgIcon('layers', 'h-3.5 w-3.5')} Xem tất cả truyện</a>` : ''}
+      </div>
+      ${tag ? `
+        <div class="mt-4 grid gap-3 sm:grid-cols-2">
+          ${cards}
+        </div>` : ''}
+    </div>`;
+}
+
+export async function loadActiveEventSection() {
+  const section = document.getElementById('event-section');
+  if (!section) return;
+  const { event, error } = await fetchActiveEvent();
+  if (error) { section.innerHTML = ''; return; }
+  if (!event || event.enabled !== true) { section.innerHTML = ''; activeEventCache = null; return; }
+  // Nếu sự kiện có tag -> lấy truyện gắn tag đó để hiển thị
+  if (event.tag && event.tag.trim()) {
+    const { stories } = await fetchStories({ tag: event.tag.trim(), page: 1, pageSize: 4, all: false });
+    activeEventCache = { ...event, stories: stories || [] };
+  } else {
+    activeEventCache = event;
+  }
+  renderEventSection(activeEventCache);
+}
+
 async function loadStories() {
   const seq = ++requestSeq;
   renderLoading();
@@ -369,6 +452,7 @@ async function loadStories() {
       genre: state.genre,
       progress: state.progress,
       sort: state.sort,
+      tag: state.tag,
       page: state.page,
       pageSize: PAGE_SIZE,
       all: wantAll,
@@ -424,6 +508,7 @@ async function loadStories() {
   try {
     renderGrid(enriched, firstChapters);
     renderMeta(count, sorted.length);
+    renderTagFilter();
     renderPagination(state.page, total);
     renderHeaderPagination(state.page, total);
     renderClearButton();
@@ -557,6 +642,7 @@ function syncUrl() {
   const q = new URLSearchParams(location.search);
   if (state.search) q.set('search', state.search); else q.delete('search');
   if (state.genre) q.set('genre', state.genre); else q.delete('genre');
+  if (state.tag) q.set('tag', state.tag); else q.delete('tag');
   if (state.progress) q.set('status', state.progress); else q.delete('status');
   if (state.sort && state.sort !== 'updated') q.set('sort', state.sort); else q.delete('sort');
   const qs = q.toString();
@@ -583,6 +669,7 @@ function setSort(sort) {
 
 function clearFilters() {
   state.search = '';
+  state.tag = '';
   state.genre = '';
   state.progress = '';
   state.sort = 'updated';
@@ -697,6 +784,16 @@ function bindEvents() {
     setSort(e.target.value);
   });
 
+  // Bỏ lọc theo tag
+  document.getElementById('tag-filter')?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-clear-tag]')) {
+      state.tag = '';
+      state.page = 1;
+      syncUrl();
+      loadStories();
+    }
+  });
+
   els.clearFilters?.addEventListener('click', clearFilters);
 
   // Bảng Xếp Hạng: chuyển tab
@@ -725,6 +822,7 @@ async function init() {
   if (['ongoing', 'completed', 'paused'].includes(urlStatus)) state.progress = urlStatus;
   const urlSort = urlParams.get('sort') || '';
   if (['updated', 'views', 'rating', 'chapters'].includes(urlSort)) state.sort = urlSort;
+  loadTagFromUrl();
 
   // Header (có ô tìm kiếm) + footer dùng chung
   await mountHeader({
@@ -754,6 +852,9 @@ async function init() {
   initTetRibbon();
 
   bindEvents();
+
+  // Khó Sự kiện đang diễn ra (chỉ hiển thị khi admin bật)
+  loadActiveEventSection();
 
   // Bảng Xếp Hạng + điểm đánh giá: chạy song song với lượt tải danh sách.
   // Khi điểm đánh giá về sau, merge vào grid (badge sao) và refresh leaderboard.

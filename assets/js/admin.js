@@ -15,10 +15,11 @@ import {
   fetchChapterList, fetchChapterById, createChapter, updateChapter, deleteChapter,
   fetchAllComments, deleteComment,
   uploadCover,
-  fetchVisitLogs, fetchVisitStats, deleteOldVisitLogs,
+  fetchVisitLogs, fetchVisitStats, deleteOldVisitLogs, deleteAllVisitLogs,
   fetchSiteBanner, upsertSiteBanner,
   fetchAllStoriesForAdmin,
   banUser, unbanUser,
+  insertNotification, fetchActiveEvent, upsertActiveEvent,
 } from './api.js';
 import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, renderContentHtml } from './utils.js';
 
@@ -32,11 +33,13 @@ const els = {
   tabComments: document.getElementById('tab-comments'),
   tabVisits: document.getElementById('tab-visits'),
   tabAllStories: document.getElementById('tab-all-stories'),
+  tabEvents: document.getElementById('tab-events'),
   panelAuthors: document.getElementById('panel-authors'),
   panelStories: document.getElementById('panel-stories'),
   panelComments: document.getElementById('panel-comments'),
   panelVisits: document.getElementById('panel-visits'),
   panelAllStories: document.getElementById('panel-all-stories'),
+  panelEvents: document.getElementById('panel-events'),
   authorCount: document.getElementById('author-count'),
 
   // Lịch sử truy cập (chỉ admin)
@@ -44,6 +47,7 @@ const els = {
   visitSearch: document.getElementById('visit-search'),
   visitFilter: document.getElementById('visit-filter'),
   btnCleanVisits: document.getElementById('btn-clean-visits'),
+  btnDeleteAllVisits: document.getElementById('btn-delete-all-visits'),
   visitList: document.getElementById('visit-list'),
 
   // Tất cả truyện (chỉ admin)
@@ -117,6 +121,21 @@ const els = {
   storyStatus: document.getElementById('story-status'),
   storyFormError: document.getElementById('story-form-error'),
   storyCancel: document.getElementById('story-cancel'),
+  storyTags: document.getElementById('story-tags'),
+  storyTagsChips: document.getElementById('story-tags-chips'),
+
+  // Sự kiện (chỉ admin)
+  eventEnabled: document.getElementById('event-enabled'),
+  eventName: document.getElementById('event-name'),
+  eventDescription: document.getElementById('event-description'),
+  eventPrize: document.getElementById('event-prize'),
+  eventEndDate: document.getElementById('event-end-date'),
+  eventTag: document.getElementById('event-tag'),
+  eventSave: document.getElementById('event-save'),
+  eventReset: document.getElementById('event-reset'),
+  eventStatus: document.getElementById('event-status'),
+  eventFormError: document.getElementById('event-form-error'),
+  eventFormOk: document.getElementById('event-form-ok'),
 
   // Ảnh bìa: upload trực tiếp từ máy (bucket 'covers' trên Supabase Storage)
   coverFile: document.getElementById('cover-file'),
@@ -514,9 +533,74 @@ async function saveBanner() {
   toast('Đã lưu cấu hình thông báo toàn trang.');
 }
 
+// ============================================================
+// QUẢN LÝ SỰ KIỆN (Event Dashboard) — chỉ admin
+// - Tab "Quản lý Sự kiện" lưu public.site_settings key 'active_event'
+// - Trang chủ hiển thị khối "Sự Kiện Đang Diễn Ra" khi enabled === true
+// ============================================================
+
+function setEventMessage(msg, type) {
+  const err = els.eventFormError;
+  const ok = els.eventFormOk;
+  if (err) err.classList.toggle('hidden', !(type === 'error' && msg));
+  if (ok) ok.classList.toggle('hidden', !(type === 'ok' && msg));
+  if (err && type === 'error' && msg) err.textContent = msg;
+  if (ok && type === 'ok' && msg) ok.textContent = msg;
+}
+
+async function loadEventForm() {
+  if (!els.eventEnabled) return;
+  setEventMessage('');
+  const { event } = await fetchActiveEvent();
+  if (!event) {
+    els.eventEnabled.checked = false;
+    els.eventName.value = '';
+    els.eventDescription.value = '';
+    els.eventPrize.value = '';
+    els.eventEndDate.value = '';
+    els.eventTag.value = '';
+    els.eventStatus.textContent = 'Chưa có sự kiện.';
+    return;
+  }
+  els.eventEnabled.checked = event.enabled === true;
+  els.eventName.value = event.name || '';
+  els.eventDescription.value = event.description || '';
+  els.eventPrize.value = event.prize || '';
+  els.eventEndDate.value = event.end_date || '';
+  els.eventTag.value = event.tag || '';
+  els.eventStatus.textContent = event.enabled === true
+    ? `Sự kiện đang bật — hiển thị trên Trang chủ.${event.tag ? ` Tag: ${event.tag}.` : ''}`
+    : 'Sự kiện đang tắt.';
+}
+
+async function saveEvent() {
+  if (!els.eventSave) return;
+  setEventMessage('');
+  const payload = {
+    enabled: els.eventEnabled.checked,
+    name: els.eventName.value.trim(),
+    description: els.eventDescription.value.trim(),
+    prize: els.eventPrize.value.trim(),
+    end_date: els.eventEndDate.value.trim(),
+    tag: els.eventTag.value.trim(),
+  };
+  els.eventSave.disabled = true;
+  const { error } = await upsertActiveEvent(payload);
+  els.eventSave.disabled = false;
+  if (error) {
+    setEventMessage(`Lưu sự kiện thất bại: ${error.message}`, 'error');
+    return;
+  }
+  const status = payload.enabled ? 'Sự kiện đã bật — hiện trên Trang chủ.' : 'Sự kiện đã tắt.';
+  setEventMessage(status, 'ok');
+  toast(status);
+  await loadEventForm();
+}
+
 // ------------------------- Tab -------------------------
 
-function setTab(name) {
+export function setTab(name) {
+  // Tab quyền lực (ủy quyền/bình luận/truy cập/tất cả truyện/sự kiện) chỉ dành cho admin
   if (!state.isAdmin && name !== 'stories') name = 'stories';
   const active = 'border-[#b85c48] text-[#b85c48]';
   const inactive = 'border-transparent text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200';
@@ -525,13 +609,17 @@ function setTab(name) {
   els.tabComments.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'comments' ? active : inactive}`;
   els.tabVisits.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'visits' ? active : inactive}`;
   els.tabAllStories.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'all-stories' ? active : inactive}`;
+  els.tabEvents?.classList.toggle('hidden', !state.isAdmin);
+  els.tabEvents.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'events' ? active : inactive}`;
   els.panelAuthors.classList.toggle('hidden', name !== 'authors');
-  els.panelStories.classList.toggle('hidden', name === 'authors' || name === 'comments' || name === 'visits' || name === 'all-stories');
+  els.panelStories.classList.toggle('hidden', name !== 'stories');
   els.panelComments.classList.toggle('hidden', name !== 'comments');
   els.panelVisits.classList.toggle('hidden', name !== 'visits');
   els.panelAllStories.classList.toggle('hidden', name !== 'all-stories');
+  els.panelEvents.classList.toggle('hidden', name !== 'events');
   if (name === 'visits') loadVisits();
   if (name === 'all-stories') loadAllStories();
+  if (name === 'events') loadEventForm();
 }
 
 els.tabAuthors.addEventListener('click', () => setTab('authors'));
@@ -539,6 +627,10 @@ els.tabStories.addEventListener('click', () => setTab('stories'));
 els.tabComments.addEventListener('click', () => setTab('comments'));
 els.tabVisits?.addEventListener('click', () => setTab('visits'));
 els.tabAllStories?.addEventListener('click', () => setTab('all-stories'));
+els.tabEvents?.addEventListener('click', () => setTab('events'));
+
+els.eventSave?.addEventListener('click', saveEvent);
+els.eventReset?.addEventListener('click', loadEventForm);
 
 // ------------------------- KPI thống kê (chỉ admin) -------------------------
 
@@ -753,6 +845,16 @@ els.membersList.addEventListener('click', async (e) => {
     return;
   }
   toast('Đã cập nhật quyền thành viên.');
+  // Chuông thông báo: chúc mừng người vừa được duyệt quyền tác giả
+  if (action === 'approve') {
+    insertNotification({
+      user_id: member.id,
+      story_id: null,
+      type: 'author_approved',
+      title: 'Quyền tác giả đã được duyệt',
+      message: 'Chúc mừng! Bạn đã được duyệt quyền tác giả — bắt đầu sáng tác truyện ngay nào.',
+    });
+  }
   await loadMembers();
 });
 
@@ -900,7 +1002,37 @@ function ensureSelectOption(select, value) {
   select.value = value;
 }
 
-function openStoryModal(story) {
+// ============================================================
+// TAGS (custom tags) — input chip trên form Thêm/Sửa truyện
+// - Dấu phẩy / Enter thêm tag; bấm chip để bỏ
+// - Tối đa 6 tag, trim + chống trùng (normalizeTags trong api.js)
+// ============================================================
+
+export let storyTagsState = [];
+
+function renderStoryTagsChips() {
+  const wrap = els.storyTagsChips;
+  if (!wrap) return;
+  if (!storyTagsState.length) { wrap.innerHTML = ''; return; }
+  wrap.innerHTML = storyTagsState.map((t, i) => `
+    <span class="inline-flex items-center gap-1 rounded-full border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-2.5 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+      ${escapeHtml(t)}
+      <button type="button" data-remove-tag="${i}" aria-label="Bỏ tag ${escapeHtml(t)}"
+              class="inline-flex items-center justify-center rounded-full text-amber-600/70 transition hover:bg-[#f59e0b]/20 dark:text-amber-400/70">${svgIcon('x', 'h-3 w-3')}</button>
+    </span>`).join('');
+}
+
+export function addStoryTag(raw) {
+  const t = String(raw ?? '').trim();
+  if (!t) return;
+  if (storyTagsState.length >= 6) { toast('Tối đa 6 tag / truyện.'); return; }
+  if (storyTagsState.includes(t)) return;
+  storyTagsState.push(t);
+  renderStoryTagsChips();
+}
+
+// 2) prefill tags khi mở modal sửa truyện
+export function openStoryModal(story) {
   els.storyModalTitle.textContent = story ? 'Sửa truyện' : 'Thêm truyện';
   els.storyId.value = story?.id || '';
   els.storyTitle.value = story?.title || '';
@@ -910,6 +1042,11 @@ function openStoryModal(story) {
   ensureSelectOption(els.storyProgress, toProgressValue(story?.progress_status || '')); // map legacy tiếng Việt -> enum DB
   els.storyStatus.value = story?.status || 'published';
   els.storyFormError.classList.add('hidden');
+
+  // Tags: nạp danh sách hiện có
+  storyTagsState = Array.isArray(story?.tags) ? [...story.tags] : [];
+  if (els.storyTags) els.storyTags.value = '';
+  renderStoryTagsChips();
 
   // Ảnh bìa: hiển thị ảnh hiện tại (nếu có); chưa chọn file mới
   resetCoverState(story?.cover_url || '');
@@ -940,6 +1077,7 @@ els.storyForm.addEventListener('submit', async (e) => {
     genre: els.storyGenre.value,
     progress_status: els.storyProgress.value,
     status: els.storyStatus.value,
+    tags: storyTagsState.slice(),
   };
   if (!fields.title.trim()) {
     showFormError(els.storyFormError, 'Vui lòng nhập tiêu đề.');
@@ -981,6 +1119,30 @@ els.storyForm.addEventListener('submit', async (e) => {
 });
 
 els.storyCancel.addEventListener('click', () => closeModal('story-modal'));
+
+// Tags: Enter / dấu phẩy thêm chip; backspace trên trống xoá chip cuối
+els.storyTags?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ',') {
+    e.preventDefault();
+    addStoryTag(els.storyTags.value);
+    els.storyTags.value = '';
+  } else if (e.key === 'Backspace' && !els.storyTags.value && storyTagsState.length) {
+    storyTagsState.pop();
+    renderStoryTagsChips();
+  }
+});
+els.storyTags?.addEventListener('change', () => {
+  if (els.storyTags.value) {
+    els.storyTags.value.split(/[,\n]/).forEach(addStoryTag);
+    els.storyTags.value = '';
+  }
+});
+els.storyTagsChips?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-remove-tag]');
+  if (!btn) return;
+  storyTagsState.splice(Number(btn.dataset.removeTag), 1);
+  renderStoryTagsChips();
+});
 
 els.storyList.addEventListener('click', async (e) => {
   const chaptersBtn = e.target.closest('button[data-chapters]');
@@ -1543,6 +1705,21 @@ els.btnCleanVisits?.addEventListener('click', async () => {
   toast('Đã dọn dẹp log cũ (> 7 ngày).');
   await loadVisits();
 });
+
+// Xóa TẤT CẢ log truy cập — xác nhận rõ + làm mới KPI + danh sách
+els.btnDeleteAllVisits?.addEventListener('click', async () => {
+  if (!(await confirmAction('Xóa TOÀN BỘ log truy cập? Hành động này không thể hoàn tác và sẽ làm trống bảng thống kê.'))) return;
+  els.btnDeleteAllVisits.disabled = true;
+  const { error } = await deleteAllVisitLogs();
+  els.btnDeleteAllVisits.disabled = false;
+  if (error) {
+    toast(`Lỗi xóa log: ${error.message}`, 'error');
+    return;
+  }
+  toast('Đã xóa toàn bộ log truy cập.');
+  await loadVisits(); // làm mới cả KPI (fetchVisitStats) và danh sách
+});
+
 els.btnRefreshAllStories?.addEventListener('click', loadAllStories);
 
 // ----- Handler: Tất cả truyện (chỉ admin) -----
@@ -1635,7 +1812,7 @@ async function init() {
     // KPI hệ thống, danh sách online, các tab quyền lực (Ủy quyền/Bình luận/
     // Lịch sử truy cập/Tất cả truyện) và thanh tab. Chỉ còn giao diện
     // "Tác phẩm của tôi" hiển thị trực tiếp — tuyệt đối không thấy tab Admin.
-    [els.tabAuthors, els.tabComments, els.tabVisits, els.tabAllStories,
+    [els.tabAuthors, els.tabComments, els.tabVisits, els.tabAllStories, els.tabEvents,
      els.panelAuthors, els.panelComments, els.panelVisits, els.panelAllStories,
      els.adminStats, els.onlinePanel, els.bannerPanel,
      document.getElementById('admin-tabs')]

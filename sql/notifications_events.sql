@@ -1,0 +1,73 @@
+-- ============================================================
+-- sql/notifications_events.sql — Chuông thông báo + Sự kiện tùy chỉnh
+-- Chạy 1 lần trong Supabase → SQL Editor.
+-- Bổ sung cho mục 4.8 (Thông báo Chuông) + 4.9 (Sự kiện tùy chỉnh) trong quytrinh.md.
+-- Lưu ý: bảng site_settings đã tạo ở sql/visit_logs_site_settings.sql.
+-- ============================================================
+
+-- 1) Bảng notifications — thông báo cộng đồng (chuông header)
+create table if not exists public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  story_id uuid references public.stories(id) on delete cascade,
+  type text not null default 'comment'
+    check (type in ('comment', 'rating', 'author_approved')),
+  title text not null,
+  message text not null,
+  is_read boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists notifications_user_created_idx
+  on public.notifications (user_id, created_at desc);
+create index if not exists notifications_user_read_idx
+  on public.notifications (user_id, is_read);
+
+alter table public.notifications enable row level security;
+
+-- 2) Ai cũng được INSERT (client tạo thông báo ở 3 sự kiện: bình luận,
+--    đánh giá sao, duyệt tác giả). Không cho update/delete ngoài chính chủ.
+drop policy if exists notifications_insert_public on public.notifications;
+create policy notifications_insert_public on public.notifications
+  for insert with check (true);
+
+-- 3) Đọc: chính chủ hoặc admin (RLS select own/admin)
+drop policy if exists notifications_select_own on public.notifications;
+create policy notifications_select_own on public.notifications
+  for select using (auth.uid() = user_id or public.is_admin());
+
+-- 4) Đánh dấu đã đọc: chỉ chính chủ (is_read = true)
+drop policy if exists notifications_update_own_read on public.notifications;
+create policy notifications_update_own_read on public.notifications
+  for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- 5) Xóa: chính chủ hoặc admin
+drop policy if exists notifications_delete_owner_or_admin on public.notifications;
+create policy notifications_delete_owner_or_admin on public.notifications
+  for delete using (user_id = auth.uid() or public.is_admin());
+
+-- ============================================================
+-- site_settings: key 'active_event' — cấu hình sự kiện tùy chỉnh
+-- (bảng site_settings đã có policy: select public, write admin)
+-- value JSON = {
+--   "enabled": true,
+--   "name": "Đua Top Tác Giả Tuần",
+--   "description": "Thể lệ sự kiện...",
+--   "prize": "Phần thưởng...",
+--   "end_date": "2027-01-31",
+--   "tag": "EventTuan1"   -- tag tham gia (tùy chọn)
+-- }
+-- ============================================================
+
+-- ============================================================
+-- Ghi chú:
+-- - Nếu hàm public.is_admin() chưa có, tạo trước:
+--   create or replace function public.is_admin() returns boolean
+--     language sql security definer as $$
+--     select exists (select 1 from public.profiles p
+--                   where p.id = auth.uid() and p.role = 'admin');
+--   $$;
+-- - Cột tags (TEXT[]) trên public.stories: đã có theo yêu cầu —
+--   nếu DB chưa có, chạy:
+--   alter table public.stories add column if not exists tags text[] default '{}';
+-- - Tag được ghi ở client đã trim + chống trùng + tối đa 6 tag/truyện.

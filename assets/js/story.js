@@ -18,6 +18,7 @@ import {
   fetchComments, createComment, deleteComment,
   fetchStoryRatings, upsertStoryRating, summarizeRatings,
   fetchProfilesByIds,
+  insertNotification,
 } from './api.js';
 import {
   escapeHtml, readUrl, formatViews, timeAgo, progressInfo, toProgressValue, formatDate, svgIcon,
@@ -93,9 +94,12 @@ function renderStory(story, chapters) {
     ? `<span class="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-700 dark:text-amber-400">Chưa công bố</span>`
     : '';
 
+  // Tags: thể loại gốc + tag tự tạo (chip với border vàng khi là tag sự kiện)
+  const userTags = Array.isArray(story.tags) ? story.tags : [];
   const tags = [
     progressTag(story.progress_status),
     story.genre ? `<span class="inline-flex items-center gap-1.5 rounded-full border border-stone-300 px-3 py-1 text-xs font-medium text-stone-600 dark:border-white/10 dark:text-stone-300">${svgIcon('tag', 'h-3 w-3')} ${escapeHtml(story.genre)}</span>` : '',
+    ...userTags.map((t) => `<a href="index.html?tag=${encodeURIComponent(t)}" class="inline-flex items-center gap-1 rounded-full border border-[#f59e0b]/40 px-2.5 py-1 text-xs font-medium text-amber-600 transition hover:bg-[#f59e0b]/10 dark:text-amber-400" title="Lọc truyện theo tag: ${escapeHtml(t)}">${svgIcon('tag', 'h-3 w-3')} ${escapeHtml(t)}</a>`),
     statusBadge,
   ].filter(Boolean).join('');
 
@@ -431,6 +435,17 @@ async function handleRateClick(value) {
   } else {
     ratingState.notice = `Đã lưu đánh giá ${value} sao. Cảm ơn bạn!`;
     ratingState.noticeIsError = false;
+
+    // Chuông thông báo: tác giả được thông báo điểm sao mới (tránh tự thông báo)
+    if (storyData.story && storyData.story.author_id && userId !== storyData.story.author_id) {
+      insertNotification({
+        user_id: storyData.story.author_id,
+        story_id: storyId,
+        type: 'rating',
+        title: 'Truyện của bạn được đánh giá',
+        message: `Có người vừa đánh giá ${value} sao cho "${(storyData.story.title || 'truyện của bạn').slice(0, 40)}".`,
+      });
+    }
   }
   renderRating();
 }
@@ -667,6 +682,18 @@ els.comments?.addEventListener('submit', async (e) => {
     return;
   }
   if (input) input.value = '';
+
+  // Chuông thông báo: thông báo tác giả khi có bình luận mới
+  // (tránh tự thông báo khi tác giả tự bình luận truyện của mình)
+  if (storyData.story && storyData.story.author_id && commentState.user.id !== storyData.story.author_id) {
+    insertNotification({
+      user_id: storyData.story.author_id,
+      story_id: storyId,
+      type: 'comment',
+      title: 'Có bình luận mới',
+      message: content.length > 80 ? `${content.slice(0, 80)}…` : content,
+    });
+  }
   await loadComments();
 });
 

@@ -36,7 +36,7 @@ function withTimeout(promise, label = 'Truy vấn') {
 const STORY_COLS =
   'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views';
 
-export async function fetchStories({ search = '', genre = '', progress = '', sort = '', page = 1, pageSize = 12, all = false } = {}) {
+export async function fetchStories({ search = '', genre = '', progress = '', tag = '', sort = '', page = 1, pageSize = 12, all = false } = {}) {
   const limit = all ? 60 : pageSize;
   const from = (page - 1) * limit;
   const to = from + limit - 1;
@@ -54,6 +54,13 @@ export async function fetchStories({ search = '', genre = '', progress = '', sor
 
     // Trạng thái tiến độ: ongoing / completed / paused (giá trị enum tiếng Anh)
     if (progress) query = query.in('progress_status', [progress]);
+
+    // Lọc theo tag tự do (TEXT[]): PostgREST over — chỉ lọc khi có tag
+    // hợp lệ (đã trim, loại ký tự đặc biệt nguy hiểm).
+    if (tag) {
+      const safeTag = String(tag).trim().replace(/[%_\\]/g, '');
+      if (safeTag) query = query.over('tags', `eq.${safeTag}`);
+    }
 
     // Sắp xếp server-side: Mới cập nhật / Lượt xem cao nhất / Nhiều chương nhất
     let ordered = query;
@@ -182,6 +189,20 @@ const PROGRESS_WARNING = 'Truyện đã lưu nhưng "Tình trạng" bị bỏ tr
 
 // Map mọi giá trị (kể cả legacy tiếng Việt) về enum tiếng Anh của DB;
 // không nhận diện được / chuỗi rỗng -> NULL (CHECK luôn chấp nhận NULL).
+// Chuẩn hóa danh sách tag tự do: split theo dấu phẩy (,/,), trim,
+// chống trùng, loại ký tự đặc biệt, tối đa 6 tag/truyện (yêu cầu Product).
+function normalizeTags(tags) {
+  const raw = Array.isArray(tags) ? tags : String(tags ?? '').split(/[,\uff0c]/);
+  const out = [];
+  for (const t of raw) {
+    const v = String(t ?? '').trim().replace(/[%_\\]/g, '');
+    if (!v) continue;
+    if (!out.includes(v)) out.push(v);
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+
 function normalizeProgress(v) {
   return toProgressValue(v) || null;
 }
@@ -192,7 +213,7 @@ function isProgressCheckError(error) {
 
 export async function createStory({
   title, description, cover_url, status = 'published',
-  author_name = '', genre = '', progress_status = '',
+  author_name = '', genre = '', progress_status = '', tags = [],
 }) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { story: null, error: new Error('Chưa đăng nhập.') };
@@ -205,6 +226,7 @@ export async function createStory({
     author_name: normalizeUnicode(author_name).trim(),
     genre: normalizeUnicode(genre).trim(),
     progress_status: normalizeProgress(progress_status),
+    tags: normalizeTags(tags),
     author_id: user.id, // RLS insert yêu cầu author_id = auth.uid()
   };
   let { data, error } = await supabase.from('stories').insert(payload)
@@ -229,6 +251,7 @@ export async function updateStory(id, fields) {
   if ('author_name' in fields) payload.author_name = normalizeUnicode(fields.author_name).trim();
   if ('genre' in fields) payload.genre = normalizeUnicode(fields.genre).trim();
   if ('progress_status' in fields) payload.progress_status = normalizeProgress(fields.progress_status);
+  if ('tags' in fields) payload.tags = normalizeTags(fields.tags);
 
   let { data, error } = await supabase
     .from('stories')
@@ -688,8 +711,8 @@ export async function fetchVisitLogs({ search = '', filter = 'all', limit = 100 
     .order('created_at', { ascending: false })
     .limit(Math.min(Math.max(limit, 1), 500));
 
-  if (filter === 'member') query = query.is('user_id', 'not.is.null');
-  else if (filter === 'guest') query = query.is('user_id', 'is.null');
+  if (filter === 'member') query = query.not('user_id', 'is', null);
+  else if (filter === 'guest') query = query.is('user_id', null);
 
   if (search) {
     const q = `%${search.trim()}%`;
@@ -713,6 +736,15 @@ export async function deleteOldVisitLogs(days = 7) {
     .from('visit_logs')
     .delete()
     .lt('created_at', cutoff)
+    .select('id');
+  return { deleted: data ?? [], error };
+}
+
+// Xóa TẤT CẢ log truy cập (chỉ admin — RLS chặn delete). Hành động hủy có xác nhận ở UI.
+export async function deleteAllVisitLogs() {
+  const { data, error } = await supabase
+    .from('visit_logs')
+    .delete()
     .select('id');
   return { deleted: data ?? [], error };
 }
@@ -808,4 +840,91 @@ export async function fetchBanStatus(userId) {
     .eq('id', userId)
     .maybeSingle();
   return { banned: data?.is_banned === true, profile: data, error };
+}
+
+// ============================================================
+// CHƯƠNG THÔNG BÁO (notifications) — Chuông header
+// ============================================================
+
+// Ghi thông báo (fire-and-forget, im lặng: lỗi không ảnh hưởng hành động chính).
+export async function insertNotification({ user_id, story_id = null, type = 'comment', title, message }) {
+  if (!user_id) return null;
+  try {
+    const { error } = await supabase
+      .from('notifications')
+      .insert({ user_id, story_id, type, title, message })
+      .select('id');
+    if (error) console.warn('[notifications] Ghi thông báo thất bại:', error.message);
+  } catch (e) {
+    console.warn('[notifications] Ghi thông báo lỗi:', e);
+  }
+  return null;
+}
+
+// Danh sách thông báo của user (mới nhất lên đầu). RLS chặn người khác.
+export async function fetchNotifications(userId, { limit = 20 } = {}) {
+  const { data, error } = await supabase
+    .from('notifications')
+    .select('id, user_id, story_id, type, title, message, is_read, created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(Math.min(Math.max(limit, 1), 50));
+  return { notifications: data ?? [], error };
+}
+
+// Đánh dấu 1 thông báo đã đọc (RLS: chỉ chính chủ)
+export async function markNotificationRead(id) {
+  const { data, error } = await supabase
+    .from('notifications')
+    .update({ is_read: true })
+    .eq('id', id)
+    .select('id, is_read')
+    .maybeSingle();
+  return { notification: data, error };
+}
+
+// Đánh dấu tất cả thông báo của user đã đọc
+export async function markAllNotificationsRead(userId) {
+  const { data, error } = await supabase
+    .from('notifications')
+    .update({ is_read: true })
+    .eq('user_id', userId)
+    .eq('is_read', false)
+    .select('id, is_read');
+  return { updated: data ?? [], error };
+}
+
+// ============================================================
+// SỰ KIỆN TÙY CHỈNH (site_settings key='active_event')
+// ============================================================
+
+// Đọc cấu hình sự kiện (ai cũng đọc được — RLS select public).
+export async function fetchActiveEvent() {
+  try {
+    const { data, error } = await withTimeout(
+      supabase.from('site_settings').select('value').eq('key', 'active_event').maybeSingle(),
+      'Tải sự kiện',
+    );
+    return { event: data?.value ?? null, error };
+  } catch (e) {
+    return { event: null, error: e };
+  }
+}
+
+// Lưu cấu hình sự kiện (chỉ admin — RLS chặn write).
+export async function upsertActiveEvent({ enabled = false, name = '', description = '', prize = '', end_date = '', tag = '' } = {}) {
+  const value = {
+    enabled: enabled === true,
+    name: String(name ?? '').trim(),
+    description: String(description ?? '').trim(),
+    prize: String(prize ?? '').trim(),
+    end_date: String(end_date ?? '').trim(),
+    tag: String(tag ?? '').trim(),
+  };
+  const { data, error } = await supabase
+    .from('site_settings')
+    .upsert({ key: 'active_event', value, updated_at: new Date().toISOString() }, { onConflict: 'key' })
+    .select('key, value, updated_at')
+    .maybeSingle();
+  return { event: value, saved: data, error };
 }
