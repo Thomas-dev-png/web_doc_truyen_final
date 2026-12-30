@@ -329,6 +329,8 @@ let notifUserId = null;
 let notifList = [];
 let notifUnread = 0;
 let notifPolling = null;
+// Biến cờ cấp module chống gắn trùng sự kiện (thay this./DOM attribute)
+let notifWired = false;
 
 function ensureNotifPopover() {
   let pop = document.getElementById('notif-popover');
@@ -452,8 +454,8 @@ function stopNotifPolling() {
 
 // Bind popover events (1 lần) — dùng delegation trên document
 export function wireNotifPopover() {
-  if (document.dataset.notifWired === '1') return;
-  document.dataset.notifWired = '1';
+  if (notifWired) return;
+  notifWired = true;
 
   document.getElementById('notif-bell')?.addEventListener('click', (e) => {
     e.stopPropagation();
