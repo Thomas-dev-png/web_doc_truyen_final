@@ -18,7 +18,7 @@ import {
   fetchComments, createComment, deleteComment,
   fetchStoryRatings, upsertStoryRating, summarizeRatings,
   fetchProfilesByIds,
-  insertNotification,
+  createNotification,
 } from './api.js';
 import {
   escapeHtml, readUrl, formatViews, timeAgo, progressInfo, toProgressValue, formatDate, svgIcon,
@@ -438,13 +438,14 @@ async function handleRateClick(value) {
 
     // Chuông thông báo: tác giả được thông báo điểm sao mới (tránh tự thông báo)
     if (storyData.story && storyData.story.author_id && userId !== storyData.story.author_id) {
-      insertNotification({
+      const { error: notifError } = await createNotification({
         user_id: storyData.story.author_id,
-        story_id: storyId,
+        story_id: storyData.story.id,
         type: 'rating',
         title: 'Truyện của bạn được đánh giá',
         message: `Có người vừa đánh giá ${value} sao cho "${(storyData.story.title || 'truyện của bạn').slice(0, 40)}".`,
       });
+      if (notifError) console.warn('[story] Ghi thông báo đánh giá sao thất bại:', notifError);
     }
   }
   renderRating();
@@ -686,13 +687,14 @@ els.comments?.addEventListener('submit', async (e) => {
   // Chuông thông báo: thông báo tác giả khi có bình luận mới
   // (tránh tự thông báo khi tác giả tự bình luận truyện của mình)
   if (storyData.story && storyData.story.author_id && commentState.user.id !== storyData.story.author_id) {
-    insertNotification({
+    const { error: notifError } = await createNotification({
       user_id: storyData.story.author_id,
-      story_id: storyId,
+      story_id: storyData.story.id,
       type: 'comment',
       title: 'Có bình luận mới',
       message: content.length > 80 ? `${content.slice(0, 80)}…` : content,
     });
+    if (notifError) console.warn('[story] Ghi thông báo bình luận thất bại:', notifError);
   }
   await loadComments();
 });
