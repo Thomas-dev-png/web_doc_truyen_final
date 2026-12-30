@@ -36,9 +36,10 @@ function withTimeout(promise, label = 'Truy vấn') {
 const STORY_COLS =
   'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views';
 
-export async function fetchStories({ search = '', genre = '', page = 1, pageSize = 12 } = {}) {
-  const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
+export async function fetchStories({ search = '', genre = '', progress = '', sort = '', page = 1, pageSize = 12, all = false } = {}) {
+  const limit = all ? 60 : pageSize;
+  const from = (page - 1) * limit;
+  const to = from + limit - 1;
 
   const buildQuery = (cols) => {
     let query = supabase.from('stories').select(cols, { count: 'exact' }).eq('status', 'published');
@@ -51,7 +52,22 @@ export async function fetchStories({ search = '', genre = '', page = 1, pageSize
     }
     if (genre) query = query.eq('genre', genre);
 
-    return query.order('title', { ascending: true }).range(from, to);
+    // Trạng thái tiến độ: ongoing / completed / paused (giá trị enum tiếng Anh)
+    if (progress) query = query.in('progress_status', [progress]);
+
+    // Sắp xếp server-side: Mới cập nhật / Lượt xem cao nhất / Nhiều chương nhất
+    let ordered = query;
+    if (sort === 'updated') {
+      ordered = query.order('created_at', { ascending: false });
+    } else if (sort === 'views') {
+      ordered = query.order('views', { ascending: false });
+    } else if (sort === 'chapters') {
+      ordered = query.order('chapters,count', { ascending: false });
+    } else {
+      ordered = query.order('title', { ascending: true });
+    }
+
+    return all ? ordered.limit(limit) : ordered.range(from, to);
   };
 
   // Cố gắng lấy đủ: created_at (ngày đăng) + chapters(count) (số chương).
@@ -72,6 +88,35 @@ export async function fetchStories({ search = '', genre = '', page = 1, pageSize
   }
 
   return { stories: data ?? [], count: count ?? 0, error };
+}
+
+// Điểm trung bình + tổng lượt đánh giá từng truyện từ bảng story_ratings
+// (gom nhóm theo story_id). An toàn tuyệt đối: nếu bảng chưa có / trống /
+// lỗi -> trả map rỗng (avgRating = 0, ratingCount = 0), không throw.
+export async function fetchStoryRatingsSummary() {
+  const map = {};
+  try {
+    const { data, error } = await withTimeout(
+      supabase.from('story_ratings').select('story_id, rating'),
+      'Tải điểm đánh giá',
+    );
+    if (error || !data?.length) return { map, error: error || null };
+    for (const row of data) {
+      const id = row.story_id;
+      if (id == null) continue;
+      const cur = map[id] || { sum: 0, count: 0 };
+      cur.sum += Number(row.rating) || 0;
+      cur.count += 1;
+      map[id] = cur;
+    }
+    for (const id of Object.keys(map)) {
+      const cur = map[id];
+      map[id] = { avgRating: cur.count ? cur.sum / cur.count : 0, ratingCount: cur.count };
+    }
+    return { map, error: null };
+  } catch (e) {
+    return { map: {}, error: e };
+  }
 }
 
 // Lấy chương đầu tiên của mỗi truyện trong 1 trang chủ (để nút "Đọc ngay")
