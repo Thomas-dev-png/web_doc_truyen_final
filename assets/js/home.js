@@ -350,12 +350,12 @@ function setGenre(genre) {
 
 function bindEvents() {
   // "Đăng ký làm tác giả": đã đăng nhập -> profile.html (bấm Gửi yêu cầu
-  // tại đó); chưa -> login.html?mode=signup&next=profile.html để sau khi
+  // tại đó); chưa -> login.html?tab=register&next=profile.html để sau khi
   // đăng ký/đăng nhập tự nhảy về trang cá nhân (không vòng về trang chủ).
   els.heroSignup?.addEventListener('click', async (e) => {
     e.preventDefault();
     const user = await getCurrentUser().catch(() => null);
-    window.location.href = user ? 'profile.html' : 'login.html?mode=signup&next=profile.html';
+    window.location.href = user ? 'profile.html' : 'login.html?tab=register&next=profile.html';
   });
 
   els.form.addEventListener('submit', (e) => {
@@ -406,7 +406,7 @@ function bindEvents() {
 async function init() {
   // Đọc từ khóa tìm kiếm + thể loại ban đầu từ URL: index.html?search=...&genre=...
   const urlParams = new URLSearchParams(location.search);
-  const urlSearch = urlParams.get('search') || '';
+  const urlSearch = urlParams.get('search') || urlParams.get('q') || '';
   const urlGenre = urlParams.get('genre') || '';
   if (GENRES.includes(urlGenre)) state.genre = urlGenre;
 
@@ -417,6 +417,12 @@ async function init() {
       state.search = q;
       state.page = 1;
       loadStories();
+      // Cuộn xuống danh sách kết quả khi tìm từ Mobile Menu Drawer
+      setTimeout(() => {
+        const grid = document.getElementById('story-grid');
+        const anchor = document.getElementById('danh-sach-truyen');
+        (grid || anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
     },
   });
   mountFooter();
