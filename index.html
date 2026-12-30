@@ -93,38 +93,62 @@
       <div class="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-[#991b1b]/10 blur-3xl" aria-hidden="true"></div>
       <div class="pointer-events-none absolute -bottom-24 -left-16 h-48 w-48 rounded-full bg-amber-500/10 blur-3xl" aria-hidden="true"></div>
 
-      <!-- Họa tiết cành mai vàng + đèn lồng treo — góc trên bên phải (pointer-events-none, mờ nhẹ, không che chữ) -->
-      <svg class="pointer-events-none absolute -right-2 -top-2 h-32 w-44 shrink-0 opacity-70 sm:-right-4 sm:-top-4 sm:h-40 sm:w-52"
-           viewBox="0 0 220 160" fill="none" aria-hidden="true">
-        <!-- Cành mai vàng cong -->
-        <path d="M8 150 C 46 118, 84 88, 132 40" stroke="#b45309" stroke-width="3.5" stroke-linecap="round" fill="none" opacity="0.9" />
-        <path d="M52 122 L66 112 M78 102 L92 96 M108 74 L122 66" stroke="#b45309" stroke-width="2.5" stroke-linecap="round" fill="none" opacity="0.85" />
-        <!-- Hoa mai vàng dọc cành -->
-        <g fill="#f59e0b" opacity="0.95">
-          <circle cx="46" cy="128" r="7" /><circle cx="60" cy="114" r="7" /><circle cx="84" cy="98" r="7" /><circle cx="106" cy="78" r="7" />
+      <!-- Cụm Đèn lồng đôi + Quạt xếp + Vân mây Á Đông — góc trên bên phải (pointer-events-none, nét mảnh, không che chữ) -->
+      <svg class="pointer-events-none absolute -right-2 -top-2 h-32 w-44 shrink-0 opacity-35 sm:-right-4 sm:-top-4 sm:h-40 sm:w-52"
+           viewBox="0 0 260 170" fill="none" aria-hidden="true">
+        <!-- Quạt xếp xòe nan phía sau cụm đèn -->
+        <g stroke="#f59e0b" stroke-width="1.2" fill="none" stroke-linecap="round">
+          <path d="M 66 156 A 92 92 0 0 1 254 156" opacity="0.8" />
+          <path d="M 66 156 L 118 74" opacity="0.7" />
+          <path d="M 96 156 L 140 66" opacity="0.7" />
+          <path d="M 126 156 L 156 60" opacity="0.7" />
+          <path d="M 156 156 L 170 62" opacity="0.7" />
+          <path d="M 186 156 L 182 68" opacity="0.7" />
+          <path d="M 216 156 L 198 78" opacity="0.7" />
+          <path d="M 246 156 L 224 92" opacity="0.7" />
+          <path d="M 88 132 A 66 66 0 0 1 192 132" opacity="0.5" />
+          <path d="M 104 110 A 44 44 0 0 1 176 110" opacity="0.4" />
         </g>
-        <g fill="#fde68a">
-          <circle cx="46" cy="128" r="2.4" /><circle cx="60" cy="114" r="2.4" /><circle cx="84" cy="98" r="2.4" /><circle cx="106" cy="78" r="2.4" />
+        <!-- Vân mây Á Đông uốn lượn -->
+        <g stroke="#b85c48" stroke-width="1.2" fill="none" stroke-linecap="round" opacity="0.8">
+          <path d="M 34 150 q 0 -13 13 -13 q 4 -9 13 -9 q 11 0 13 11 q 11 -1 11 9" />
+          <path d="M 196 150 q 0 -13 13 -13 q 4 -9 13 -9 q 11 0 13 11 q 11 -1 11 9" />
+          <path d="M 66 158 q 8 -10 20 -10 q 4 -7 12 -7" opacity="0.7" />
+          <path d="M 176 158 q 8 -10 20 -10 q 4 -7 12 -7" opacity="0.7" />
         </g>
-        <!-- Đèn lồng treo góc phải -->
-        <path d="M186 8 L186 26" stroke="#b45309" stroke-width="2" stroke-linecap="round" />
-        <rect x="176" y="24" width="20" height="7" rx="2.5" fill="#f59e0b" />
-        <ellipse cx="186" cy="62" rx="17" ry="22" fill="#f59e0b" opacity="0.85" />
-        <path d="M172 60 a17 22 0 0 1 28 0" stroke="#fde68a" stroke-width="1.8" opacity="0.7" fill="none" />
-        <rect x="176" y="80" width="20" height="7" rx="2.5" fill="#f59e0b" />
-        <path d="M186 87 L186 100" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" />
-        <circle cx="186" cy="103" r="2.4" fill="#f59e0b" />
+        <!-- Đèn lồng đôi treo so le — dây treo thanh mảnh -->
+        <path d="M 108 4 L 108 42" stroke="#f59e0b" stroke-width="1.2" stroke-linecap="round" opacity="0.7" />
+        <path d="M 184 4 L 184 32" stroke="#b85c48" stroke-width="1.2" stroke-linecap="round" opacity="0.7" />
+        <!-- Đèn lồng 1 (trước, thấp hơn, vàng kim) -->
+        <g opacity="0.9">
+          <rect x="96" y="40" width="24" height="7" rx="2" fill="none" stroke="#f59e0b" stroke-width="1.2" />
+          <ellipse cx="108" cy="70" rx="22" ry="28" fill="none" stroke="#f59e0b" stroke-width="1.2" />
+          <path d="M 99 46 L 99 90 M 108 44 L 108 94 M 117 46 L 117 90" stroke="#f59e0b" stroke-width="1.2" opacity="0.75" />
+          <rect x="96" y="92" width="24" height="7" rx="2" fill="none" stroke="#f59e0b" stroke-width="1.2" />
+          <path d="M 108 99 L 108 116" stroke="#b85c48" stroke-width="1.2" />
+          <circle cx="108" cy="119" r="2.4" fill="none" stroke="#b85c48" stroke-width="1.2" />
+        </g>
+        <!-- Đèn lồng 2 (sau, cao hơn, nhỏ, đỏ trầm) -->
+        <g opacity="0.75">
+          <rect x="174" y="28" width="20" height="6" rx="2" fill="none" stroke="#b85c48" stroke-width="1.2" />
+          <ellipse cx="184" cy="56" rx="18" ry="24" fill="none" stroke="#b85c48" stroke-width="1.2" />
+          <path d="M 179 33 L 179 75 M 184 31 L 184 79 M 189 33 L 189 75" stroke="#b85c48" stroke-width="1.2" opacity="0.75" />
+          <rect x="174" y="74" width="20" height="6" rx="2" fill="none" stroke="#b85c48" stroke-width="1.2" />
+          <path d="M 184 80 L 184 94" stroke="#f59e0b" stroke-width="1.2" />
+          <circle cx="184" cy="97" r="2.2" fill="none" stroke="#f59e0b" stroke-width="1.2" />
+        </g>
       </svg>
-      <!-- Góc đối xứng (trái) — cành mai nhỏ hơn, mờ hơn -->
-      <svg class="pointer-events-none absolute -left-2 -top-2 h-24 w-36 shrink-0 opacity-55 sm:-left-4 sm:-top-4 sm:h-28 sm:w-40"
+      <!-- Viền góc cổ điển (corner ornament) — góc trên bên trái, nét mảnh, như trang bìa cổ thư -->
+      <svg class="pointer-events-none absolute -left-2 -top-2 h-24 w-36 shrink-0 opacity-30 sm:-left-4 sm:-top-4 sm:h-28 sm:w-40"
            viewBox="0 0 180 130" fill="none" aria-hidden="true">
-        <path d="M8 122 C 44 92, 82 62, 128 22" stroke="#b45309" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.85" />
-        <path d="M48 96 L60 88 M86 70 L98 62 M118 42 L130 34" stroke="#b45309" stroke-width="2.2" stroke-linecap="round" fill="none" opacity="0.8" />
-        <g fill="#f59e0b" opacity="0.9">
-          <circle cx="40" cy="104" r="6" /><circle cx="64" cy="86" r="6" /><circle cx="92" cy="66" r="6" /><circle cx="120" cy="42" r="6" />
+        <g stroke="#f59e0b" stroke-width="1.2" fill="none" stroke-linecap="round" opacity="0.9">
+          <path d="M 6 6 C 4 50, 44 62, 70 64" />
+          <path d="M 6 6 C 46 4, 56 46, 66 62" />
+          <path d="M 14 14 C 12 44, 42 54, 58 58" opacity="0.6" />
+          <path d="M 22 22 C 38 22, 44 36, 54 44" opacity="0.5" />
         </g>
-        <g fill="#fde68a">
-          <circle cx="40" cy="104" r="2.2" /><circle cx="64" cy="86" r="2.2" /><circle cx="92" cy="66" r="2.2" /><circle cx="120" cy="42" r="2.2" />
+        <g stroke="#b85c48" stroke-width="1.2" fill="none" stroke-linecap="round" opacity="0.8">
+          <path d="M 62 60 q 0 -10 10 -10 q 3 -9 11 -9 q 9 0 11 9 q 9 -1 9 8" />
         </g>
       </svg>
 
@@ -152,6 +176,20 @@
           </a>
         </div>
       </div>
+
+      <!-- Viền góc cổ điển (corner ornament) — góc dưới bên phải -->
+      <svg class="pointer-events-none absolute -bottom-2 -right-2 h-24 w-36 shrink-0 opacity-25 sm:-bottom-4 sm:-right-4 sm:h-28 sm:w-40"
+           viewBox="0 0 180 130" fill="none" aria-hidden="true">
+        <g stroke="#f59e0b" stroke-width="1.2" fill="none" stroke-linecap="round" opacity="0.9" transform="translate(180 130) scale(-1 -1)">
+          <path d="M 6 6 C 4 50, 44 62, 70 64" />
+          <path d="M 6 6 C 46 4, 56 46, 66 62" />
+          <path d="M 14 14 C 12 44, 42 54, 58 58" opacity="0.6" />
+          <path d="M 22 22 C 38 22, 44 36, 54 44" opacity="0.5" />
+        </g>
+        <g stroke="#b85c48" stroke-width="1.2" fill="none" stroke-linecap="round" opacity="0.8" transform="translate(180 130) scale(-1 -1)">
+          <path d="M 62 60 q 0 -10 10 -10 q 3 -9 11 -9 q 9 0 11 9 q 9 -1 9 8" />
+        </g>
+      </svg>
     </section>
 
     <!-- ===== Tầng 2 — Tủ sách cá nhân gọn 1 tầng (chỉ hiện khi có dữ liệu) ===== -->
@@ -205,16 +243,6 @@
             <option value="chapters">Nhiều chương nhất</option>
           </select>
         </label>
-        <!-- Nút bật/tắt hiệu ứng cánh hoa mai rơi -->
-        <button type="button" id="petal-toggle" title="Bật/tắt hiệu ứng hoa mai rơi" aria-label="Bật/tắt hiệu ứng hoa mai rơi" aria-pressed="false"
-                class="inline-flex h-8 w-8 items-center justify-center rounded-full border border-stone-300 text-stone-600 transition hover:border-[#f59e0b] hover:text-[#f59e0b] dark:border-white/10 dark:text-stone-300">
-          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <g fill="currentColor">
-              <circle cx="12" cy="4.5" r="3.6" /><circle cx="17.6" cy="7.6" r="3.6" /><circle cx="15.2" cy="14.4" r="3.6" /><circle cx="8.8" cy="14.4" r="3.6" /><circle cx="6.4" cy="7.6" r="3.6" />
-            </g>
-            <circle cx="12" cy="9.5" r="2.2" fill="#fde68a" />
-          </svg>
-        </button>
       </div>
 
       <!-- Lưới truyện: card ngang, 2 cột trên desktop (home.js render) -->
@@ -305,9 +333,6 @@
 
   <!-- Footer được render bởi assets/js/layout.js -->
   <div id="site-footer"></div>
-
-  <!-- Lớp canvas cánh hoa mai rơi (pointer-events-none, không chặn click, không tràn ngang) -->
-  <canvas id="petal-canvas" class="pointer-events-none fixed inset-0 z-[30] h-full w-full" aria-hidden="true"></canvas>
 
   <noscript>Bật JavaScript để sử dụng trang này.</noscript>
   <script type="module" src="./assets/js/home.js"></script>
