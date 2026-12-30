@@ -274,7 +274,7 @@ function renderRating() {
   }
 
   const avgText = ratingState.count ? ratingState.average.toFixed(1) : '0.0';
-  const starsDisabled = ratingState.loading || ratingState.submitting || !ratingState.available;
+  const starsDisabled = ratingState.loading || ratingState.submitting || !ratingState.available || isRatingBanned();
 
   const hintHtml = ratingState.loading
     ? `<p class="mt-2 text-xs text-stone-400">Đang tải đánh giá…</p>`
@@ -282,7 +282,9 @@ function renderRating() {
       ? `<p class="mt-2 text-xs ${ratingState.noticeIsError ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'}">${escapeHtml(ratingState.notice)}</p>`
       : !ratingState.user
         ? `<p class="mt-2 text-xs text-stone-400"><a href="login.html?next=${encodeURIComponent(`story.html?id=${storyId || ''}`)}" class="font-semibold text-[#b85c48] hover:underline">Đăng nhập</a> để đánh giá truyện này.</p>`
-        : `<p class="mt-2 text-xs text-stone-400">${ratingState.myRating ? `Bạn đã đánh giá ${ratingState.myRating} sao — bấm sao khác để cập nhật.` : 'Di chuột để chọn sao, bấm để gửi đánh giá.'}</p>`;
+        : isRatingBanned()
+          ? `<p class="mt-2 text-xs text-red-500">${svgIcon('lock', 'h-3.5 w-3.5 inline-block align-[-2px]')} Tài khoản của bạn đã bị khóa — không thể đánh giá sao.</p>`
+          : `<p class="mt-2 text-xs text-stone-400">${ratingState.myRating ? `Bạn đã đánh giá ${ratingState.myRating} sao — bấm sao khác để cập nhật.` : 'Di chuột để chọn sao, bấm để gửi đánh giá.'}</p>`;
 
   container.innerHTML = `
     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -339,6 +341,11 @@ els.detail?.addEventListener('mouseout', (e) => {
   }
 });
 
+// Kiểm tra khóa tài khoản cho khu đánh giá sao
+function isRatingBanned() {
+  return ratingState.profile?.is_banned === true;
+}
+
 async function loadRatings() {
   ratingState.loading = true;
   renderRating();
@@ -383,6 +390,13 @@ async function handleRateClick(value) {
   if (!ratingState.user) {
     ratingState.notice = 'Đăng nhập để đánh giá truyện này.';
     ratingState.noticeIsError = false;
+    renderRating();
+    return;
+  }
+  // Tài khoản bị khóa: chặn đánh giá sao với thông báo rõ
+  if (ratingState.profile?.is_banned === true) {
+    ratingState.notice = 'Tài khoản của bạn đã bị khóa — không thể đánh giá sao. Vui lòng liên hệ Quản trị viên.';
+    ratingState.noticeIsError = true;
     renderRating();
     return;
   }
@@ -496,6 +510,22 @@ const commentState = {
 function renderComments() {
   if (!els.comments) return;
 
+  // Tài khoản bị khóa: không cho bình luận, thay khung soạn bằng thông báo rõ
+  const banned = commentState.profile?.is_banned === true;
+  if (banned) {
+    els.comments.innerHTML = `
+      <div class="mb-5 rounded-2xl border border-red-200 bg-red-50 p-4 dark:border-red-900/60 dark:bg-red-950/40">
+        <p class="flex items-center gap-2 text-sm font-medium text-red-700 dark:text-red-400">
+          ${svgIcon('lock', 'h-4 w-4 shrink-0')}
+          Tài khoản của bạn đã bị khóa
+        </p>
+        <p class="mt-1 text-xs text-red-600/80 dark:text-red-400/80">
+          Bạn không thể bình luận hay đánh giá sao trên trang này. Vui lòng liên hệ Quản trị viên để được hỗ trợ.
+        </p>
+      </div>`;
+    return;
+  }
+
   // Khung soạn (đã đăng nhập) / mời đăng nhập (khách)
   const me = commentState.profile || {};
   const meIdentity = formatUserIdentity(me, commentState.user?.email || '');
@@ -599,6 +629,12 @@ function setCommentError(message) {
 els.comments?.addEventListener('submit', async (e) => {
   const form = e.target.closest('#comment-form');
   if (!form || !commentState.user) return;
+  // Tài khoản bị khóa: chặn bình luận với thông báo rõ (nút submit không hiện
+  // vì khung soạn đã được thay bằng thông báo chặn ở renderComments)
+  if (commentState.profile?.is_banned === true) {
+    setCommentError('Tài khoản của bạn đã bị khóa — không thể bình luận.');
+    return;
+  }
   e.preventDefault();
 
   const input = document.getElementById('comment-input');
