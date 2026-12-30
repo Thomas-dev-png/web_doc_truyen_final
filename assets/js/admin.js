@@ -1070,6 +1070,9 @@ function setStorySaving(saving) {
 els.storyForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const id = els.storyId.value;
+  // Tự động gom tag đang gõ dở trong input (không cần Enter/dấu phẩy) trước khi lưu
+  if (els.storyTags && els.storyTags.value.trim()) addStoryTag(els.storyTags.value);
+  if (els.storyTags) els.storyTags.value = '';
   const fields = {
     title: els.storyTitle.value,
     description: els.storyDescription.value,
