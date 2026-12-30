@@ -11,7 +11,7 @@
 
 import { mountHeader, mountFooter } from './layout.js';
 import { getCurrentUser } from './auth.js';
-import { fetchStories, fetchFirstChapters } from './api.js';
+import { fetchStories, fetchFirstChapters, fetchMyProfile } from './api.js';
 import {
   escapeHtml, debounce, storyUrl, readUrl, formatViews, formatDate, GENRES,
   getFollows, removeFollow, getReadingProgress, progressInfo, svgIcon,
@@ -349,13 +349,26 @@ function setGenre(genre) {
 }
 
 function bindEvents() {
-  // "Đăng ký làm tác giả": đã đăng nhập -> profile.html (bấm Gửi yêu cầu
-  // tại đó); chưa -> login.html?tab=register&next=profile.html để sau khi
-  // đăng ký/đăng nhập tự nhảy về trang cá nhân (không vòng về trang chủ).
+  // "Bắt đầu sáng tác": chưa đăng nhập -> login.html?tab=register&next=profile.html;
+  // đã đăng nhập -> admin.html (có quyền quản lý: admin / tác giả đã duyệt)
+  // hoặc profile.html (tác giả đang chờ duyệt).
   els.heroSignup?.addEventListener('click', async (e) => {
     e.preventDefault();
     const user = await getCurrentUser().catch(() => null);
-    window.location.href = user ? 'profile.html' : 'login.html?tab=register&next=profile.html';
+    if (!user) {
+      window.location.href = 'login.html?tab=register&next=profile.html';
+      return;
+    }
+    // Đã đăng nhập: vào Trung tâm Quản lý/Phòng Sáng Tác (có quyền quản lý)
+    // hoặc trang cá nhân tác giả
+    try {
+      const { profile } = await fetchMyProfile(user.id);
+      const canManage = profile?.role === 'admin'
+        || (profile?.role === 'author' && profile?.is_approved === true);
+      window.location.href = canManage ? 'admin.html' : 'profile.html';
+    } catch {
+      window.location.href = 'profile.html';
+    }
   });
 
   els.form.addEventListener('submit', (e) => {
