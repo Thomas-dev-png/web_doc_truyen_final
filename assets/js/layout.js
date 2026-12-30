@@ -42,6 +42,8 @@ const LOGO_SVG = `<svg class="h-9 w-9 shrink-0" viewBox="0 0 48 48" role="img" a
 const ICON_SUN = svgIcon('sun', 'h-4 w-4 dark:hidden');
 const ICON_MOON = svgIcon('moon', 'hidden h-4 w-4 dark:block');
 const ICON_SEARCH = svgIcon('search', 'pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400');
+const ICON_SEARCH_BUTTON = svgIcon('search', 'h-4 w-4');
+const ICON_CHEVRON_DOWN = svgIcon('chevronDown', 'h-3.5 w-3.5');
 const ICON_LOGOUT = svgIcon('logout', 'h-4 w-4');
 const ICON_MENU = svgIcon('menu', 'h-5 w-5');
 const ICON_CLOSE = svgIcon('x', 'h-5 w-5');
@@ -141,19 +143,60 @@ function navItemsHtml(activeGenre) {
   return items.join('');
 }
 
+// Menu Desktop (>=768px): tinh gọn 4 mục — Trang chủ, Tủ sách, dropdown
+// Thể loại ▾ (danh sách thể loại thả xuống), Tự sáng tác.
+function desktopNavHtml(activeGenre) {
+  const item = (href, label, active) =>
+    `<a href="${href}" class="whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition ${active
+      ? 'bg-[#b85c48]/10 font-semibold text-[#b85c48]'
+      : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">${label}</a>`;
+
+  const onIndex = location.pathname.endsWith('index.html') || location.pathname === '/' || location.pathname.endsWith('/');
+  const genres = HEADER_GENRES.filter((g) => g !== 'Tự sáng tác');
+  const genreItems = genres
+    .map((g) => item(`index.html?genre=${encodeURIComponent(g)}`, g, onIndex && activeGenre === g))
+    .join('');
+
+  const genreActive = onIndex && HEADER_GENRES.includes(activeGenre);
+
+  return `
+    <a href="index.html" class="whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition ${onIndex && !activeGenre
+      ? 'bg-[#b85c48]/10 font-semibold text-[#b85c48]'
+      : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">Trang chủ</a>
+    <a href="index.html#tu-sach" class="whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5">Tủ sách</a>
+    <div class="relative">
+      <button type="button" id="genre-dropdown-toggle" aria-label="Chọn thể loại" aria-expanded="false" aria-controls="genre-dropdown"
+              class="whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition ${genreActive
+                ? 'bg-[#b85c48]/10 font-semibold text-[#b85c48]'
+                : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">
+        Thể loại
+        <span class="inline-flex h-3.5 w-3.5">${ICON_CHEVRON_DOWN}</span>
+      </button>
+      <div id="genre-dropdown" role="menu"
+           class="absolute left-0 top-full z-50 mt-1.5 w-52 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-2xl transition-all duration-200
+                  dark:border-white/10 dark:bg-[#161616] hidden">
+        <nav class="flex flex-col gap-0.5">${genreItems}</nav>
+      </div>
+    </div>
+    <a href="index.html?genre=${encodeURIComponent('Tự sáng tác')}"
+       class="whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition ${onIndex && activeGenre === 'Tự sáng tác'
+        ? 'bg-[#b85c48]/10 font-semibold text-[#b85c48]'
+        : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">Tự sáng tác</a>`;
+}
+
 export async function mountHeader(opts = {}) {
   const header = document.getElementById('site-header');
   if (!header) return;
 
-  const { search = false } = opts;
+  const { onSearch } = opts;
 
   const curGenre = new URLSearchParams(location.search).get('genre') || '';
-  const nav = navItemsHtml(curGenre);
+  const nav = desktopNavHtml(curGenre);
 
   header.className =
     'sticky top-0 z-40 border-b border-stone-200/80 bg-white/90 shadow-[0_1px_12px_rgba(0,0,0,0.06)] backdrop-blur-md dark:border-white/10 dark:bg-[#121212]/90 dark:shadow-[0_4px_24px_rgba(0,0,0,0.35)]';
   header.innerHTML = `
-    <div class="mx-auto max-w-6xl px-4">
+    <div class="mx-auto max-w-7xl px-4 sm:px-6">
       <div class="flex h-14 items-center gap-2 sm:gap-3">
         <a href="index.html" class="flex shrink-0 items-center gap-2">
           ${LOGO_SVG}
@@ -164,20 +207,12 @@ export async function mountHeader(opts = {}) {
 
         <div class="flex-1"></div>
 
-        ${
-          search
-            ? `
-        <form id="search-form" class="hidden shrink-0 md:block" role="search">
-          <div class="relative">
-            ${ICON_SEARCH}
-            <input id="search-input" type="search" placeholder="Tìm truyện..."
-                   class="w-44 rounded-full border border-stone-300 bg-stone-100/70 py-1.5 pl-9 pr-3 text-sm text-stone-800 transition
-                          placeholder:text-stone-400 focus:w-56 focus:border-[#b85c48] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40
-                          dark:border-white/10 dark:bg-[#1c1c1c] dark:text-stone-100 dark:focus:bg-[#1c1c1c]" />
-          </div>
-        </form>`
-            : ''
-        }
+        <button type="button" id="search-toggle" aria-label="Tìm truyện" title="Tìm truyện (phím /)"
+                aria-expanded="false" aria-controls="header-search-popover"
+                class="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-200 text-stone-600 shadow-sm transition hover:shadow-md hover:shadow-[#b85c48]/15
+                       hover:bg-stone-100 hover:text-[#b85c48] md:inline-flex dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">
+          ${ICON_SEARCH_BUTTON}
+        </button>
 
         <button type="button" id="theme-toggle" aria-label="Chuyển chế độ sáng/tối" title="Chuyển chế độ sáng/tối"
                 class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-200 text-stone-600 shadow-sm transition hover:shadow-md hover:shadow-[#b85c48]/15
@@ -185,7 +220,7 @@ export async function mountHeader(opts = {}) {
           ${ICON_SUN}${ICON_MOON}
         </button>
 
-        <div id="auth-area" class="flex shrink-0 items-center gap-2 text-sm">Đang tải...</div>
+        <div id="auth-area" class="flex min-w-0 shrink-0 items-center gap-2 text-sm">Đang tải...</div>
 
         <button type="button" id="menu-toggle" aria-label="Mở menu" aria-expanded="false" aria-controls="mobile-menu" title="Menu"
                 class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-200 text-stone-600 shadow-sm transition hover:shadow-md hover:text-[#b85c48] hover:bg-stone-100 md:hidden dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">
@@ -209,19 +244,140 @@ export async function mountHeader(opts = {}) {
   // Presence online: mọi trang đều track (email/khách + trang đang xem)
   trackPresence();
 
-  // Ô tìm kiếm: nếu trang truyền onSearch thì dùng callback; mặc định nhảy về index.html?search=
-  const form = document.getElementById('search-form');
-  if (form) {
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const q = document.getElementById('search-input').value.trim();
-      if (typeof opts.onSearch === 'function') opts.onSearch(q);
-      else window.location.href = 'index.html' + (q ? `?search=${encodeURIComponent(q)}` : '');
-    });
-  }
+  // Thanh tìm kiếm Popover Desktop (thả xuống ngay dưới header)
+  wireSearchPopover(onSearch);
+  // Dropdown Thể loại Desktop
+  wireGenreDropdown();
 
   await renderAuthInto(document.getElementById('auth-area'));
   onAuthStateChange(() => renderAuthInto(document.getElementById('auth-area')));
+}
+
+// ============================================================
+// Thanh tìm kiếm Popover Desktop (Search Toggle)
+// Nút icon kính lúp tròn trên header mở thanh tìm thả xuống ngay dưới
+// header (portal ra body để thoát stacking context của backdrop-blur).
+// Bấm icon hoặc phím "/" mở; Enter lọc (onSearch) hoặc chuyển hướng
+// index.html?q=...; ESC / click ra ngoài đóng.
+// ============================================================
+let searchPopoverOpen = false;
+let searchPopoverWired = false;
+let searchSubmitFn = null;
+
+function ensureSearchPopover() {
+  let pop = document.getElementById('header-search-popover');
+  if (pop) return pop;
+  pop = document.createElement('div');
+  pop.id = 'header-search-popover';
+  pop.className = 'fixed inset-x-0 top-[3.5rem] z-[60] hidden';
+  pop.innerHTML = `
+    <div class="mx-auto w-full max-w-2xl px-4">
+      <form id="header-search-form" role="search">
+        <div class="relative">
+          ${ICON_SEARCH}
+          <input id="header-search-input" type="search" placeholder="Tìm truyện — nhập tên hoặc từ khóa..."
+                 class="w-full rounded-2xl border border-stone-200 bg-white py-3 pl-10 pr-4 text-sm text-stone-800 shadow-2xl transition
+                        placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40
+                        dark:border-white/10 dark:bg-[#161616] dark:text-stone-100 dark:shadow-[0_12px_40px_rgba(0,0,0,0.55)]" />
+        </div>
+      </form>
+    </div>`;
+  document.body.appendChild(pop);
+  return pop;
+}
+
+function openSearchPopover() {
+  if (searchPopoverOpen) return;
+  const pop = ensureSearchPopover();
+  pop.classList.remove('hidden');
+  searchPopoverOpen = true;
+  document.getElementById('search-toggle')?.setAttribute('aria-expanded', 'true');
+  const input = pop.querySelector('#header-search-input');
+  if (input) {
+    input.value = '';
+    setTimeout(() => input.focus(), 20);
+  }
+}
+
+function closeSearchPopover() {
+  const pop = document.getElementById('header-search-popover');
+  if (!pop || pop.classList.contains('hidden') || !searchPopoverOpen) return;
+  pop.classList.add('hidden');
+  searchPopoverOpen = false;
+  document.getElementById('search-toggle')?.setAttribute('aria-expanded', 'false');
+}
+
+function wireSearchPopover(onSearch) {
+  // Lưu callback submit hiện tại (submit handler bind 1 lần, đọc biến này)
+  searchSubmitFn = onSearch;
+
+  // Nút toggle mở/đóng
+  document.getElementById('search-toggle')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    searchPopoverOpen ? closeSearchPopover() : openSearchPopover();
+  });
+
+  // Submit: Enter trong ô — home dùng onSearch, trang khác chuyển hướng ?q=
+  const pop = ensureSearchPopover();
+  const form = pop.querySelector('#header-search-form');
+  if (form && !form.dataset.bound) {
+    form.dataset.bound = '1';
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = pop.querySelector('#header-search-input').value.trim();
+      if (typeof searchSubmitFn === 'function') searchSubmitFn(q);
+      else window.location.href = 'index.html' + (q ? `?q=${encodeURIComponent(q)}` : '');
+      closeSearchPopover();
+    });
+  }
+
+  // Wiring toàn cục (chỉ 1 lần): "/" mở, ESC đóng, click ngoài đóng
+  if (searchPopoverWired) return;
+  searchPopoverWired = true;
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && searchPopoverOpen) {
+      closeSearchPopover();
+      return;
+    }
+    if (e.key === '/' && !searchPopoverOpen) {
+      const t = e.target;
+      const tag = (t && t.tagName ? t.tagName : '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || (t && t.isContentEditable)) return;
+      e.preventDefault();
+      openSearchPopover();
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (!searchPopoverOpen) return;
+    const popEl = document.getElementById('header-search-popover');
+    const toggle = document.getElementById('search-toggle');
+    if (popEl && !popEl.contains(e.target) && !(toggle && toggle.contains(e.target))) {
+      closeSearchPopover();
+    }
+  });
+}
+
+// Dropdown Thể loại Desktop — click toggle mở/đóng, click ngoài/ESC đóng
+function wireGenreDropdown() {
+  const toggle = document.getElementById('genre-dropdown-toggle');
+  const panel = document.getElementById('genre-dropdown');
+  if (!toggle || !panel) return;
+  const setOpen = (open) => {
+    panel.classList.toggle('hidden', !open);
+    toggle.setAttribute('aria-expanded', String(open));
+  };
+  toggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setOpen(panel.classList.contains('hidden'));
+  });
+  document.addEventListener('click', (e) => {
+    if (panel.classList.contains('hidden')) return;
+    if (panel.contains(e.target) || toggle.contains(e.target)) return;
+    setOpen(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !panel.classList.contains('hidden')) setOpen(false);
+  });
 }
 
 async function renderAuthInto(container) {
@@ -255,14 +411,14 @@ async function renderAuthInto(container) {
   // Mobile (<768px): chỉ avatar thu gọn; desktop: badge + avatar + tên + đăng xuất
   container.innerHTML = `
     ${isAdmin
-      ? `<a href="admin.html" class="hidden items-center gap-1 rounded-full border border-amber-300/80 bg-[#b85c48] px-3 py-1.5 font-semibold text-white shadow-[0_3px_14px_rgba(245,158,11,0.4)] ring-1 ring-amber-200/40 transition hover:bg-[#a04f3d] md:inline-flex">${svgIcon('crown', 'h-3.5 w-3.5')} ADMIN</a>`
+      ? `<a href="admin.html" class="hidden items-center gap-1 rounded-full border border-amber-300/80 bg-[#b85c48] px-3 py-1.5 font-semibold text-white shadow-[0_3px_14px_rgba(245,158,11,0.4)] ring-1 ring-amber-200/40 transition hover:bg-[#a04f3d] lg:inline-flex">${svgIcon('crown', 'h-3.5 w-3.5')} ADMIN</a>`
       : canManage
-        ? `<a href="admin.html" class="hidden items-center gap-1 rounded-full bg-[#b85c48] px-3 py-1.5 font-semibold text-white shadow-[0_4px_16px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d] md:inline-flex">${svgIcon('pen', 'h-3.5 w-3.5')} Sáng tác</a>`
+        ? `<a href="admin.html" class="hidden items-center gap-1 rounded-full bg-[#b85c48] px-3 py-1.5 font-semibold text-white shadow-[0_4px_16px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d] lg:inline-flex">${svgIcon('pen', 'h-3.5 w-3.5')} Sáng tác</a>`
         : ''}
     <a href="profile.html" aria-label="Tài khoản" title="Tài khoản (${emailMasked || name})"
        class="flex items-center rounded-full py-1 pl-0.5 pr-2 transition hover:bg-white/5 dark:hover:bg-white/5">
       ${avatarHtml(profile, user.email || '', { size: 'h-8 w-8', ringGold: isAdmin })}
-      <span class="hidden max-w-[7rem] truncate text-sm font-medium text-stone-700 dark:text-stone-200 md:inline">${escapeHtml(name)}</span>
+      <span class="hidden max-w-[7rem] truncate text-sm font-medium text-stone-700 dark:text-stone-200 lg:inline">${escapeHtml(name)}</span>
     </a>
     <button type="button" id="logout-btn" title="Đăng xuất" aria-label="Đăng xuất"
       class="hidden h-9 w-9 items-center justify-center rounded-full border border-stone-200 text-stone-500 transition
