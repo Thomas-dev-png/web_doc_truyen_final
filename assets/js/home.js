@@ -11,7 +11,7 @@
 
 import { mountHeader, mountFooter } from './layout.js';
 import { getCurrentUser } from './auth.js';
-import { fetchStories, fetchFirstChapters, fetchMyProfile } from './api.js';
+import { fetchStories, fetchFirstChapters, fetchMyProfile, fetchStoryRatingsSummary } from './api.js';
 import {
   escapeHtml, debounce, storyUrl, readUrl, formatViews, formatDate, GENRES,
   getFollows, removeFollow, getReadingProgress, progressInfo, svgIcon,
@@ -19,7 +19,8 @@ import {
 
 const PAGE_SIZE = 12;
 
-const state = { search: '', genre: '', page: 1 };
+const state = { search: '', genre: '', progress: '', sort: 'updated', page: 1, ratings: {}, leaderboard: null };
+let leaderboardTab = 'views';
 let requestSeq = 0; // chống response cũ ghi đè response mới khi gõ nhanh
 
 let els = {};
@@ -33,6 +34,11 @@ function cacheEls() {
     form: document.getElementById('search-form'),
     input: document.getElementById('search-input'),
     genreFilter: document.getElementById('genre-filter'),
+    statusFilter: document.getElementById('status-filter'),
+    sortSelect: document.getElementById('sort-select'),
+    clearFilters: document.getElementById('clear-filters'),
+    leaderboardTabs: document.getElementById('leaderboard-tabs'),
+    leaderboardList: document.getElementById('leaderboard-list'),
     shelf: document.getElementById('shelf'),
     heroSignup: document.getElementById('hero-signup'),
   };
@@ -88,6 +94,9 @@ function renderCard(story, firstChapter) {
 
   const meta2 = [
     Number.isInteger(story.chapterCount) ? `<span class="inline-flex items-center gap-1">${svgIcon('layers', 'h-3.5 w-3.5')} ${story.chapterCount} chương</span>` : '',
+    story.ratingCount > 0
+      ? `<span class=\"inline-flex items-center gap-1\" title=\"Điểm đánh giá ${story.ratingCount} lượt\"><span class=\"text-[#f59e0b]\">${svgIcon('star', 'h-3.5 w-3.5')}</span> ${Number(story.avgRating).toFixed(1)} <span class=\"text-stone-400\">(${story.ratingCount})</span></span>`
+      : '',
     story.views != null ? `<span class="inline-flex items-center gap-1">${svgIcon('eye', 'h-3.5 w-3.5')} ${formatViews(story.views)}</span>` : '',
     formatDate(story.created_at) ? `<span class="inline-flex items-center gap-1">${svgIcon('calendar', 'h-3.5 w-3.5')} ${formatDate(story.created_at)}</span>` : '',
   ].filter(Boolean).join('<span class="opacity-40">·</span>');
@@ -137,11 +146,18 @@ function renderLoading() {
     </div>`).join('');
 }
 
-function renderMeta(count) {
+function renderMeta(count, shown) {
   const keyword = state.search.trim();
+  const n = shown ?? count;
   els.meta.textContent = keyword
-    ? `Tìm "${keyword}": ${count} kết quả`
-    : `Tổng ${count} truyện`;
+    ? `Tìm "${keyword}": ${n} kết quả`
+    : `Hiển thị ${n} tác phẩm`;
+}
+
+// Nút "Xóa bộ lọc" chỉ hiện khi có ít nhất 1 điều kiện lọc/sắp xếp đang bật
+function renderClearButton() {
+  const active = !!(state.search.trim() || state.genre || state.progress || state.sort !== 'updated');
+  els.clearFilters?.classList.toggle('hidden', !active);
 }
 
 // ------------------------- Tủ sách -------------------------
@@ -302,13 +318,33 @@ function renderError(message) {
 
 // ------------------------- Dữ liệu -------------------------
 
+// Gắn điểm đánh giá (avgRating / ratingCount) vào từng truyện từ summary
+function mergeRatings(stories) {
+  return stories.map((s) => {
+    const r = state.ratings[s.id];
+    return { ...s, avgRating: r?.avgRating ?? 0, ratingCount: r?.ratingCount ?? 0 };
+  });
+}
+
 async function loadStories() {
   const seq = ++requestSeq;
   renderLoading();
 
+  // Sort "Đánh giá sao cao nhất": không có join trên server — lấy toàn bộ
+  // kết quả phù hợp (tối đa 60) rồi sắp xếp client-side, phân trang trong bộ nhớ.
+  const wantAll = state.sort === 'rating';
+
   let result;
   try {
-    result = await fetchStories({ search: state.search, genre: state.genre, page: state.page, pageSize: PAGE_SIZE });
+    result = await fetchStories({
+      search: state.search,
+      genre: state.genre,
+      progress: state.progress,
+      sort: state.sort,
+      page: state.page,
+      pageSize: PAGE_SIZE,
+      all: wantAll,
+    });
   } catch (e) {
     if (seq !== requestSeq) return;
     renderError(e.message);
@@ -322,15 +358,31 @@ async function loadStories() {
     return;
   }
 
-  const total = Math.max(1, Math.ceil(count / PAGE_SIZE));
-  if (state.page > total) {
-    state.page = total;
-    loadStories();
-    return;
+  let sorted = mergeRatings(stories);
+  let total;
+  if (wantAll) {
+    // Sắp xếp client-side: điểm sao giảm dần, ưu tiên lượt đánh giá nhiều hơn nếu bằng điểm
+    sorted = sorted
+      .slice()
+      .sort((a, b) => (b.avgRating - a.avgRating) || (b.ratingCount - a.ratingCount));
+    total = Math.max(1, sorted.length);
+    if (state.page > total) {
+      state.page = total;
+      loadStories();
+      return;
+    }
+    sorted = sorted.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE);
+  } else {
+    total = Math.max(1, Math.ceil(count / PAGE_SIZE));
+    if (state.page > total) {
+      state.page = total;
+      loadStories();
+      return;
+    }
   }
 
   // Chuẩn bị số chương (huy hiệu) + chương đầu (nút Đọc ngay / Nghe Audio)
-  const enriched = stories.map((s) => ({ ...s, chapterCount: s.chapters?.[0]?.count ?? null }));
+  const enriched = sorted.map((s) => ({ ...s, chapterCount: s.chapters?.[0]?.count ?? null }));
 
   let firstChapters = {};
   try {
@@ -343,9 +395,10 @@ async function loadStories() {
   // không làm mất danh sách truyện — luôn có fallback render tối thiểu.
   try {
     renderGrid(enriched, firstChapters);
-    renderMeta(count);
+    renderMeta(count, sorted.length);
     renderPagination(state.page, total);
     renderHeaderPagination(state.page, total);
+    renderClearButton();
   } catch (uiErr) {
     console.warn('[home] render danh sách lỗi, dùng fallback:', uiErr);
     try {
@@ -361,15 +414,166 @@ async function loadStories() {
   }
 }
 
-// Fallback render tối thiểu khi renderCard/phân trang bị lỗi — vẫn hiển thị
-// danh sách truyện để người dùng không bị kẹt khung xương.
-function renderGridFallback(stories) {
-  els.grid.innerHTML = stories.map((s) => `
-    <article class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
-      <a href="${storyUrl(s)}" class="font-semibold text-stone-900 hover:text-[#b85c48] dark:text-white">${escapeHtml(s.title || 'Truyện')}</a>
-      <p class="mt-1 text-sm text-stone-500 dark:text-stone-400">${escapeHtml([s.author_name, s.genre].filter(Boolean).join(' · ') || 'Tác phẩm')}</p>
-    </article>`).join('');
+// ------------------------- Bảng Xếp Hạng Tài Văn Các -------------------------
+// 3 tab: Top Lượt xem (views desc) / Top Đánh giá cao (avgRating desc,
+// ưu tiên ratingCount cao hơn nếu bằng điểm) / Truyện mới nhất
+// (created_at desc). Top 6, hạng 1-3 có huy hiệu vàng/bạc/đồng.
+
+function leaderboardRankClass(rank) {
+  if (rank === 1) return 'bg-[#f59e0b] text-stone-900';
+  if (rank === 2) return 'bg-[#cbd5e1] text-stone-900';
+  if (rank === 3) return 'bg-[#d97706] text-white';
+  return 'bg-stone-200 text-stone-600 dark:bg-white/10 dark:text-stone-300';
 }
+
+
+function leaderboardItemHtml(story, rank, metricHtml) {
+  return `
+    <a href="${storyUrl(story.id)}" class="flex items-center gap-3 rounded-2xl border border-stone-200 bg-white p-3 shadow-sm transition hover:border-[#b85c48]/40 hover:shadow-md dark:border-white/10 dark:bg-[#1c1c1c]">
+      <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${leaderboardRankClass(rank)}">${rank}</span>
+      <span class="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">${coverHtml(story)}</span>
+      <span class="min-w-0 flex-1">
+        <span class="block truncate font-semibold text-stone-900 transition hover:text-[#b85c48] dark:text-white">${escapeHtml(story.title || 'Truyện')}</span>
+        <span class="mt-0.5 block truncate text-xs text-stone-500 dark:text-stone-400">${escapeHtml(story.author_name || 'Đang cập nhật')}</span>
+      </span>
+      <span class="shrink-0 text-xs font-semibold text-stone-500 dark:text-stone-400">${metricHtml}</span>
+    </a>`;
+}
+
+
+function leaderboardMetricHtml(list, story) {
+  if (list === 'views') return `${formatViews(story.views ?? 0)} lượt xem`;
+  if (list === 'rating') {
+    return story.ratingCount > 0
+      ? `<span class="inline-flex items-center gap-1"><span class="text-[#f59e0b]">${svgIcon('star', 'h-3.5 w-3.5')}</span> ${Number(story.avgRating).toFixed(1)} <span class="font-normal text-stone-400">(${story.ratingCount})</span></span>`
+      : 'Chưa đánh giá';
+  }
+  return Number.isInteger(story.chapterCount) ? `${story.chapterCount} chương` : '—';
+}
+
+
+async function loadLeaderboard() {
+  if (!els.leaderboardList) return;
+  try {
+    const [viewsRes, newestRes, poolRes] = await Promise.allSettled([
+      fetchStories({ sort: 'views', pageSize: 6 }),
+      fetchStories({ sort: 'updated', pageSize: 6 }),
+      fetchStories({ sort: 'views', pageSize: 30 }), // pool để xếp Top Đánh giá cao client-side
+    ]);
+    const toList = (r) => (r.status === 'fulfilled' && !r.value?.error) ? mergeRatings(r.value.stories) : [];
+    const viewsList = toList(viewsRes);
+    const newestList = toList(newestRes);
+    const pool = toList(poolRes);
+    const ratingList = pool
+      .slice()
+      .sort((a, b) => (b.avgRating - a.avgRating) || (b.ratingCount - a.ratingCount))
+      .slice(0, 6);
+    state.leaderboard = { views: viewsList, rating: ratingList, newest: newestList };
+    renderLeaderboard(leaderboardTab);
+  } catch (e) {
+    console.warn('[home] leaderboard lỗi:', e);
+    renderLeaderboardEmpty();
+  }
+}
+
+
+function renderLeaderboard(tab) {
+  leaderboardTab = tab;
+  els.leaderboardTabs?.querySelectorAll('button[data-lb]').forEach((btn) => {
+    const on = btn.dataset.lb === tab;
+    btn.setAttribute('aria-selected', String(on));
+    btn.classList.toggle('bg-[#b85c48]/10', on);
+    btn.classList.toggle('text-[#b85c48]', on);
+    btn.classList.toggle('text-stone-600', !on);
+    btn.classList.toggle('dark:text-stone-300', !on);
+    btn.classList.toggle('hover:bg-stone-100', !on);
+    btn.classList.toggle('dark:hover:bg-white/5', !on);
+  });
+  const list = state.leaderboard?.[tab] || [];
+  if (!list.length) { renderLeaderboardEmpty(); return; }
+  els.leaderboardList.setAttribute('aria-busy', 'false');
+  els.leaderboardList.innerHTML = list
+    .map((story, i) => leaderboardItemHtml(story, i + 1, leaderboardMetricHtml(tab, story)))
+    .join('');
+}
+
+
+function renderLeaderboardEmpty() {
+  els.leaderboardList?.setAttribute('aria-busy', 'false');
+  els.leaderboardList.innerHTML = `
+    <div class="col-span-full flex flex-col items-center gap-2 py-10 text-center">
+      ${svgIcon('layers', 'h-10 w-10 opacity-40')}
+      <p class="font-medium text-stone-500 dark:text-stone-400">Chưa có tác phẩm để xếp hạng.</p>
+      <p class="text-sm text-stone-400 dark:text-stone-500">Hãy là người đầu tiên đăng truyện lên Tài Văn Các.</p>
+    </div>`;
+}
+
+
+// ------------------------- Bộ lọc nâng cao (trạng thái + sắp xếp) -------------------------
+
+function renderStatusFilter() {
+  if (!els.statusFilter) return;
+  els.statusFilter.querySelectorAll('button[data-status]').forEach((btn) => {
+    const on = (btn.dataset.status || '') === state.progress;
+    btn.classList.toggle('border-[#b85c48]', on);
+    btn.classList.toggle('bg-[#b85c48]', on);
+    btn.classList.toggle('text-white', on);
+    btn.classList.toggle('text-stone-600', !on);
+    btn.classList.toggle('dark:text-stone-300', !on);
+  });
+}
+
+
+// Đồng bộ URL (search/genre/status/sort) để chia sẻ / F5 giữ đúng bộ lọc
+function syncUrl() {
+  const q = new URLSearchParams(location.search);
+  if (state.search) q.set('search', state.search); else q.delete('search');
+  if (state.genre) q.set('genre', state.genre); else q.delete('genre');
+  if (state.progress) q.set('status', state.progress); else q.delete('status');
+  if (state.sort && state.sort !== 'updated') q.set('sort', state.sort); else q.delete('sort');
+  const qs = q.toString();
+  history.replaceState(null, '', 'index.html' + (qs ? `?${qs}` : ''));
+}
+
+
+function setStatus(status) {
+  state.progress = status;
+  state.page = 1;
+  syncUrl();
+  renderStatusFilter();
+  loadStories();
+}
+
+
+function setSort(sort) {
+  state.sort = sort;
+  state.page = 1;
+  syncUrl();
+  loadStories();
+}
+
+
+function clearFilters() {
+  state.search = '';
+  state.genre = '';
+  state.progress = '';
+  state.sort = 'updated';
+  state.page = 1;
+  if (els.input) els.input.value = '';
+  syncUrl();
+  renderGenreChips();
+  renderStatusFilter();
+  if (els.sortSelect) els.sortSelect.value = 'updated';
+  loadStories();
+}
+
+
+function setLeaderboardTab(tab) {
+  if (!['views', 'rating', 'newest'].includes(tab)) return;
+  if (state.leaderboard) renderLeaderboard(tab);
+  else { leaderboardTab = tab; loadLeaderboard(); }
+}
+
 
 // ------------------------- Sự kiện & khởi động -------------------------
 
@@ -446,6 +650,26 @@ function bindEvents() {
     setGenre(btn.dataset.genre);
   });
 
+  // Bộ lọc nâng cao: Trạng thái + Sắp xếp + Xóa bộ lọc
+  els.statusFilter?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-status]');
+    if (!btn) return;
+    setStatus(btn.dataset.status || '');
+  });
+
+  els.sortSelect?.addEventListener('change', (e) => {
+    setSort(e.target.value);
+  });
+
+  els.clearFilters?.addEventListener('click', clearFilters);
+
+  // Bảng Xếp Hạng: chuyển tab
+  els.leaderboardTabs?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-lb]');
+    if (!btn) return;
+    setLeaderboardTab(btn.dataset.lb);
+  });
+
   // Tủ sách: bỏ theo dõi
   els.shelf?.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-unfollow]');
@@ -461,6 +685,10 @@ async function init() {
   const urlSearch = urlParams.get('search') || urlParams.get('q') || '';
   const urlGenre = urlParams.get('genre') || '';
   if (GENRES.includes(urlGenre)) state.genre = urlGenre;
+  const urlStatus = urlParams.get('status') || '';
+  if (['ongoing', 'completed', 'paused'].includes(urlStatus)) state.progress = urlStatus;
+  const urlSort = urlParams.get('sort') || '';
+  if (['updated', 'views', 'rating', 'chapters'].includes(urlSort)) state.sort = urlSort;
 
   // Header (có ô tìm kiếm) + footer dùng chung
   await mountHeader({
@@ -481,12 +709,23 @@ async function init() {
 
   cacheEls();
   state.search = urlSearch;
-  if (urlSearch) els.input.value = urlSearch;
+  if (urlSearch && els.input) els.input.value = urlSearch;
+  if (els.sortSelect) els.sortSelect.value = state.sort;
   renderGenreChips();
+  renderStatusFilter();
   renderShelf();
 
   bindEvents();
-  await loadStories();
+
+  // Bảng Xếp Hạng + điểm đánh giá: chạy song song với lượt tải danh sách.
+  // Khi điểm đánh giá về sau, merge vào grid (badge sao) và refresh leaderboard.
+  loadLeaderboard();
+  const [ratingsRes] = await Promise.allSettled([fetchStoryRatingsSummary(), loadStories()]);
+  if (ratingsRes?.status === 'fulfilled' && ratingsRes.value?.map) {
+    state.ratings = ratingsRes.value.map;
+    loadStories();
+    loadLeaderboard();
+  }
 }
 
 init();
