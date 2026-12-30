@@ -11,8 +11,8 @@
 // ============================================================
 
 import { getCurrentUser, onAuthStateChange, signOut } from './auth.js';
-import { fetchMyProfile, recordVisitLog, fetchSiteBanner } from './api.js';
-import { escapeHtml, svgIcon, avatarHtml, formatUserIdentity } from './utils.js';
+import { fetchMyProfile, recordVisitLog, fetchSiteBanner, fetchNotifications, markNotificationRead, markAllNotificationsRead } from './api.js';
+import { escapeHtml, svgIcon, avatarHtml, formatUserIdentity, timeAgo } from './utils.js';
 import { toggleSiteTheme } from './theme.js';
 import { supabase } from './config.js';
 
@@ -46,6 +46,7 @@ const ICON_SEARCH_BUTTON = svgIcon('search', 'h-4 w-4');
 const ICON_CHEVRON_DOWN = svgIcon('chevronDown', 'h-3.5 w-3.5');
 const ICON_LOGOUT = svgIcon('logout', 'h-4 w-4');
 const ICON_MENU = svgIcon('menu', 'h-5 w-5');
+const ICON_BELL = svgIcon('bell', 'h-4 w-4');
 const ICON_CLOSE = svgIcon('x', 'h-5 w-5');
 
 // Menu lọc nhanh (khớp danh sách thể loại trong utils.js GENRES)
@@ -314,6 +315,182 @@ export async function mountGlobalBanner() {
   bannerMounted = true;
 }
 
+// ============================================================
+// CHƯƠNG THÔNG BÁO (Notification Bell) — header toàn trang
+// - Nút icon Chuông SVG (chỉ hiện khi đăng nhập), huy hiệu chấm đỏ/số lượng
+//   khi có thông báo chưa đọc (is_read === false)
+// - Popover danh sách mới nhất lên đầu; click thông báo -> đánh dấu đã đọc
+//   + chuyển thẳng tới trang truyện; nút "Đánh dấu tất cả đã đọc"
+// - Tự refresh nhẹ (focus + interval) để huy hiệu luôn mới
+// ============================================================
+
+let notifOpen = false;
+let notifUserId = null;
+let notifList = [];
+let notifUnread = 0;
+let notifPolling = null;
+
+function ensureNotifPopover() {
+  let pop = document.getElementById('notif-popover');
+  if (pop) return pop;
+  pop = document.createElement('div');
+  pop.id = 'notif-popover';
+  pop.className = 'fixed inset-x-0 top-[3.5rem] z-[65] hidden';
+  pop.innerHTML = `
+    <div class="mx-auto w-full max-w-md px-4">
+      <div class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#161616]">
+        <div class="flex items-center justify-between border-b border-stone-200 px-4 py-3 dark:border-white/10">
+          <p class="flex items-center gap-1.5 text-sm font-semibold text-stone-800 dark:text-stone-100">
+            ${svgIcon('bell', 'h-4 w-4 text-[#b85c48]')} Thông báo
+          </p>
+          <button type="button" id="notif-mark-all"
+                  class="text-xs font-medium text-[#b85c48] transition hover:underline dark:text-amber-400">Đánh dấu tất cả đã đọc</button>
+        </div>
+        <div id="notif-list" class="max-h-[60vh] overflow-y-auto py-1"></div>
+      </div>
+    </div>`;
+  document.body.appendChild(pop);
+  return pop;
+}
+
+function notifTypeIcon(type) {
+  if (type === 'rating') return svgIcon('star', 'h-4 w-4 shrink-0 text-[#f59e0b]');
+  if (type === 'author_approved') return svgIcon('crown', 'h-4 w-4 shrink-0 text-amber-500');
+  return svgIcon('quote', 'h-4 w-4 shrink-0 text-[#b85c48]');
+}
+
+export function renderNotifBell() {
+  const btn = document.getElementById('notif-bell');
+  const badge = document.getElementById('notif-badge');
+  if (!btn) return;
+  // Chỉ hiện chuông khi đăng nhập
+  const loggedIn = !!authCache.user;
+  btn.classList.toggle('hidden', !loggedIn);
+  if (!loggedIn) {
+    if (badge) badge.classList.add('hidden');
+    notifUserId = null;
+    stopNotifPolling();
+    return;
+  }
+  if (notifUserId !== authCache.user.id) {
+    notifUserId = authCache.user.id;
+    refreshNotifications();
+    startNotifPolling();
+  }
+  if (badge) {
+    if (notifUnread > 0) {
+      badge.classList.remove('hidden');
+      badge.textContent = notifUnread > 99 ? '99+' : String(notifUnread);
+    } else {
+      badge.classList.add('hidden');
+    }
+  }
+}
+
+function renderNotifList() {
+  const list = document.getElementById('notif-list');
+  if (!list) return;
+  if (!notifList.length) {
+    list.innerHTML = '<p class="px-4 py-8 text-center text-sm text-stone-400">Chưa có thông báo mới.</p>';
+    return;
+  }
+  list.innerHTML = notifList.map((n) => {
+    const link = n.story_id ? `story.html?id=${encodeURIComponent(n.story_id)}` : 'javascript:void(0)';
+    const unreadCls = n.is_read ? '' : 'bg-[#b85c48]/5';
+    const unreadDot = n.is_read ? '' : '<span class="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#b85c48]"></span>';
+    return `
+      <a href="${link}" data-notif-id="${escapeHtml(n.id)}" data-notif-story="${escapeHtml(n.story_id || '')}"
+         class="flex items-start gap-2.5 px-4 py-3 transition hover:bg-stone-50 dark:hover:bg-white/5 ${unreadCls}">
+        <span class="mt-0.5 inline-flex shrink-0">${notifTypeIcon(n.type)}</span>
+        <div class="min-w-0 flex-1">
+          <p class="flex items-center gap-1.5 text-sm font-medium text-stone-800 dark:text-stone-100">${unreadDot}${escapeHtml(n.title)}</p>
+          <p class="mt-0.5 line-clamp-2 text-xs text-stone-500 dark:text-stone-400">${escapeHtml(n.message)}</p>
+          <p class="mt-0.5 text-[10px] text-stone-400">${escapeHtml(timeAgo(n.created_at))}</p>
+        </div>
+      </a>`;
+  }).join('');
+}
+
+async function refreshNotifications() {
+  if (!notifUserId) return;
+  const { notifications, error } = await fetchNotifications(notifUserId);
+  if (error) { console.warn('[notifications] Tải danh sách lỗi:', error.message); return; }
+  notifList = notifications;
+  notifUnread = notifications.filter((n) => n.is_read === false).length;
+  renderNotifBell();
+  if (notifOpen) renderNotifList();
+  if (typeof mobileMenuOpen !== 'undefined' && mobileMenuOpen && typeof renderMobileMenu === 'function') renderMobileMenu();
+}
+
+export function openNotifPopover() {
+  if (notifOpen) return;
+  const pop = ensureNotifPopover();
+  pop.classList.remove('hidden');
+  notifOpen = true;
+  document.getElementById('notif-bell')?.setAttribute('aria-expanded', 'true');
+  refreshNotifications();
+}
+
+export function closeNotifPopover() {
+  const pop = document.getElementById('notif-popover');
+  if (!pop || pop.classList.contains('hidden') || !notifOpen) return;
+  pop.classList.add('hidden');
+  notifOpen = false;
+  document.getElementById('notif-bell')?.setAttribute('aria-expanded', 'false');
+}
+
+function startNotifPolling() {
+  if (notifPolling) return;
+  // Refresh nhẹ 60s + khi quay lại trang để huy hiệu luôn mới
+  notifPolling = setInterval(refreshNotifications, 60 * 1000);
+  window.addEventListener('focus', refreshNotifications, { once: false });
+}
+
+function stopNotifPolling() {
+  if (notifPolling) { clearInterval(notifPolling); notifPolling = null; }
+}
+
+// Bind popover events (1 lần) — dùng delegation trên document
+export function wireNotifPopover() {
+  if (document.dataset.notifWired === '1') return;
+  document.dataset.notifWired = '1';
+
+  document.getElementById('notif-bell')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    notifOpen ? closeNotifPopover() : openNotifPopover();
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!notifOpen) return;
+    const pop = document.getElementById('notif-popover');
+    const btn = document.getElementById('notif-bell');
+    if (pop && !pop.contains(e.target) && btn && !btn.contains(e.target)) closeNotifPopover();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && notifOpen) closeNotifPopover();
+  });
+
+  document.getElementById('notif-list')?.addEventListener('click', async (e) => {
+    const item = e.target.closest('a[data-notif-id]');
+    if (!item) return;
+    // Đánh dấu đã đọc trước khi chuyển trang
+    await markNotificationRead(item.dataset.notifId);
+    if (item.dataset.notifStory) {
+      window.location.href = `story.html?id=${encodeURIComponent(item.dataset.notifStory)}`;
+      return;
+    }
+    closeNotifPopover();
+    refreshNotifications();
+  });
+
+  document.getElementById('notif-mark-all')?.addEventListener('click', async () => {
+    if (!notifUserId) return;
+    await markAllNotificationsRead(notifUserId);
+    await refreshNotifications();
+  });
+}
+
 export async function mountHeader(opts = {}) {
   const header = document.getElementById('site-header');
   if (!header) return;
@@ -350,6 +527,14 @@ export async function mountHeader(opts = {}) {
           ${ICON_SUN}${ICON_MOON}
         </button>
 
+        <button type="button" id="notif-bell" aria-label="Thông báo" title="Thông báo"
+                aria-expanded="false" aria-controls="notif-popover"
+                class="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-200 text-stone-600 shadow-sm transition hover:shadow-md hover:shadow-[#b85c48]/15
+                       hover:bg-stone-100 hover:text-[#b85c48] dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5 relative">
+          ${ICON_BELL}
+          <span id="notif-badge" class="absolute -right-1 -top-1 hidden min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-4 text-white ring-2 ring-white dark:ring-[#121212]"></span>
+        </button>
+
         <div id="auth-area" class="flex min-w-0 shrink-0 items-center gap-2 text-sm">Đang tải...</div>
 
         <button type="button" id="menu-toggle" aria-label="Mở menu" aria-expanded="false" aria-controls="mobile-menu" title="Menu"
@@ -378,6 +563,10 @@ export async function mountHeader(opts = {}) {
   wireSearchPopover(onSearch);
   // Dropdown Thể loại Desktop
   wireGenreDropdown();
+
+  // Chuông thông báo — bind + render theo trạng thái đăng nhập
+  wireNotifPopover();
+  renderNotifBell();
 
   await renderAuthInto(document.getElementById('auth-area'));
   onAuthStateChange(() => renderAuthInto(document.getElementById('auth-area')));
@@ -523,6 +712,7 @@ async function renderAuthInto(container) {
     container.innerHTML = `
       <a href="login.html" class="rounded-full px-2.5 py-1.5 font-medium text-stone-600 transition hover:text-[#b85c48] dark:text-stone-300">Đăng nhập</a>
       <a href="login.html?tab=register" class="rounded-full bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-[0_4px_16px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d] hover:shadow-[0_6px_22px_rgba(184,92,72,0.55)]">Đăng ký</a>`;
+    renderNotifBell();
     if (mobileMenuOpen) renderMobileMenu();
     return;
   }
@@ -566,6 +756,9 @@ async function renderAuthInto(container) {
     window.location.reload();
   });
 
+  // Cập nhật chuông thông báo theo trạng thái đăng nhập
+  renderNotifBell();
+
   if (mobileMenuOpen) renderMobileMenu();
 }
 
@@ -606,10 +799,19 @@ export function renderMobileMenu() {
     ${isAdmin || canManage
       ? `<a href="admin.html" class="mt-3 block rounded-lg bg-[#b85c48] px-4 py-2.5 text-center text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">${svgIcon('pen', 'h-4 w-4')} Vào trang quản lý</a>`
       : ''}
+    <button type="button" id="mobile-notif-bell" aria-label="Thông báo" title="Thông báo"
+            class="mt-3 inline-flex w-full items-center gap-2 rounded-lg border border-stone-300 px-4 py-2.5 text-sm font-medium text-stone-700 transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/10 dark:text-stone-300">
+      ${svgIcon('bell', 'h-4 w-4')} Thông báo
+      ${notifUnread > 0 ? `<span class="ml-auto inline-flex min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-4 text-white">${notifUnread > 99 ? '99+' : notifUnread}</span>` : ''}
+    </button>
     ${searchFormHtml()}
     <nav class="mt-3 flex flex-col gap-0.5">${navItemsHtml('')}</nav>
     <button type="button" id="mobile-logout-btn" class="mt-3 w-full rounded-lg border border-stone-200 px-4 py-2.5 text-sm font-medium text-red-600 transition hover:bg-red-50 dark:border-white/10 dark:hover:bg-red-950">${svgIcon('logout', 'h-4 w-4')} Đăng xuất</button>
   `;
+  document.getElementById('mobile-notif-bell')?.addEventListener('click', () => {
+    closeMobileMenu();
+    openNotifPopover();
+  });
 
   document.getElementById('mobile-logout-btn')?.addEventListener('click', async () => {
     await signOut();

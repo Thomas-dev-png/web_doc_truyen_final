@@ -151,6 +151,10 @@
                 class="border-b-2 border-transparent px-4 py-2 text-sm font-medium text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200">
           Tất cả truyện
         </button>
+        <button id="tab-events" type="button" data-tab="events"
+                class="border-b-2 border-transparent px-4 py-2 text-sm font-medium text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200">
+          Quản lý Sự kiện
+        </button>
       </div>
 
       <!-- Panel: Ủy quyền & Thành viên (chỉ admin) -->
@@ -178,6 +182,10 @@
                   class="rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950">
             Dọn dẹp log cũ (&gt; 7 ngày)
           </button>
+          <button id="btn-delete-all-visits" type="button"
+                  class="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70">
+            Xóa tất cả log
+          </button>
         </div>
         <div id="visit-list" class="mt-3 text-sm text-stone-500 dark:text-stone-400">Đang tải...</div>
       </section>
@@ -197,6 +205,81 @@
       </section>
 
       <!-- Panel: Quản lý truyện / chương -->
+      <!-- Panel: Quản lý Sự kiện (chỉ admin) -->
+      <section id="panel-events" class="hidden">
+        <div class="mt-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+          <h2 class="flex items-center gap-2 text-lg font-semibold text-stone-900 dark:text-white">
+            <span class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#f59e0b]/15 text-[#f59e0b]">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-5 w-5"><path d="M4 21V4"/><path d="M4 4h12l-2 4 2 4H4"/></svg>
+            </span>
+            Sự kiện đang diễn ra
+          </h2>
+          <p class="mt-1 text-sm text-stone-500 dark:text-stone-400">
+            Khó "Sự Kiện Đang Diễn Ra" trên Trang chủ. Bật để hiển thị, tùy chỉnh nội dung.
+          </p>
+
+          <div class="mt-4 flex items-center gap-3">
+            <label class="flex items-center gap-2 text-sm font-medium text-stone-700 dark:text-stone-300">
+              <input id="event-enabled" type="checkbox" class="h-4 w-4 accent-[#f59e0b]" />
+              Bật sự kiện
+            </label>
+            <span id="event-status" class="text-xs text-stone-400"></span>
+          </div>
+
+          <div class="mt-4 grid grid-cols-1 gap-3">
+            <div>
+              <label for="event-name" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Tên sự kiện</label>
+              <input id="event-name" placeholder="VD: Cuộc thi viết mùa thu"
+                     class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
+            </div>
+            <div>
+              <label for="event-description" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Mô tả</label>
+              <textarea id="event-description" rows="3" placeholder="Mô tả ngắn về sự kiện…"
+                        class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100"></textarea>
+            </div>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label for="event-prize" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Phần thưởng</label>
+                <input id="event-prize" placeholder="VD: 500K tiền mặt + bài viết trên trang chủ"
+                       class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
+              </div>
+              <div>
+                <label for="event-end-date" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Ngày kết thúc</label>
+                <input id="event-end-date" type="date"
+                       class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
+              </div>
+            </div>
+            <div>
+              <label for="event-tag" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Tag tham gia (tùy chọn)</label>
+              <input id="event-tag" placeholder="VD: cuoc-thi-mau-thu — truyện gắn tag này sẽ xuất hiện trong sự kiện"
+                     class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
+              <p class="mt-1 text-xs text-stone-400 dark:text-stone-500">Nếu để trống, sự kiện chỉ hiển thị thông tin (không liệt kê truyện).</p>
+            </div>
+          </div>
+
+          <div class="mt-4 flex flex-wrap gap-2">
+            <button id="event-save" type="button"
+                    class="rounded-lg bg-[#b85c48] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">
+              Lưu sự kiện
+            </button>
+            <button id="event-reset" type="button"
+                    class="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 transition hover:bg-stone-100 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">
+              Tải lại từ DB
+            </button>
+          </div>
+          <p id="event-form-error" class="hidden mt-2 text-sm text-red-600"></p>
+          <p id="event-form-ok" class="hidden mt-2 text-sm text-emerald-600"></p>
+        </div>
+
+        <div class="mt-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+          <h2 class="text-base font-semibold text-stone-900 dark:text-white">Đăng ký tham gia (hướng dẫn)</h2>
+          <ol class="mt-2 list-inside list-decimal space-y-1 text-sm text-stone-500 dark:text-stone-400">
+            <li>Tạo / chỉnh sửa truyện với Tag tham gia ở mục <strong>Tags</strong> (trên form Thêm/Sửa truyện).</li>
+            <li>Bấm <strong>Lưu sự kiện</strong> — truyện gắn tag sẽ xuất hiện trong khối sự kiện trên Trang chủ.</li>
+          </ol>
+        </div>
+      </section>
+
       <section id="panel-stories" class="hidden">
         <!-- Danh sách truyện -->
         <div id="story-view">
@@ -288,6 +371,15 @@
               <option value="paused">Tạm dừng</option>
             </select>
           </div>
+        </div>
+        <div>
+          <label for="story-tags" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Tags (tối đa 6)</label>
+          <input id="story-tags" placeholder="Nhập tag, bấm Enter hoặc dấu phẩy để thêm"
+                 class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
+                        placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40
+                        dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
+          <div id="story-tags-chips" class="mt-1.5 flex flex-wrap gap-1.5"></div>
+          <p class="mt-1 text-xs text-stone-400 dark:text-stone-500">Tối đa 6 tag. Dấu phẩy / Enter thêm tag, bấm chip để bỏ.</p>
         </div>
         <div>
           <span class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Ảnh bìa</span>
