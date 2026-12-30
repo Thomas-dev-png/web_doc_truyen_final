@@ -257,6 +257,7 @@ function paginationBtn(p, label, opts = {}) {
 
 // Phân trang dưới cùng
 function renderPagination(page, total) {
+  if (!els.pagination) return;
   if (total <= 1) { els.pagination.innerHTML = ''; return; }
 
   const items = pageWindow(page, total).map((p) =>
@@ -283,10 +284,20 @@ function renderHeaderPagination(page, total) {
 }
 
 function renderError(message) {
-  els.grid.innerHTML = `<p class="col-span-full py-16 text-center text-red-600">Lỗi tải truyện: ${escapeHtml(message)}</p>`;
+  els.grid.innerHTML = `
+    <div class="col-span-full flex flex-col items-center gap-3 py-16 text-center">
+      ${svgIcon('alert', 'h-10 w-10 text-red-500 opacity-70')}
+      <p class="font-medium text-red-600 dark:text-red-400">Không tải được danh sách truyện.</p>
+      <p class="max-w-md text-sm text-stone-500 dark:text-stone-400">${escapeHtml(message || 'Lỗi không xác định.')}</p>
+      <button type="button" id="grid-retry"
+              class="mt-1 rounded-full bg-[#b85c48] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">
+        Thử lại
+      </button>
+    </div>`;
   els.pagination.innerHTML = '';
   if (els.headerPagination) els.headerPagination.innerHTML = '';
   els.meta.textContent = '';
+  els.grid.querySelector('#grid-retry')?.addEventListener('click', () => loadStories());
 }
 
 // ------------------------- Dữ liệu -------------------------
@@ -328,10 +339,36 @@ async function loadStories() {
   } catch { /* nút Đọc ngay sẽ dẫn về trang chi tiết */ }
   if (seq !== requestSeq) return;
 
-  renderGrid(enriched, firstChapters);
-  renderMeta(count);
-  renderPagination(state.page, total);
-  renderHeaderPagination(state.page, total);
+  // Cô lập phần render: lỗi ở thành phần giao diện phụ (card, phân trang...)
+  // không làm mất danh sách truyện — luôn có fallback render tối thiểu.
+  try {
+    renderGrid(enriched, firstChapters);
+    renderMeta(count);
+    renderPagination(state.page, total);
+    renderHeaderPagination(state.page, total);
+  } catch (uiErr) {
+    console.warn('[home] render danh sách lỗi, dùng fallback:', uiErr);
+    try {
+      renderGridFallback(enriched);
+      els.meta.textContent = state.search.trim()
+        ? `Tìm \"${state.search.trim()}\": ${count} kết quả`
+        : `Tổng ${count} truyện`;
+    } catch {
+      els.grid.innerHTML = `<p class="col-span-full py-16 text-center text-stone-500">Danh sách đã tải (${count} truyện) nhưng không hiển thị được.</p>`;
+    }
+  } finally {
+    els.grid.setAttribute('aria-busy', 'false');
+  }
+}
+
+// Fallback render tối thiểu khi renderCard/phân trang bị lỗi — vẫn hiển thị
+// danh sách truyện để người dùng không bị kẹt khung xương.
+function renderGridFallback(stories) {
+  els.grid.innerHTML = stories.map((s) => `
+    <article class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+      <a href="${storyUrl(s)}" class="font-semibold text-stone-900 hover:text-[#b85c48] dark:text-white">${escapeHtml(s.title || 'Truyện')}</a>
+      <p class="mt-1 text-sm text-stone-500 dark:text-stone-400">${escapeHtml([s.author_name, s.genre].filter(Boolean).join(' · ') || 'Tác phẩm')}</p>
+    </article>`).join('');
 }
 
 // ------------------------- Sự kiện & khởi động -------------------------
@@ -371,21 +408,23 @@ function bindEvents() {
     }
   });
 
-  els.form.addEventListener('submit', (e) => {
+  // Ô tìm kiếm chính của trang chủ (index.html). Kiểm tra tồn tại trước khi
+  // gắn sự kiện — selector khớp nhưng element có thể chưa có trong DOM.
+  els.form?.addEventListener('submit', (e) => {
     e.preventDefault();
-    state.search = els.input.value;
+    state.search = els.input?.value ?? state.search;
     state.page = 1;
     loadStories();
   });
 
   // Tìm trực tiếp khi gõ (debounce để giảm số request)
-  els.input.addEventListener('input', debounce(() => {
-    state.search = els.input.value;
+  els.input?.addEventListener('input', debounce(() => {
+    state.search = els.input?.value ?? state.search;
     state.page = 1;
     loadStories();
   }, 350));
 
-  els.pagination.addEventListener('click', (e) => {
+  els.pagination?.addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-page]');
     if (!btn || btn.disabled) return;
     state.page = Number(btn.dataset.page);
