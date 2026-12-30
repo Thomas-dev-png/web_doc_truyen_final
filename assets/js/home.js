@@ -49,8 +49,6 @@ function cacheEls() {
     heroSignup: document.getElementById('hero-signup'),
     ribbon: document.getElementById('tet-ribbon'),
     ribbonClose: document.getElementById('tet-ribbon-close'),
-    petalCanvas: document.getElementById('petal-canvas'),
-    petalToggle: document.getElementById('petal-toggle'),
   };
 }
 
@@ -604,7 +602,7 @@ function setLeaderboardTab(tab) {
 }
 
 
-// ------------------------- Tết Đinh Mùi 2027 — Băng rôn & cánh hoa rơi -------------------------
+// ------------------------- Tết Đinh Mùi 2027 — Băng rôn chúc mừng -------------------------
 
 // Dải băng rôn chúc mừng: đóng -> ẩn, lưu trạng thái vào sessionStorage (chỉ hiện session)
 function initTetRibbon() {
@@ -619,138 +617,6 @@ function initTetRibbon() {
   els.ribbonClose.addEventListener('click', () => {
     els.ribbon.classList.add('hidden');
     try { sessionStorage.setItem('tvc_ribbon_closed', '1'); } catch { /* bỏ qua */ }
-  });
-}
-
-// Hiệu ứng cánh hoa mai rơi: canvas nhẹ, tối đa 15 cánh, pointer-events-none,
-// rAF 60fps, tự dừng khi tab ẩn / kích thước thay đổi mạnh / người dùng tắt.
-const PETAL_COUNT_DESKTOP = 15;
-const PETAL_COUNT_MOBILE = 10;
-let petals = [];
-let petalRaf = null;
-let petalOn = false;
-let petalCtx = null;
-let petalW = 0;
-let petalH = 0;
-
-function petalCount() {
-  const w = window.innerWidth || 0;
-  return w < 640 ? PETAL_COUNT_MOBILE : PETAL_COUNT_DESKTOP;
-}
-
-function makePetal() {
-  return {
-    x: Math.random() * petalW,
-    y: -20 - Math.random() * petalH * 0.6,
-    size: 7 + Math.random() * 9,
-    speed: 0.25 + Math.random() * 0.45,
-    sway: Math.random() * Math.PI * 2,
-    swaySpeed: 0.008 + Math.random() * 0.014,
-    swayAmp: 18 + Math.random() * 34,
-    rot: Math.random() * Math.PI * 2,
-    rotSpeed: (Math.random() - 0.5) * 0.02,
-    alpha: 0.45 + Math.random() * 0.35,
-    hue: Math.random() < 0.25 ? '#fde68a' : '#f59e0b',
-  };
-}
-
-function petalDrawPetal(ctx, p) {
-  ctx.save();
-  ctx.translate(p.x, p.y);
-  ctx.rotate(p.rot);
-  ctx.globalAlpha = p.alpha;
-  ctx.fillStyle = p.hue;
-  // Cánh hoa mai: hình cánh đơn giản (hình tròn dệt) + chấm vàng giữa
-  ctx.beginPath();
-  ctx.ellipse(0, 0, p.size, p.size * 0.62, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalAlpha = Math.min(1, p.alpha + 0.25);
-  ctx.fillStyle = '#fde68a';
-  ctx.beginPath();
-  ctx.ellipse(-p.size * 0.25, -p.size * 0.12, p.size * 0.28, p.size * 0.16, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-function petalLoop() {
-  if (!petalOn) return;
-  const ctx = petalCtx;
-  ctx.clearRect(0, 0, petalW, petalH);
-  for (const p of petals) {
-    p.y += p.speed;
-    p.sway += p.swaySpeed;
-    p.x += Math.sin(p.sway) * 0.35;
-    p.rot += p.rotSpeed;
-    if (p.y > petalH + 30) {
-      p.y = -30;
-      p.x = Math.random() * petalW;
-    }
-    if (p.x < -40) p.x = petalW + 20;
-    else if (p.x > petalW + 40) p.x = -20;
-    petalDrawPetal(ctx, p);
-  }
-  petalRaf = requestAnimationFrame(petalLoop);
-}
-
-function petalResize() {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  petalW = window.innerWidth;
-  petalH = window.innerHeight;
-  if (els.petalCanvas) {
-    els.petalCanvas.width = Math.floor(petalW * dpr);
-    els.petalCanvas.height = Math.floor(petalH * dpr);
-    els.petalCanvas.style.width = petalW + 'px';
-    els.petalCanvas.style.height = petalH + 'px';
-    if (petalCtx) petalCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-}
-
-function renderPetalToggle() {
-  if (!els.petalToggle) return;
-  els.petalToggle.setAttribute('aria-pressed', String(petalOn));
-  els.petalToggle.classList.toggle('border-[#f59e0b]', petalOn);
-  els.petalToggle.classList.toggle('text-[#f59e0b]', petalOn);
-  els.petalToggle.classList.toggle('bg-[#f59e0b]/10', petalOn);
-}
-
-function setPetalEffect(on) {
-  petalOn = !!on;
-  renderPetalToggle();
-  if (!petalOn) {
-    if (petalRaf) cancelAnimationFrame(petalRaf);
-    petalRaf = null;
-    if (petalCtx && petals.length) petalCtx.clearRect(0, 0, petalW, petalH);
-    return;
-  }
-  if (!petalCtx) return;
-  petalResize();
-  petals = Array.from({ length: petalCount() }, makePetal);
-  if (petalRaf) cancelAnimationFrame(petalRaf);
-  petalRaf = requestAnimationFrame(petalLoop);
-}
-
-function initPetalEffect() {
-  if (!els.petalCanvas) return;
-  petalCtx = (typeof els.petalCanvas.getContext === 'function') ? els.petalCanvas.getContext('2d') : null;
-  try {
-    const saved = sessionStorage.getItem('tvc_petal_on');
-    petalOn = saved === null
-      ? !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-      : saved !== '0';
-  } catch { petalOn = true; }
-  renderPetalToggle();
-  // Nút toggle luôn bind (dù có canvas hay không) — trạng thái được lưu & phản hồi
-  els.petalToggle?.addEventListener('click', () => {
-    petalOn = !petalOn;
-    try { sessionStorage.setItem('tvc_petal_on', petalOn ? '1' : '0'); } catch { /* bỏ qua */ }
-    renderPetalToggle();
-    setPetalEffect(petalOn);
-  });
-  if (!petalCtx) return; // không hỗ trợ canvas -> bỏ qua hiệu ứng, nhưng vẫn giữ trạng thái nút
-  petalResize();
-  if (petalOn) setPetalEffect(true);
-  window.addEventListener('resize', () => {
-    if (petalOn) petalResize();
   });
 }
 
@@ -884,9 +750,8 @@ async function init() {
   renderStatusFilter();
   renderShelf();
 
-  // Tết Đinh Mùi 2027: băng rôn + hiệu ứng cánh hoa mai
+  // Tết Đinh Mùi 2027: băng rôn chúc mừng
   initTetRibbon();
-  initPetalEffect();
 
   bindEvents();
 
