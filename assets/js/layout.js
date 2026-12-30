@@ -418,7 +418,7 @@ async function renderAuthInto(container) {
     <a href="profile.html" aria-label="Tài khoản" title="Tài khoản (${emailMasked || name})"
        class="flex items-center rounded-full py-1 pl-0.5 pr-2 transition hover:bg-white/5 dark:hover:bg-white/5">
       ${avatarHtml(profile, user.email || '', { size: 'h-8 w-8', ringGold: isAdmin })}
-      <span class="hidden max-w-[7rem] truncate text-sm font-medium text-stone-700 dark:text-stone-200 lg:inline">${escapeHtml(name)}</span>
+      <span class="hidden max-w-[120px] truncate text-sm font-medium text-stone-700 dark:text-stone-200 lg:inline">${escapeHtml(name)}</span>
     </a>
     <button type="button" id="logout-btn" title="Đăng xuất" aria-label="Đăng xuất"
       class="hidden h-9 w-9 items-center justify-center rounded-full border border-stone-200 text-stone-500 transition

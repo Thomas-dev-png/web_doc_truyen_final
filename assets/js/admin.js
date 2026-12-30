@@ -65,6 +65,7 @@ const els = {
   chSplitToggle: document.getElementById('ch-split-toggle'),
   chFocusToggle: document.getElementById('ch-focus-toggle'),
   chEditorWrap: document.getElementById('ch-editor-wrap'),
+  chStarterBar: document.getElementById('ch-starter-bar'),
 
   storyView: document.getElementById('story-view'),
   chapterView: document.getElementById('chapter-view'),
@@ -965,6 +966,53 @@ els.chPreviewToggle.addEventListener('click', () => {
 
 els.chSplitToggle.addEventListener('click', () => {
   setEditorMode(editorMode === 'split' ? 'edit' : 'split');
+});
+
+// Khung mở đầu mẫu — "Khởi đầu nhanh theo thể loại": khi khung soạn thảo
+// đang trống, bấm một thể loại sẽ chèn đoạn mở đầu gợi ý giàu hình ảnh,
+// giúp tác giả mới vượt qua cảm giác bỡ ngỡ và dễ dàng viết tiếp.
+const STARTER_OPENERS = {
+  'Tiên hiệp': `Khởi nguyên linh khí thức tỉnh trong đêm rằm, núi non bát ngãt bừng sáng rực rỡ. Một chàng trai niên thiếu từ thôn nhỏ ven núi bước vào vòng xoáy của thế giới tu tiên — kiên tâm tu luyện, vượt qua kỳ ngộ, bước lên từng bậc của tháp pháp lực. Khi pháp kiếm ra khỏi vỏ, ánh kiếm quang lóe lên có thể định đoạt sinh tử chỉ trong một chớp mắt.
+
+---
+
+Hãy viết tiếp cuộc hành trình của nhân vật chính: từ bước chân đầu tiên bước vào môn phái, những ngày đầu học nghệ gian khổ, cho đến ngày hắn đứng vững giữa cơn phong ba của giới tu tiên.`,
+  'Đô thị': `Đêm mưa ở thành phố không bao giờ thực sự yên tĩnh — ánh đèn neon nhạt nhòa trên mặt đường đen bóng, tiếng còi xe len lỏi trong gió lạnh. Giữa dòng người hối hả, một người trẻ bình thường bước đi với cuộc sống chất phác, tưởng như chẳng có gì đặc biệt — cho đến khi một sự kiện bất ngờ ập đến, làm lộ diện một thế giới ẩn mình ngay trong lòng phố thị.
+
+---
+
+Hãy viết tiếp câu chuyện của nhân vật: sự kiện ấy thay đổi điều gì, và người trẻ đó sẽ chọn đối mặt, né tránh, hay nắm lấy cơ hội mình vừa nhìn thấy?`,
+  'Ngôn tình': `Gặp gỡ nhau giữa náo nhiệt của đám đông, chỉ một ánh nhìn vuột qua cũng đủ khiến lòng người xao động khó giải. Người này bước vào cuộc đời nhau không phải bằng lời lẽ hoa mỹ, mà bằng những khoảnh khắc nhỏ bé xảy ra đúng lúc — một lời nói đùa, một ly nước được đưa đến đúng lúc mệt mỏi, một cử chỉ vô tình lại khiến tim đập chệch nhịp.
+
+---
+
+Hãy viết tiếp câu chuyện của hai người: sự định mệnh ấy sẽ dẫn đến một bước ngoặt nào, và ai sẽ là người thừa nhận tình cảm trước?`,
+  'Huyền huyễn': `Thanh tĩnh của đêm cổ kính bị phá vỡ bởi một tiếng chuông từ những cơ đồi xa xăm vang lên, như lời kêu gọi từ thuở hồng hoang. Giữa phù duyên hải vương, những bí tích ngàn đời được giấu kín trong lớp sương mù của thời gian, chờ một con người xuất hiện để vén màn bí ẩn ấy. Cổ vật mang theo nghi thức, quê hương chìm trong lời truyền thuyết, và số phận buộc phải bước lên con đường không thể quay lại.
+
+---
+
+Hãy viết tiếp hành trình của nhân vật chính: bí ẩn đầu tiên sẽ được hé mở ra sao, và giá trị thật của cổ vật ấy là gì?`,
+};
+
+function applyStarterOpener(genre) {
+  const ta = els.chapterContent;
+  if (!ta) return;
+  if (ta.value.trim()) {
+    toast('Chỉ chèn khung mở đầu khi khung soạn thảo đang trống.', 'error');
+    return;
+  }
+  const template = STARTER_OPENERS[genre];
+  if (!template) return;
+  ta.value = template;
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  ta.focus();
+  toast(`Đã chèn khung mở đầu — ${genre}. Viết tiếp theo ý của bạn!`);
+}
+
+els.chStarterBar?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-starter]');
+  if (!btn) return;
+  applyStarterOpener(btn.dataset.starter);
 });
 
 // ------------------------- Toolbar định dạng + Tìm & Thay thế + Toàn màn hình -------------------------
