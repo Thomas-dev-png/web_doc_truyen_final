@@ -232,7 +232,7 @@ async function renderAuthInto(container) {
     authCache = { user: null, profile: null, isAdmin: false, canManage: false, name: '', emailMasked: '' };
     container.innerHTML = `
       <a href="login.html" class="rounded-full px-2.5 py-1.5 font-medium text-stone-600 transition hover:text-[#b85c48] dark:text-stone-300">Đăng nhập</a>
-      <a href="login.html?mode=signup" class="rounded-full bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-[0_4px_16px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d] hover:shadow-[0_6px_22px_rgba(184,92,72,0.55)]">Đăng ký</a>`;
+      <a href="login.html?tab=register" class="rounded-full bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-[0_4px_16px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d] hover:shadow-[0_6px_22px_rgba(184,92,72,0.55)]">Đăng ký</a>`;
     if (mobileMenuOpen) renderMobileMenu();
     return;
   }
@@ -289,7 +289,7 @@ function renderMobileMenu() {
     body.innerHTML = `
       <div class="flex flex-col gap-2">
         <a href="login.html" class="rounded-lg border border-stone-300 px-4 py-2.5 text-center text-sm font-medium text-stone-700 transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/10 dark:text-stone-300">Đăng nhập</a>
-        <a href="login.html?mode=signup" class="rounded-lg bg-[#b85c48] px-4 py-2.5 text-center text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">Đăng ký</a>
+        <a href="login.html?tab=register" class="rounded-lg bg-[#b85c48] px-4 py-2.5 text-center text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">Đăng ký</a>
       </div>
       ${searchFormHtml()}
       <nav class="mt-3 flex flex-col gap-0.5">${navItemsHtml('')}</nav>
@@ -335,7 +335,9 @@ function searchFormHtml() {
       <div class="relative">
         ${ICON_SEARCH}
         <input id="mobile-search-input" type="search" placeholder="Tìm truyện..."
-               class="w-full rounded-full border border-stone-300 bg-white py-2 pl-9 pr-3 text-sm text-stone-800 transition placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100" />
+               class="w-full rounded-full border border-stone-300 bg-white py-2 pl-9 pr-10 text-sm text-stone-800 transition placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100" />
+        <button type="submit" aria-label="Tìm truyện" title="Tìm truyện"
+                class="absolute right-1.5 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full text-stone-400 transition hover:bg-stone-100 hover:text-[#b85c48] dark:hover:bg-white/10">${ICON_SEARCH}</button>
       </div>
     </form>`;
 }
@@ -343,11 +345,19 @@ function searchFormHtml() {
 function bindMobileSearch(scope, onSearch) {
   const form = scope.querySelector('#mobile-search-form');
   if (!form) return;
+  // Enter trong ô nhập + bấm nút icon kính lúp (submit) đều触发 form submit
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const q = scope.querySelector('#mobile-search-input').value.trim();
-    if (typeof onSearch === 'function') onSearch(q);
-    else window.location.href = 'index.html' + (q ? `?search=${encodeURIComponent(q)}` : '');
+    // Đóng Mobile Menu Drawer ngay lập tức
+    closeMobileMenu();
+    if (typeof onSearch === 'function') {
+      // Trang chủ: callback thực thi lọc + cuộn xuống kết quả
+      onSearch(q);
+    } else {
+      // Trang khác: chuyển hướng về trang chủ với từ khóa ?q=
+      window.location.href = 'index.html' + (q ? `?q=${encodeURIComponent(q)}` : '');
+    }
   });
 }
 
@@ -397,18 +407,24 @@ function bindMobileMenu(opts) {
     toggle.setAttribute('aria-expanded', 'true');
     renderMobileMenu();
   };
-  const closeMenu = () => {
-    mobileMenuOpen = false;
-    menu.classList.remove('opacity-100', 'translate-y-0');
-    menu.classList.add('opacity-0', '-translate-y-2', 'pointer-events-none');
-    backdrop.classList.remove('opacity-100');
-    backdrop.classList.add('opacity-0', 'pointer-events-none');
-    toggle.setAttribute('aria-expanded', 'false');
-  };
-  toggle.addEventListener('click', () => { mobileMenuOpen ? closeMenu() : open(); });
-  close?.addEventListener('click', closeMenu);
-  backdrop?.addEventListener('click', closeMenu);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && mobileMenuOpen) closeMenu(); });
+  toggle.addEventListener('click', () => { mobileMenuOpen ? closeMobileMenu() : open(); });
+  close?.addEventListener('click', closeMobileMenu);
+  backdrop?.addEventListener('click', closeMobileMenu);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && mobileMenuOpen) closeMobileMenu(); });
+}
+
+// Đóng Mobile Menu Drawer (dùng khi tìm kiếm từ menu, submit form...)
+export function closeMobileMenu() {
+  if (!mobileMenuOpen) return;
+  mobileMenuOpen = false;
+  const menu = document.getElementById('mobile-menu');
+  const backdrop = document.getElementById('mobile-menu-backdrop');
+  const toggle = document.getElementById('menu-toggle');
+  menu?.classList.remove('opacity-100', 'translate-y-0');
+  menu?.classList.add('opacity-0', '-translate-y-2', 'pointer-events-none');
+  backdrop?.classList.remove('opacity-100');
+  backdrop?.classList.add('opacity-0', 'pointer-events-none');
+  toggle?.setAttribute('aria-expanded', 'false');
 }
 
 export function refreshHeaderAuth() {

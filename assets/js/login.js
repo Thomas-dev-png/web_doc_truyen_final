@@ -1,6 +1,6 @@
 // ============================================================
 // assets/js/login.js  —  logic trang đăng nhập / đăng ký (login.html)
-// - Hỗ trợ ?mode=signup (mở thẳng form đăng ký)
+// - Hỗ trợ ?tab=register (hoặc legacy ?mode=signup) mở thẳng form đăng ký
 // - Hỗ trợ ?next=<url> (sau khi thành công chuyển hướng, chỉ relative)
 // - Nút hiện/ẩn mật khẩu, spinner loading, đồng bộ display_name sau đăng ký
 // ============================================================
@@ -44,7 +44,8 @@ const els = {
   signupSpinner: document.getElementById('signup-spinner'),
 };
 
-let mode = params.get('mode') === 'signup' ? 'signup' : 'login';
+// ?tab=register (hoặc legacy ?mode=signup) mở thẳng form Đăng ký
+let mode = params.get('tab') === 'register' || params.get('mode') === 'signup' ? 'signup' : 'login';
 
 // Chỉ cho chuyển hướng tương đối, tránh open redirect.
 function sanitizeNext(value) {
@@ -110,7 +111,7 @@ function setMode(newMode) {
 
   // Đồng bộ URL để F5 giữ đúng form (giữ lại next)
   const q = new URLSearchParams();
-  if (mode === 'signup') q.set('mode', 'signup');
+  if (mode === 'signup') q.set('tab', 'register');
   if (next !== 'index.html') q.set('next', next);
   const qs = q.toString();
   history.replaceState(null, '', 'login.html' + (qs ? `?${qs}` : ''));
