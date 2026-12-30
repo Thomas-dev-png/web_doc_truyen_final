@@ -15,6 +15,10 @@ import {
   fetchChapterList, fetchChapterById, createChapter, updateChapter, deleteChapter,
   fetchAllComments, deleteComment,
   uploadCover,
+  fetchVisitLogs, fetchVisitStats, deleteOldVisitLogs,
+  fetchSiteBanner, upsertSiteBanner,
+  fetchAllStoriesForAdmin,
+  banUser, unbanUser,
 } from './api.js';
 import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, renderContentHtml } from './utils.js';
 
@@ -26,10 +30,34 @@ const els = {
   tabAuthors: document.getElementById('tab-authors'),
   tabStories: document.getElementById('tab-stories'),
   tabComments: document.getElementById('tab-comments'),
+  tabVisits: document.getElementById('tab-visits'),
+  tabAllStories: document.getElementById('tab-all-stories'),
   panelAuthors: document.getElementById('panel-authors'),
   panelStories: document.getElementById('panel-stories'),
   panelComments: document.getElementById('panel-comments'),
+  panelVisits: document.getElementById('panel-visits'),
+  panelAllStories: document.getElementById('panel-all-stories'),
   authorCount: document.getElementById('author-count'),
+
+  // Lịch sử truy cập (chỉ admin)
+  visitStats: document.getElementById('visit-stats'),
+  visitSearch: document.getElementById('visit-search'),
+  visitFilter: document.getElementById('visit-filter'),
+  btnCleanVisits: document.getElementById('btn-clean-visits'),
+  visitList: document.getElementById('visit-list'),
+
+  // Tất cả truyện (chỉ admin)
+  allStoriesList: document.getElementById('all-stories-list'),
+  btnRefreshAllStories: document.getElementById('btn-refresh-all-stories'),
+
+  // Thanh thông báo toàn trang (chỉ admin)
+  bannerPanel: document.getElementById('banner-panel'),
+  bannerContent: document.getElementById('banner-content'),
+  bannerColor: document.getElementById('banner-color'),
+  bannerToggle: document.getElementById('banner-toggle'),
+  bannerToggleDot: document.getElementById('banner-toggle-dot'),
+  btnSaveBanner: document.getElementById('btn-save-banner'),
+  bannerStatus: document.getElementById('banner-status'),
 
   // KPI + Online (chỉ admin)
   adminStats: document.getElementById('admin-stats'),
@@ -126,6 +154,11 @@ const state = {
   onlineCount: 0,
   comments: [],
   commentTitles: {},
+  visits: [],
+  visitStats: null,
+  allStories: [],
+  banner: null,
+  profile: null,
 };
 
 // ------------------------- Ảnh bìa (upload trực tiếp) -------------------------
@@ -249,6 +282,238 @@ function confirmAction(message) {
   });
 }
 
+// ============================================================
+// LỊCH SỬ TRUY CẬP (chỉ admin)
+// ============================================================
+
+function renderVisitStatsCards() {
+  if (!els.visitStats) return;
+  const st = state.visitStats || {};
+  const dash = '—';
+  const viewsToday = Number(st.views_today ?? 0) || 0;
+  const sessions = Number(st.sessions ?? 0) || 0;
+  const mobile = Number(st.mobile ?? 0) || 0;
+  const desktop = Number(st.desktop ?? 0) || 0;
+  const total = mobile + desktop;
+  const ratio = total
+    ? `${Math.round((mobile / total) * 100)}% Mobile · ${Math.round((desktop / total) * 100)}% Desktop`
+    : dash;
+
+  els.visitStats.innerHTML = [
+    kpiCard('Lượt xem hôm nay', viewsToday,
+      '<p class="mt-1 text-[11px] text-stone-400">Tính từ 00:00 hôm nay</p>'),
+    kpiCard('Số phiên truy cập', sessions,
+      '<p class="mt-1 text-[11px] text-stone-400">Session riêng biệt</p>'),
+    kpiCard('Thiết bị Mobile', mobile,
+      '<p class="mt-1 text-[11px] text-stone-400">Điện thoại / máy tính bảng</p>'),
+    kpiCard('Thiết bị Desktop', desktop,
+      `<p class="mt-1 text-[11px] text-stone-400">${escapeHtml(ratio)}</p>`),
+  ].join('');
+}
+
+function deviceIcon(type) {
+  if (type === 'Mobile') return svgIcon('mobile', 'h-4 w-4 text-sky-500');
+  return svgIcon('desktop', 'h-4 w-4 text-emerald-500');
+}
+
+function renderVisits() {
+  if (!state.visits.length) {
+    els.visitList.innerHTML =
+      '<p class="rounded-xl border border-dashed border-stone-300 p-6 text-center text-sm dark:border-white/10">Chưa có nhật ký truy cập nào.</p>';
+    return;
+  }
+
+  const rows = state.visits.map((v) => {
+    const identity = v.user_id
+      ? escapeHtml(v.display_name || 'Đang đăng nhập')
+      : '<span class="text-stone-400">Khách vãng lai</span>';
+    const source = v.referrer
+      ? `<a href="${escapeHtml(v.referrer)}" target="_blank" rel="noopener noreferrer"
+              class="text-[#b85c48] hover:underline dark:text-amber-400">${escapeHtml(v.referrer)}</a>`
+      : '<span class="text-stone-400">Trực tiếp</span>';
+    return `
+      <tr class="border-b border-stone-100 last:border-0 dark:border-white/5">
+        <td class="whitespace-nowrap px-3 py-2 text-xs text-stone-500 dark:text-stone-400">${escapeHtml(timeAgo(v.created_at))}</td>
+        <td class="px-3 py-2 text-sm text-stone-800 dark:text-stone-100">${identity}</td>
+        <td class="px-3 py-2 text-sm">
+          <a href="${escapeHtml(v.page_path)}" target="_blank" rel="noopener noreferrer"
+             class="font-medium text-[#b85c48] hover:underline dark:text-amber-400">${escapeHtml(v.page_path)}</a>
+          <span class="block text-xs text-stone-400">${escapeHtml(v.page_title || '')}</span>
+        </td>
+        <td class="whitespace-nowrap px-3 py-2 text-xs text-stone-500 dark:text-stone-400">${deviceIcon(v.device_type)}</td>
+        <td class="max-w-[16rem] truncate px-3 py-2 text-xs">${source}</td>
+      </tr>`;
+  }).join('');
+
+  els.visitList.innerHTML = `
+    <div class="overflow-x-auto rounded-xl border border-stone-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+      <table class="w-full text-left text-sm">
+        <thead>
+          <tr class="border-b border-stone-200 text-xs uppercase tracking-wide text-stone-400 dark:border-white/10">
+            <th class="px-3 py-2 font-medium">Thời gian</th>
+            <th class="px-3 py-2 font-medium">Người dùng / Khách</th>
+            <th class="px-3 py-2 font-medium">Trang có link</th>
+            <th class="px-3 py-2 font-medium">Thiết bị</th>
+            <th class="px-3 py-2 font-medium">Nguồn</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+    <p class="mt-2 text-xs text-stone-400">Hiển thị ${state.visits.length} bản ghi mới nhất.</p>`;
+}
+
+async function loadVisits() {
+  if (!state.isAdmin) return;
+  renderVisitStatsCards();
+  els.visitList.innerHTML = '<p class="text-stone-500 dark:text-stone-400">Đang tải...</p>';
+
+  const [statsRes, logsRes] = await Promise.all([
+    fetchVisitStats(),
+    fetchVisitLogs({ search: els.visitSearch?.value || '', filter: els.visitFilter?.value || 'all', limit: 100 }),
+  ]);
+  if (statsRes.error) console.warn('get_visit_stats:', statsRes.error.message);
+  if (statsRes.stats) state.visitStats = statsRes.stats;
+  renderVisitStatsCards();
+
+  if (logsRes.error) {
+    els.visitList.innerHTML = `<p class="text-red-600">Lỗi tải lịch sử truy cập: ${escapeHtml(logsRes.error.message)}</p>`;
+    return;
+  }
+  state.visits = logsRes.logs;
+  renderVisits();
+}
+
+// ============================================================
+// TẤT CẢ TRUYỆN (chỉ admin) — quản trị toàn bộ hệ thống
+// ============================================================
+
+function storyStatusLabel(s) {
+  const key = toProgressValue(s.progress_status);
+  if (key === 'ongoing') return { label: 'Đang ra', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300' };
+  if (key === 'completed') return { label: 'Hoàn thành', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300' };
+  if (key === 'paused') return { label: 'Tạm dừng', cls: 'bg-stone-200 text-stone-600 dark:bg-white/10 dark:text-stone-300' };
+  return { label: 'Chưa xác định', cls: 'bg-stone-100 text-stone-500 dark:bg-white/10 dark:text-stone-400' };
+}
+
+function renderAllStories() {
+  if (!state.allStories.length) {
+    els.allStoriesList.innerHTML =
+      '<p class="rounded-xl border border-dashed border-stone-300 p-6 text-center text-sm dark:border-white/10">Chưa có truyện nào trên toàn web.</p>';
+    return;
+  }
+
+  els.allStoriesList.innerHTML = `
+    <div class="overflow-x-auto rounded-xl border border-stone-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+      <table class="w-full text-left text-sm">
+        <thead>
+          <tr class="border-b border-stone-200 text-xs uppercase tracking-wide text-stone-400 dark:border-white/10">
+            <th class="px-3 py-2 font-medium">Tên truyện</th>
+            <th class="px-3 py-2 font-medium">Bút danh</th>
+            <th class="px-3 py-2 font-medium">Thể loại</th>
+            <th class="px-3 py-2 font-medium">Chương</th>
+            <th class="px-3 py-2 font-medium">Lượt xem</th>
+            <th class="px-3 py-2 font-medium">Trạng thái</th>
+            <th class="px-3 py-2 font-medium">Hành động</th>
+          </tr>
+        </thead>
+        <tbody>${state.allStories.map((s) => {
+          const st = storyStatusLabel(s.progress_status);
+          const statusBadge = s.status === 'published'
+            ? `<span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">Công bố</span>`
+            : `<span class="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">Ẩn</span>`;
+          return `
+          <tr class="border-b border-stone-100 last:border-0 dark:border-white/5">
+            <td class="px-3 py-2 font-medium text-stone-800 dark:text-stone-100">${escapeHtml(s.title)}</td>
+            <td class="px-3 py-2 text-stone-600 dark:text-stone-300">${escapeHtml(s.author_name || '—')}</td>
+            <td class="px-3 py-2 text-stone-600 dark:text-stone-300">${escapeHtml(s.genre || '—')}</td>
+            <td class="whitespace-nowrap px-3 py-2 text-stone-600 dark:text-stone-300">${s.chapter_count ?? 0}</td>
+            <td class="whitespace-nowrap px-3 py-2 text-stone-600 dark:text-stone-300">${formatViews(s.views || 0)}</td>
+            <td class="whitespace-nowrap px-3 py-2"><span class="rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}">${st.label}</span> ${statusBadge}</td>
+            <td class="whitespace-nowrap px-3 py-2">
+              <div class="flex flex-wrap gap-2">
+                <button type="button" data-edit-story="${escapeHtml(s.id)}"
+                        class="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium transition hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">Chỉnh sửa</button>
+                <button type="button" data-cycle-status="${escapeHtml(s.id)}"
+                        class="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium transition hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">Đổi trạng thái</button>
+                <button type="button" data-delete-story="${escapeHtml(s.id)}"
+                        class="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950">Xóa</button>
+              </div>
+            </td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>
+    </div>
+    <p class="mt-2 text-xs text-stone-400">${state.allStories.length} truyện toàn web · Chỉnh sửa mở form truyện, Đổi trạng thái luân chuyển Đang ra → Hoàn thành → Tạm dừng.</p>`;
+}
+
+async function loadAllStories() {
+  if (!state.isAdmin) return;
+  els.allStoriesList.innerHTML = '<p class="text-stone-500 dark:text-stone-400">Đang tải...</p>';
+  const { stories, error } = await fetchAllStoriesForAdmin();
+  if (error) {
+    els.allStoriesList.innerHTML = `<p class="text-red-600">Lỗi tải toàn bộ truyện: ${escapeHtml(error.message)}</p>`;
+    return;
+  }
+  state.allStories = stories;
+  renderAllStories();
+}
+
+// ============================================================
+// THANH THÔNG BÁO TOÀN TRANG (chỉ admin)
+// ============================================================
+
+function setBannerToggle(enabled) {
+  if (!els.bannerToggle) return;
+  els.bannerToggle.setAttribute('aria-checked', String(enabled));
+  els.bannerToggle.className = `relative h-6 w-11 shrink-0 rounded-full transition ${
+    enabled ? 'bg-[#b85c48]' : 'bg-stone-300 dark:bg-stone-600'
+  }`;
+  els.bannerToggleDot?.classList.toggle('left-0.5', !enabled);
+  els.bannerToggleDot?.classList.toggle('left-[1.375rem]', enabled);
+}
+
+async function loadBanner() {
+  if (!state.isAdmin) return;
+  const { banner, error } = await fetchSiteBanner();
+  if (error) {
+    if (els.bannerStatus) els.bannerStatus.textContent = 'Lỗi tải cấu hình thông báo.';
+    return;
+  }
+  state.banner = banner || { enabled: false, content: '', color: 'amber' };
+  if (els.bannerContent) els.bannerContent.value = state.banner.content || '';
+  if (els.bannerColor) els.bannerColor.value = state.banner.color || 'amber';
+  setBannerToggle(state.banner.enabled === true);
+  if (els.bannerStatus) {
+    els.bannerStatus.textContent = state.banner.enabled
+      ? 'Thanh thông báo đang BẬT trên mọi trang.'
+      : 'Thanh thông báo đang TẮT.';
+  }
+}
+
+async function saveBanner() {
+  if (!state.isAdmin) return;
+  const content = els.bannerContent?.value || '';
+  const color = els.bannerColor?.value || 'amber';
+  const enabled = els.bannerToggle?.getAttribute('aria-checked') === 'true';
+
+  if (!content.trim() && enabled) {
+    toast('Nội dung thông báo không được để trống khi bật.', 'error');
+    return;
+  }
+
+  const { error } = await upsertSiteBanner({ enabled, content, color });
+  if (error) {
+    toast(`Lỗi lưu thông báo: ${error.message}`, 'error');
+    return;
+  }
+  state.banner = { enabled, content, color };
+  if (els.bannerStatus) {
+    els.bannerStatus.textContent = enabled ? 'Đã lưu — thanh thông báo đang BẬT trên mọi trang.' : 'Đã lưu — thanh thông báo đang TẮT.';
+  }
+  toast('Đã lưu cấu hình thông báo toàn trang.');
+}
+
 // ------------------------- Tab -------------------------
 
 function setTab(name) {
@@ -258,14 +523,22 @@ function setTab(name) {
   els.tabAuthors.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'authors' ? active : inactive}`;
   els.tabStories.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'stories' ? active : inactive}`;
   els.tabComments.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'comments' ? active : inactive}`;
+  els.tabVisits.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'visits' ? active : inactive}`;
+  els.tabAllStories.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'all-stories' ? active : inactive}`;
   els.panelAuthors.classList.toggle('hidden', name !== 'authors');
-  els.panelStories.classList.toggle('hidden', name === 'authors' || name === 'comments');
+  els.panelStories.classList.toggle('hidden', name === 'authors' || name === 'comments' || name === 'visits' || name === 'all-stories');
   els.panelComments.classList.toggle('hidden', name !== 'comments');
+  els.panelVisits.classList.toggle('hidden', name !== 'visits');
+  els.panelAllStories.classList.toggle('hidden', name !== 'all-stories');
+  if (name === 'visits') loadVisits();
+  if (name === 'all-stories') loadAllStories();
 }
 
 els.tabAuthors.addEventListener('click', () => setTab('authors'));
 els.tabStories.addEventListener('click', () => setTab('stories'));
 els.tabComments.addEventListener('click', () => setTab('comments'));
+els.tabVisits?.addEventListener('click', () => setTab('visits'));
+els.tabAllStories?.addEventListener('click', () => setTab('all-stories'));
 
 // ------------------------- KPI thống kê (chỉ admin) -------------------------
 
@@ -352,10 +625,16 @@ function renderOnline(list) {
 
 function memberStatusLabel(m) {
   if (m.role === 'admin') return 'Quản trị viên';
+  if (m.is_banned) return 'Tài khoản bị khóa';
   if (m.role === 'author' && m.is_approved) return 'Tác giả đã duyệt';
   if (m.requested_author) return 'Đã gửi yêu cầu làm tác giả';
   return 'Độc giả';
 }
+
+// Nút Khóa / Mở khóa tài khoản (chỉ admin — RLS chặn write)
+const btnLock = (action, id, label, cls) =>
+  `<button type="button" data-m-action="${action}" data-m-id="${escapeHtml(id)}"
+     class="rounded-lg px-3 py-1.5 text-xs font-medium transition ${cls}">${label}</button>`;
 
 const btnSmall = (action, id, label, cls) =>
   `<button type="button" data-m-action="${action}" data-m-id="${escapeHtml(id)}"
@@ -385,6 +664,9 @@ function renderMembers() {
       <div class="flex gap-2">
         ${btnSmall('approve', m.id, 'Duyệt', 'bg-[#b85c48] text-white hover:bg-[#a04f3d]')}
         ${btnSmall('reject', m.id, 'Từ chối', 'border border-stone-300 text-stone-600 hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5')}
+        ${m.is_banned
+          ? btnLock('unban', m.id, 'Mở khóa', 'border border-emerald-200 text-emerald-600 hover:bg-emerald-50 dark:border-emerald-900/60 dark:hover:bg-emerald-950')
+          : btnLock('ban', m.id, 'Khóa tài khoản', 'border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950')}
       </div>
     </li>`).join('');
 
@@ -396,6 +678,9 @@ function renderMembers() {
       </div>
       <div class="flex gap-2">
         ${btnSmall('revoke', m.id, 'Thu hồi quyền', 'border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950')}
+        ${m.is_banned
+          ? btnLock('unban', m.id, 'Mở khóa', 'border border-emerald-200 text-emerald-600 hover:bg-emerald-50 dark:border-emerald-900/60 dark:hover:bg-emerald-950')
+          : btnLock('ban', m.id, 'Khóa tài khoản', 'border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950')}
       </div>
     </li>`).join('');
 
@@ -407,6 +692,9 @@ function renderMembers() {
       </div>
       <div class="flex gap-2">
         ${btnSmall('approve', m.id, 'Cấp quyền Tác giả', 'border border-[#b85c48] text-[#b85c48] hover:bg-[#b85c48]/10')}
+        ${m.is_banned
+          ? btnLock('unban', m.id, 'Mở khóa', 'border border-emerald-200 text-emerald-600 hover:bg-emerald-50 dark:border-emerald-900/60 dark:hover:bg-emerald-950')
+          : btnLock('ban', m.id, 'Khóa tài khoản', 'border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950')}
       </div>
     </li>`).join('');
 
@@ -442,8 +730,22 @@ els.membersList.addEventListener('click', async (e) => {
     return;
   }
 
+  if (action === 'ban'
+      && !(await confirmAction(`Khóa tài khoản \"${member.email}\"? Người dùng sẽ không thể bình luận, đánh giá sao và vào phòng sáng tác.`))) {
+    return;
+  }
+
+  if (action === 'unban'
+      && !(await confirmAction(`Mở khóa tài khoản \"${member.email}\"? Người dùng sẽ khôi phục mọi hoạt động.`))) {
+    return;
+  }
+
   btn.disabled = true;
-  const fn = action === 'approve' ? approveAuthor : action === 'reject' ? rejectAuthor : revokeAuthor;
+  const fn = action === 'approve' ? approveAuthor
+    : action === 'reject' ? rejectAuthor
+    : action === 'ban' ? banUser
+    : action === 'unban' ? unbanUser
+    : revokeAuthor;
   const { error } = await fn(member.id);
   if (error) {
     toast(`Lỗi cập nhật quyền: ${error.message}`, 'error');
@@ -726,6 +1028,11 @@ els.storyList.addEventListener('click', async (e) => {
 // ------------------------- Chương -------------------------
 
 async function openChapters(story) {
+  // Kiểm tra khóa tài khoản: tài khoản bị khóa tuyệt đối không vào phòng sáng tác
+  if (state.profile?.is_banned) {
+    toast('Tài khoản của bạn đã bị khóa — không thể vào phòng sáng tác. Vui lòng liên hệ Quản trị viên.', 'error');
+    return;
+  }
   state.currentStory = story;
   els.chapterStoryTitle.textContent = story.title;
   els.storyView.classList.add('hidden');
@@ -1218,6 +1525,73 @@ els.chapterList.addEventListener('click', async (e) => {
 
 // ------------------------- Khởi động -------------------------
 
+// ----- Bind: Lịch sử truy cập + Thông báo toàn trang -----
+els.visitSearch?.addEventListener('input', () => {
+  clearTimeout(window.__visitSearchTimer);
+  window.__visitSearchTimer = setTimeout(loadVisits, 350);
+});
+els.visitFilter?.addEventListener('change', loadVisits);
+els.btnCleanVisits?.addEventListener('click', async () => {
+  if (!(await confirmAction('Dọn dẹp toàn bộ log truy cập cũ hơn 7 ngày? Hành động này không thể hoàn tác.'))) return;
+  els.btnCleanVisits.disabled = true;
+  const { error } = await deleteOldVisitLogs(7);
+  els.btnCleanVisits.disabled = false;
+  if (error) {
+    toast(`Lỗi dọn dẹp log: ${error.message}`, 'error');
+    return;
+  }
+  toast('Đã dọn dẹp log cũ (> 7 ngày).');
+  await loadVisits();
+});
+els.btnRefreshAllStories?.addEventListener('click', loadAllStories);
+
+// ----- Handler: Tất cả truyện (chỉ admin) -----
+els.allStoriesList?.addEventListener('click', async (e) => {
+  const cycleBtn = e.target.closest('button[data-cycle-status]');
+  const editBtn = e.target.closest('button[data-edit-story]');
+  const deleteBtn = e.target.closest('button[data-delete-story]');
+
+  if (cycleBtn) {
+    const story = state.allStories.find((s) => s.id === cycleBtn.dataset.cycleStatus);
+    if (!story) return;
+    const key = toProgressValue(story.progress_status);
+    const next = key === 'ongoing' ? 'completed' : key === 'completed' ? 'paused' : 'ongoing';
+    const label = storyStatusLabel({ progress_status: next }).label;
+    cycleBtn.disabled = true;
+    const { error } = await updateStory(story.id, { progress_status: next });
+    if (error) {
+      toast(`Lỗi đổi trạng thái: ${error.message}`, 'error');
+      cycleBtn.disabled = false;
+      return;
+    }
+    toast(`Trạng thái truyện đã đổi thành \"${label}\".`);
+    await loadAllStories();
+    return;
+  }
+
+  if (editBtn) {
+    const story = state.allStories.find((s) => s.id === editBtn.dataset.editStory);
+    if (story) openStoryModal(story);
+    return;
+  }
+
+  if (deleteBtn) {
+    const story = state.allStories.find((s) => s.id === deleteBtn.dataset.deleteStory);
+    if (!story) return;
+    const ok = await confirmAction(`Xóa truyện \"${story.title}\"? Thao tác không hoàn tác được.`);
+    if (!ok) return;
+    const { error } = await deleteStory(story.id);
+    if (error) { toast(`Lỗi xóa: ${error.message}`, 'error'); return; }
+    toast('Đã xóa truyện.');
+    await loadAllStories();
+  }
+});
+els.bannerToggle?.addEventListener('click', () => {
+  const enabled = els.bannerToggle.getAttribute('aria-checked') !== 'true';
+  setBannerToggle(enabled);
+});
+els.btnSaveBanner?.addEventListener('click', saveBanner);
+
 async function init() {
   await mountHeader({ search: false });
   mountFooter();
@@ -1233,6 +1607,7 @@ async function init() {
     ({ profile } = await fetchMyProfile(user.id));
   } catch { /* xử lý bằng quyền mặc định */ }
 
+  state.profile = profile;
   const role = profile?.role ?? 'reader';
   const approved = profile?.is_approved === true;
   state.isAdmin = role === 'admin';
@@ -1257,16 +1632,21 @@ async function init() {
 
   if (!state.isAdmin) {
     // Tác giả thường: loại bỏ hoàn toàn khỏi DOM mọi thứ thuộc Admin —
-    // KPI hệ thống, danh sách online, 2 tab Ủy quyền/Bình luận và thanh tab.
-    // Chỉ còn giao diện "Tác phẩm của tôi" hiển thị trực tiếp.
-    [els.tabAuthors, els.tabComments, els.panelAuthors, els.panelComments,
-     els.adminStats, els.onlinePanel, document.getElementById('admin-tabs')]
+    // KPI hệ thống, danh sách online, các tab quyền lực (Ủy quyền/Bình luận/
+    // Lịch sử truy cập/Tất cả truyện) và thanh tab. Chỉ còn giao diện
+    // "Tác phẩm của tôi" hiển thị trực tiếp — tuyệt đối không thấy tab Admin.
+    [els.tabAuthors, els.tabComments, els.tabVisits, els.tabAllStories,
+     els.panelAuthors, els.panelComments, els.panelVisits, els.panelAllStories,
+     els.adminStats, els.onlinePanel, els.bannerPanel,
+     document.getElementById('admin-tabs')]
       .forEach((el) => el?.remove());
   } else {
     els.adminStats.classList.remove('hidden');
     els.onlinePanel.classList.remove('hidden');
+    els.bannerPanel?.classList.remove('hidden');
     loadStats();
     subscribeOnlineUsers(renderOnline);
+    loadBanner();
   }
 
   els.loading.classList.add('hidden');

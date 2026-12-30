@@ -11,7 +11,7 @@
 // ============================================================
 
 import { getCurrentUser, onAuthStateChange, signOut } from './auth.js';
-import { fetchMyProfile } from './api.js';
+import { fetchMyProfile, recordVisitLog, fetchSiteBanner } from './api.js';
 import { escapeHtml, svgIcon, avatarHtml, formatUserIdentity } from './utils.js';
 import { toggleSiteTheme } from './theme.js';
 import { supabase } from './config.js';
@@ -184,6 +184,136 @@ function desktopNavHtml(activeGenre) {
         : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">Tự sáng tác</a>`;
 }
 
+// ============================================================
+// LỊCH SỬ TRUY CẬP — ghi nhận tự động mỗi khi mở trang
+// - session_id ngẫu nhiên theo phiên (sessionStorage, giữ ổn định trong 1 phiên)
+// - người dùng: user_id + tên hiển thị nếu đăng nhập, còn lại "Khách vãng lai"
+// - chống spam F5: cùng 1 đường dẫn chỉ ghi tối đa 1 bản / 10 giây
+// - yếu tố im lặng: lỗi ghi log không ảnh hưởng trải nghiệm
+// ============================================================
+
+function getVisitSessionId() {
+  try {
+    let id = sessionStorage.getItem('tvc_visit_session');
+    if (!id) {
+      id = 'sess-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      sessionStorage.setItem('tvc_visit_session', id);
+    }
+    return id;
+  } catch {
+    // sessionStorage bị chặn (privacy mode): dùng biến module như fallback
+    if (!visitSessionFallback) {
+      visitSessionFallback = 'sess-' + Math.random().toString(36).slice(2, 10);
+    }
+    return visitSessionFallback;
+  }
+}
+let visitSessionFallback = null;
+
+const visitLastPath = new Map(); // path -> timestamp ghi cuối
+const VISIT_DEDUP_MS = 10 * 1000; // 10 giây
+
+function isMobileDevice() {
+  try {
+    if (typeof window !== 'undefined' && window.matchMedia) {
+      return window.matchMedia('(max-width: 768px)').matches;
+    }
+  } catch { /* bỏ qua */ }
+  return false;
+}
+
+// Ghi log truy cập (fire-and-forget, không chặn render).
+async function trackPageVisit() {
+  try {
+    const path = window.location.pathname + (window.location.search || '');
+    const now = Date.now();
+    if (visitLastPath.has(path) && now - visitLastPath.get(path) < VISIT_DEDUP_MS) {
+      return; // chống spam F5: cùng path trong 10s
+    }
+    visitLastPath.set(path, now);
+
+    const device = isMobileDevice() ? 'Mobile' : 'Desktop';
+    const pageTitle = document.title || '';
+    const referrer = document.referrer || null;
+
+    // Nếu đăng nhập: lấy user_id + tên hiển thị; khách: null + "Khách vãng lai"
+    let user = null;
+    try { user = await getCurrentUser(); } catch { /* khách */ }
+
+    let displayName = 'Khách vãng lai';
+    let userId = null;
+    if (user) {
+      userId = user.id;
+      try {
+        const { profile } = await fetchMyProfile(user.id);
+        displayName = profile?.display_name || user.email || 'Đang đăng nhập';
+      } catch {
+        displayName = user.email || 'Đang đăng nhập';
+      }
+    }
+
+    await recordVisitLog({
+      session_id: getVisitSessionId(),
+      user_id: userId,
+      display_name: displayName,
+      page_path: path,
+      page_title: pageTitle,
+      device_type: device,
+      referrer,
+    });
+  } catch (e) {
+    console.warn('[visit_log] Ghi nhận truy cập thất bại:', e);
+  }
+}
+
+// ============================================================
+// THANH THÔNG BÁO TOÀN TRANG (global_banner)
+// layout.js tự động đọc config site_settings và hiển thị thanh trên đầu
+// mọi trang khi Admin đã BẬT. Chủ đề Dark-first: nền #121212.
+// ============================================================
+
+const BANNER_COLORS = {
+  amber: {
+    bar: 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300',
+    dot: 'bg-amber-500',
+    ring: 'focus:ring-amber-500/40',
+  },
+  red: {
+    bar: 'border-red-500/30 bg-red-500/10 text-red-800 dark:bg-red-500/10 dark:text-red-300',
+    dot: 'bg-red-500',
+    ring: 'focus:ring-red-500/40',
+  },
+  blue: {
+    bar: 'border-blue-500/30 bg-blue-500/10 text-blue-800 dark:bg-blue-500/10 dark:text-blue-300',
+    dot: 'bg-blue-500',
+    ring: 'focus:ring-blue-500/40',
+  },
+};
+
+let bannerMounted = false;
+
+export async function mountGlobalBanner() {
+  if (bannerMounted) return;
+  const { banner, error } = await fetchSiteBanner();
+  if (error || !banner?.enabled || !banner.content) return;
+
+  const color = BANNER_COLORS[banner.color] || BANNER_COLORS.amber;
+  const el = document.createElement('div');
+  el.id = 'global-banner';
+  el.setAttribute('role', 'status');
+  el.className = `border-b ${color.bar} px-4 py-2 text-center text-sm font-medium`;
+  el.innerHTML = `
+    <div class="mx-auto flex max-w-7xl items-center justify-center gap-2">
+      <span class="inline-flex h-2 w-2 shrink-0 rounded-full ${color.dot}"></span>
+      <span class="truncate">${escapeHtml(banner.content)}</span>
+    </div>`;
+
+  // Đặt thanh thông báo ngay trên đầu body (trước header) để hiển thị trên mọi trang
+  const body = document.body;
+  if (body) body.prepend(el);
+  bannerMounted = true;
+}
+
 export async function mountHeader(opts = {}) {
   const header = document.getElementById('site-header');
   if (!header) return;
@@ -251,6 +381,10 @@ export async function mountHeader(opts = {}) {
 
   await renderAuthInto(document.getElementById('auth-area'));
   onAuthStateChange(() => renderAuthInto(document.getElementById('auth-area')));
+
+  // Ghi nhận truy cập + thanh thông báo toàn trang (im lặng, không chặn render)
+  mountGlobalBanner();
+  trackPageVisit();
 }
 
 // ============================================================
@@ -436,7 +570,7 @@ async function renderAuthInto(container) {
 }
 
 // Nội dung drawer Mobile: thẻ tài khoản + tìm kiếm + thể loại + đăng xuất
-function renderMobileMenu() {
+export function renderMobileMenu() {
   const body = document.getElementById('mobile-menu-body');
   if (!body) return;
   const { user, profile, isAdmin, canManage, name, emailMasked } = authCache;
@@ -545,7 +679,7 @@ function ensureMobileMenuPortal() {
 }
 
 // Điều khiển mở/đóng drawer Mobile (Hamburger)
-function bindMobileMenu(opts) {
+export function bindMobileMenu(opts) {
   const toggle = document.getElementById('menu-toggle');
   const close = document.getElementById('mobile-menu-close');
   const backdrop = document.getElementById('mobile-menu-backdrop');

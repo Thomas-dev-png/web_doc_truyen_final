@@ -361,7 +361,7 @@ export async function requestAuthorRole(userId) {
 export async function fetchAuthorRequests() {
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, email, role, is_approved, requested_author')
+    .select('id, email, role, is_approved, requested_author, is_banned')
     .eq('requested_author', true)
     .eq('is_approved', false)
     .order('email', { ascending: true });
@@ -406,7 +406,7 @@ export async function revokeAuthor(userId) {
 export async function fetchMembers() {
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, email, role, is_approved, requested_author')
+    .select('id, email, role, is_approved, requested_author, is_banned')
     .order('email', { ascending: true });
   return { members: data ?? [], error };
 }
@@ -650,4 +650,162 @@ export async function fetchAllComments(limit = 20) {
     if (!storyError) for (const s of stories ?? []) titles[s.id] = s.title;
   }
   return { comments: data ?? [], titles, error: null };
+}
+
+// ============================================================
+// LỊCH SỬ TRUY CẬP (visit_logs) — ghi nhận tự động từ layout.js
+// ============================================================
+
+// Ghi 1 bản ghi truy cập. Yếu tố nhẹ/im lặng: lỗi mạng/DB KHÔNG ném,
+// chỉ console.warn — việc ghi log tuyệt đối không làm hỏng trải nghiệm trang.
+export async function recordVisitLog(entry) {
+  const payload = {
+    session_id: entry.session_id || 'unknown',
+    user_id: entry.user_id ?? null,
+    display_name: entry.display_name ?? null,
+    page_path: entry.page_path || '/',
+    page_title: entry.page_title ?? null,
+    device_type: entry.device_type === 'Mobile' ? 'Mobile' : 'Desktop',
+    referrer: entry.referrer ?? null,
+  };
+  try {
+    const { error } = await supabase
+      .from('visit_logs')
+      .insert(payload)
+      .select('id');
+    if (error) console.warn('[visit_log] Ghi log thất bại:', error.message);
+  } catch (e) {
+    console.warn('[visit_log] Ghi log lỗi:', e);
+  }
+  return null;
+}
+
+// Danh sách nhật ký (chỉ admin — RLS chặn). Tìm theo tên/trang, lọc thành viên/khách.
+export async function fetchVisitLogs({ search = '', filter = 'all', limit = 100 } = {}) {
+  let query = supabase
+    .from('visit_logs')
+    .select('id, session_id, user_id, display_name, page_path, page_title, device_type, referrer, created_at')
+    .order('created_at', { ascending: false })
+    .limit(Math.min(Math.max(limit, 1), 500));
+
+  if (filter === 'member') query = query.is('user_id', 'not.is.null');
+  else if (filter === 'guest') query = query.is('user_id', 'is.null');
+
+  if (search) {
+    const q = `%${search.trim()}%`;
+    query = query.or(`display_name.ilike.${q},page_path.ilike.${q},page_title.ilike.${q},referrer.ilike.${q}`);
+  }
+  const { data, error } = await query;
+  return { logs: data ?? [], error };
+}
+
+// Đếm nhanh (chỉ admin): lượt xem hôm nay + số phiên + tỷ lệ thiết bị.
+export async function fetchVisitStats() {
+  const { data, error } = await supabase.rpc('get_visit_stats');
+  const stats = Array.isArray(data) ? (data[0] ?? null) : (data ?? null);
+  return { stats, error };
+}
+
+// Dọn log cũ (chỉ admin — RLS chặn delete). days = số ngày tuổi tối đa giữ lại.
+export async function deleteOldVisitLogs(days = 7) {
+  const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  const { data, error } = await supabase
+    .from('visit_logs')
+    .delete()
+    .lt('created_at', cutoff)
+    .select('id');
+  return { deleted: data ?? [], error };
+}
+
+// ============================================================
+// THIẾT LẬP THOẠI THÔNG BÁO TOÀN TRANG (site_settings)
+// ============================================================
+
+// Đọc cấu hình thanh thông báo (ai cũng đọc được — RLS select public).
+export async function fetchSiteBanner() {
+  try {
+    const { data, error } = await withTimeout(
+      supabase.from('site_settings').select('value').eq('key', 'global_banner').maybeSingle(),
+      'Tải thông báo toàn trang',
+    );
+    const config = data?.value ?? null;
+    return { banner: config, error };
+  } catch (e) {
+    return { banner: null, error: e };
+  }
+}
+
+// Lưu cấu hình thanh thông báo (chỉ admin — RLS chặn write).
+// color: 'amber' (Vàng hổ phách) | 'red' (Đỏ khẩn cấp) | 'blue' (Xanh thông báo)
+export async function upsertSiteBanner({ enabled = false, content = '', color = 'amber' } = {}) {
+  const value = {
+    enabled: enabled === true,
+    content: String(content ?? '').trim(),
+    color: ['amber', 'red', 'blue'].includes(color) ? color : 'amber',
+  };
+  const { data, error } = await supabase
+    .from('site_settings')
+    .upsert({ key: 'global_banner', value, updated_at: new Date().toISOString() }, { onConflict: 'key' })
+    .select('key, value, updated_at')
+    .maybeSingle();
+  return { banner: value, saved: data, error };
+}
+
+// ============================================================
+// QUẢN LÝ TOÀN BỘ TRUYỆN (chỉ admin)
+// ============================================================
+
+// Toàn bộ truyện mọi tác giả: kèm bút danh + số chương + lượt xem + trạng thái.
+export async function fetchAllStoriesForAdmin() {
+  const { data: stories, error } = await supabase
+    .from('stories')
+    .select('id, title, author_id, author_name, genre, progress_status, views, status, description, cover_url')
+    .order('created_at', { ascending: false });
+  if (error || !stories?.length) return { stories: [], error };
+
+  // Đếm chương theo từng truyện (1 query, đếm trong JS)
+  const ids = stories.map((s) => s.id);
+  const { data: chapters } = await supabase
+    .from('chapters')
+    .select('story_id')
+    .in('story_id', ids);
+  const counts = new Map();
+  for (const c of chapters ?? []) counts.set(c.story_id, (counts.get(c.story_id) || 0) + 1);
+
+  const list = stories.map((s) => ({ ...s, chapter_count: counts.get(s.id) || 0 }));
+  return { stories: list, error: null };
+}
+
+// ============================================================
+// KHÓA / MỞ KHÓA TÀI KHOẢN (profiles.is_banned)
+// ============================================================
+
+export async function banUser(userId) {
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ is_banned: true })
+    .eq('id', userId)
+    .select('id, email, is_banned')
+    .maybeSingle();
+  return { profile: data, error };
+}
+
+export async function unbanUser(userId) {
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ is_banned: false })
+    .eq('id', userId)
+    .select('id, email, is_banned')
+    .maybeSingle();
+  return { profile: data, error };
+}
+
+// Thông tin tài khoản đang đăng nhập (dùng để kiểm tra is_banned ở trang truyện).
+export async function fetchBanStatus(userId) {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('id, is_banned')
+    .eq('id', userId)
+    .maybeSingle();
+  return { banned: data?.is_banned === true, profile: data, error };
 }
