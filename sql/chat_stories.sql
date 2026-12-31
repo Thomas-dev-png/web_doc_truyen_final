@@ -28,12 +28,16 @@ create table if not exists public.story_characters (
   name text not null,
   side text not null default 'left' check (side in ('left', 'right')),
   color text not null default '#b85c48',
+  avatar_url text,
   sort_order integer not null default 0,
   created_at timestamptz not null default now()
 );
 
 create index if not exists story_characters_story_idx
   on public.story_characters (story_id, sort_order, created_at);
+
+-- Nâng cấp #77: thêm cột ảnh đại diện nhân vật cho DB đã tạo bảng ở đợt #72
+alter table public.story_characters add column if not exists avatar_url text;
 
 -- 3) RLS: đọc công khai (dàn nhân vật hiển thị cùng truyện);
 --    thêm/sửa/xóa chỉ tác giả của truyện hoặc Admin.

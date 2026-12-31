@@ -14,6 +14,7 @@ import {
   fetchStoriesForAdmin, createStory, updateStory, deleteStory,
   fetchChapterList, fetchChapterById, createChapter, updateChapter, deleteChapter,
   fetchStoryCharacters, createStoryCharacter, deleteStoryCharacter, fetchAuthorStats,
+  uploadCharacterAvatar, deleteCharacterAvatarByUrl,
   fetchAllComments, deleteComment,
   uploadCover,
   fetchVisitLogs, fetchVisitStats, deleteOldVisitLogs, deleteAllVisitLogs,
@@ -171,6 +172,9 @@ const els = {
   // Chat Builder (chỉ hiện khi truyện có story_type = chat)
   chatBuilder: document.getElementById('chat-builder'),
   chatCastList: document.getElementById('chat-cast-list'),
+  chatCastFile: document.getElementById('chat-cast-file'),
+  chatCastAvatarPick: document.getElementById('chat-cast-avatar-pick'),
+  chatCastAvatarPreview: document.getElementById('chat-cast-avatar-preview'),
   chatCastName: document.getElementById('chat-cast-name'),
   chatCastSide: document.getElementById('chat-cast-side'),
   chatCastColor: document.getElementById('chat-cast-color'),
@@ -1509,6 +1513,9 @@ const chatState = {
   characters: [],   // [{ id, name, side, color }]
   messages: [],     // [{ id, type, character_id, text }]
   speaker: 'narrator', // character_id | 'narrator' | 'system'
+  pendingAvatarBlob: null,   // ảnh đại diện đang chờ gắn cho nhân vật mới (#77)
+  pendingAvatarUrl: null,    // object URL xem trước của pendingAvatarBlob
+  avatarTargetId: null,      // character_id đang chọn ảnh | '__new__' | null
 };
 
 function chatCharacterById(id) {
@@ -1541,12 +1548,24 @@ function setChatBuilderMode(isChat) {
   }
 }
 
+// Vòng tròn avatar nhân vật (#77): có ảnh -> ảnh đè lên nền màu (ảnh lỗi tự
+// ẩn lộ chữ cái đầu tên), chưa có ảnh -> chữ cái đầu trên nền màu nhân vật.
+function chatAvatarHtml(c, sizeCls = 'h-9 w-9') {
+  const ch = c || {};
+  const initial = escapeHtml((ch.name || '?').trim().charAt(0).toUpperCase() || '?');
+  const color = escapeHtml(ch.color || '#b85c48');
+  if (ch.avatar_url) {
+    return `<span class="relative flex ${sizeCls} shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-bold text-white ring-1 ring-black/10" style="background:${color}">${initial}<img src="${escapeHtml(ch.avatar_url)}" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()" /></span>`;
+  }
+  return `<span class="flex ${sizeCls} shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ring-1 ring-black/10" style="background:${color}">${initial}</span>`;
+}
+
 function renderChatCast() {
   if (!els.chatCastList) return;
   els.chatCastList.innerHTML = chatState.characters.length
     ? chatState.characters.map((c) => `
       <div class="flex items-center gap-2 rounded-lg border border-stone-200 px-2.5 py-1.5 dark:border-white/10">
-        <span class="h-4 w-4 shrink-0 rounded-full ring-1 ring-black/10" style="background:${escapeHtml(c.color || '#b85c48')}"></span>
+        <button type="button" data-chat-avatar-for="${escapeHtml(c.id)}" title="Đổi ảnh đại diện" aria-label="Chọn ảnh đại diện cho ${escapeHtml(c.name)}" class="shrink-0 rounded-full transition hover:opacity-80 focus:outline-none focus:ring-2 focus:ring-[#b85c48]/50">${chatAvatarHtml(c)}</button>
         <span class="min-w-0 flex-1 truncate text-sm text-stone-700 dark:text-stone-200">${escapeHtml(c.name)}</span>
         <span class="shrink-0 rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold text-stone-500 dark:bg-white/10 dark:text-stone-300">${c.side === 'right' ? 'Bên phải' : 'Bên trái'}</span>
         <button type="button" data-chat-del-char="${escapeHtml(c.id)}" aria-label="Xóa nhân vật ${escapeHtml(c.name)}" title="Xóa nhân vật"
@@ -1593,9 +1612,12 @@ function renderChatMessages(focusIndex = null) {
               ${act === 'up' && i === 0 ? 'disabled' : ''}${act === 'down' && i === chatState.messages.length - 1 ? 'disabled' : ''}>
         ${svgIcon(icon, 'h-4 w-4')}
       </button>`;
+    const avatarHtml = m.type === 'dialogue' ? chatAvatarHtml(chatCharacterById(m.character_id)) : '';
     return `
       <div class="flex ${align}" data-chat-row="${i}">
-        <div class="w-full max-w-[88%] sm:max-w-[75%]">
+        <div class="flex w-full max-w-[92%] items-start gap-2 sm:max-w-[82%] ${meta.side === 'right' ? 'flex-row-reverse' : ''}">
+          ${avatarHtml}
+          <div class="min-w-0 flex-1">
           <p class="flex items-center gap-1.5 text-[11px] font-semibold text-stone-400 ${meta.side === 'right' ? 'justify-end' : meta.side === 'center' ? 'justify-center' : ''}">
             ${meta.color ? `<span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background:${escapeHtml(meta.color)}"></span>` : ''}
             ${escapeHtml(meta.label)}
@@ -1607,6 +1629,7 @@ function renderChatMessages(focusIndex = null) {
             ${ctrlBtn('down', 'Xuống', 'arrowDown')}
             ${ctrlBtn('insert', 'Chèn thêm bên dưới', 'plus')}
             ${ctrlBtn('del', 'Xóa', 'trash')}
+          </div>
           </div>
         </div>
       </div>`;
@@ -1624,6 +1647,7 @@ function renderChatMessages(focusIndex = null) {
 async function initChatBuilder(chapter) {
   const isChat = state.currentStory?.story_type === 'chat';
   chatState.active = isChat;
+  resetPendingNewAvatar();
   setChatBuilderMode(isChat);
   if (!isChat) {
     chatState.characters = [];
@@ -1669,6 +1693,24 @@ async function addChatCharacter() {
       color: els.chatCastColor?.value || '#b85c48',
     };
     chatState.characters.push(created);
+    // Avatar đã chọn ở form: tải lên Storage + gắn vào nhân vật vừa tạo (#77)
+    if (chatState.pendingAvatarBlob) {
+      try {
+        const { url: avatarUrl, error: upErr } = await uploadCharacterAvatar(chatState.pendingAvatarBlob, state.currentStory.id, created.id);
+        if (!upErr && avatarUrl) {
+          const { character: upd, error: updErr } = await updateStoryCharacter(created.id, { avatar_url: avatarUrl });
+          if (!updErr) created.avatar_url = upd?.avatar_url || avatarUrl;
+          else {
+            console.warn('[admin] Gắn avatar nhân vật lỗi, dọn file vừa tải:', updErr);
+            deleteCharacterAvatarByUrl(avatarUrl);
+          }
+        } else if (upErr) {
+          console.warn('[admin] Tải avatar nhân vật lỗi:', upErr);
+        }
+      } finally {
+        resetPendingNewAvatar();
+      }
+    }
     chatState.speaker = created.id;
     if (els.chatCastName) els.chatCastName.value = '';
     renderChatCast();
@@ -1689,11 +1731,122 @@ async function deleteChatCharacter(id) {
     toast(`Lỗi xóa nhân vật: ${error.message}`, 'error');
     return;
   }
+  if (target.avatar_url) deleteCharacterAvatarByUrl(target.avatar_url); // dọn rác Storage (#77)
   chatState.characters = chatState.characters.filter((c) => c.id !== id);
   if (chatState.speaker === id) chatState.speaker = chatState.characters[0]?.id || 'narrator';
   renderChatCast();
   renderChatSpeakers();
   renderChatMessages();
+}
+
+// Nén ảnh đại diện nhân vật: crop vuông giữa tâm -> 160x160 (WebP 0.8,
+// trình duyệt không xuất WebP được thì fallback JPEG). Promise<Blob>.
+function compressCharacterAvatar(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const SIZE = 160;
+        const canvas = document.createElement('canvas');
+        canvas.width = SIZE;
+        canvas.height = SIZE;
+        const ctx = canvas.getContext('2d');
+        const side = Math.min(img.naturalWidth, img.naturalHeight);
+        const sx = Math.round((img.naturalWidth - side) / 2);
+        const sy = Math.round((img.naturalHeight - side) / 2);
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, SIZE, SIZE);
+        URL.revokeObjectURL(url);
+        canvas.toBlob((blob) => {
+          if (blob) { resolve(blob); return; }
+          canvas.toBlob((jpg) => {
+            if (jpg) resolve(jpg);
+            else reject(new Error('Không nén được ảnh đã chọn.'));
+          }, 'image/jpeg', 0.85);
+        }, 'image/webp', 0.8);
+      } catch (e) {
+        URL.revokeObjectURL(url);
+        reject(e);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Không đọc được ảnh đã chọn.'));
+    };
+    img.src = url;
+  });
+}
+
+function updateNewAvatarPreview() {
+  const el = els.chatCastAvatarPreview;
+  if (!el) return;
+  el.innerHTML = chatState.pendingAvatarUrl
+    ? `<img src="${chatState.pendingAvatarUrl}" alt="" class="h-full w-full object-cover" />`
+    : svgIcon('image', 'h-4 w-4');
+}
+
+function resetPendingNewAvatar() {
+  if (chatState.pendingAvatarUrl) URL.revokeObjectURL(chatState.pendingAvatarUrl);
+  chatState.pendingAvatarBlob = null;
+  chatState.pendingAvatarUrl = null;
+  updateNewAvatarPreview();
+}
+
+function pickCharacterAvatar(targetId) {
+  chatState.avatarTargetId = targetId; // character_id | '__new__'
+  els.chatCastFile?.click();
+}
+
+// Xử lý file ảnh vừa chọn (#77): nhân vật mới -> giữ Blob chờ gắn lúc thêm;
+// nhân vật đã tạo -> tải lên ngay, gắn vào DB rồi xóa file cũ trên Storage.
+async function handleCharacterAvatarFile(file) {
+  if (!file) return;
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) {
+    toast('Ảnh đại diện chỉ chấp nhận JPG, PNG hoặc WebP.', 'error');
+    return;
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    toast('Ảnh đại diện tối đa 2MB. Vui lòng chọn ảnh nhỏ hơn.', 'error');
+    return;
+  }
+  let blob;
+  try {
+    blob = await compressCharacterAvatar(file);
+  } catch (e) {
+    toast(`Không xử lý được ảnh: ${e.message}`, 'error');
+    return;
+  }
+
+  const targetId = chatState.avatarTargetId;
+  chatState.avatarTargetId = null;
+  if (targetId === '__new__') {
+    if (chatState.pendingAvatarUrl) URL.revokeObjectURL(chatState.pendingAvatarUrl);
+    chatState.pendingAvatarBlob = blob;
+    chatState.pendingAvatarUrl = URL.createObjectURL(blob);
+    updateNewAvatarPreview();
+    return;
+  }
+
+  const ch = chatCharacterById(targetId);
+  if (!ch) return;
+  const { url, error } = await uploadCharacterAvatar(blob, state.currentStory.id, ch.id);
+  if (error || !url) {
+    toast(`Lỗi tải ảnh lên: ${error?.message || 'không rõ'}`, 'error');
+    return;
+  }
+  const { character: upd, error: updErr } = await updateStoryCharacter(ch.id, { avatar_url: url });
+  if (updErr) {
+    console.warn('[admin] Cập nhật avatar nhân vật lỗi, dọn file vừa tải:', updErr);
+    deleteCharacterAvatarByUrl(url);
+    toast(`Lỗi lưu ảnh đại diện: ${updErr.message}`, 'error');
+    return;
+  }
+  const oldUrl = ch.avatar_url;
+  ch.avatar_url = upd?.avatar_url || url;
+  if (oldUrl && oldUrl !== ch.avatar_url) deleteCharacterAvatarByUrl(oldUrl); // dọn rác Storage
+  renderChatCast();
+  renderChatMessages();
+  toast('Đã cập nhật ảnh đại diện nhân vật.');
 }
 
 function addChatMessage() {
@@ -1715,6 +1868,13 @@ function addChatMessage() {
 }
 
 els.chatCastAdd?.addEventListener('click', addChatCharacter);
+els.chatCastAvatarPick?.addEventListener('click', () => pickCharacterAvatar('__new__'));
+els.chatCastFile?.addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  handleCharacterAvatarFile(file);
+});
+updateNewAvatarPreview();
 els.chatCastName?.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addChatCharacter(); }
 });
@@ -1723,6 +1883,8 @@ document.getElementById('chat-cast-palette')?.addEventListener('click', (e) => {
   if (swatch && els.chatCastColor) els.chatCastColor.value = swatch.dataset.chatColor;
 });
 els.chatCastList?.addEventListener('click', (e) => {
+  const av = e.target.closest('[data-chat-avatar-for]');
+  if (av) { pickCharacterAvatar(av.dataset.chatAvatarFor); return; }
   const del = e.target.closest('[data-chat-del-char]');
   if (del) deleteChatCharacter(del.dataset.chatDelChar);
 });
