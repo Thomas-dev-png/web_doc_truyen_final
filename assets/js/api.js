@@ -754,10 +754,13 @@ export async function deleteOldVisitLogs(days = 7) {
 }
 
 // Xóa TẤT CẢ log truy cập (chỉ admin — RLS chặn delete). Hành động hủy có xác nhận ở UI.
+// PostgREST/Supabase từ chối DELETE không có WHERE ("DELETE requires a WHERE clause"):
+// thêm điều kiện luôn đúng `.not('id', 'is', null)` để vẫn xóa toàn bộ bản ghi.
 export async function deleteAllVisitLogs() {
   const { data, error } = await supabase
     .from('visit_logs')
     .delete()
+    .not('id', 'is', null)
     .select('id');
   return { deleted: data ?? [], error };
 }
