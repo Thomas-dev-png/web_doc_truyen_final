@@ -128,6 +128,7 @@ const els = {
   storyStatus: document.getElementById('story-status'),
   storyFormError: document.getElementById('story-form-error'),
   storyCancel: document.getElementById('story-cancel'),
+  storyClose: document.getElementById('story-close'),
   storyTags: document.getElementById('story-tags'),
   storyTagsChips: document.getElementById('story-tags-chips'),
 
@@ -1186,6 +1187,7 @@ els.storyForm.addEventListener('submit', async (e) => {
 });
 
 els.storyCancel.addEventListener('click', () => closeModal('story-modal'));
+els.storyClose?.addEventListener('click', () => closeModal('story-modal'));
 
 // Tags: Enter / dấu phẩy thêm chip; backspace trên trống xoá chip cuối
 els.storyTags?.addEventListener('keydown', (e) => {
@@ -2032,6 +2034,10 @@ async function init() {
   // Lối tắt "Nhắn Admin" trong Phòng Sáng Tác (icon vector svgIcon)
   const supportIcon = document.getElementById('support-mail-icon');
   if (supportIcon) supportIcon.innerHTML = svgIcon('mail', 'h-4 w-4');
+
+  // Icon đóng X trên header modal truyện (svgIcon vector)
+  const storyCloseIcon = document.getElementById('story-close-icon');
+  if (storyCloseIcon) storyCloseIcon.innerHTML = svgIcon('close', 'h-5 w-5');
 
   els.loading.classList.add('hidden');
   els.app.classList.remove('hidden');
