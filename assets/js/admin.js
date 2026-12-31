@@ -19,7 +19,7 @@ import {
   fetchSiteBanner, upsertSiteBanner,
   fetchAllStoriesForAdmin,
   banUser, unbanUser,
-  createNotification, fetchStoryFollowerIds, notifyAdminUsers,
+  createNotification, fetchStoryFollowerIds, notifyAdminUsers, broadcastNotification,
   fetchActiveEvent, upsertActiveEvent,
   fetchAllAdminMessages, replyAdminMessage, deleteAdminMessage,
 } from './api.js';
@@ -67,6 +67,7 @@ const els = {
   bannerToggle: document.getElementById('banner-toggle'),
   bannerToggleDot: document.getElementById('banner-toggle-dot'),
   btnSaveBanner: document.getElementById('btn-save-banner'),
+  bannerSendBell: document.getElementById('banner-send-bell'),
   bannerStatus: document.getElementById('banner-status'),
 
   // KPI + Online (chỉ admin)
@@ -521,22 +522,64 @@ async function saveBanner() {
   const content = els.bannerContent?.value || '';
   const color = els.bannerColor?.value || 'amber';
   const enabled = els.bannerToggle?.getAttribute('aria-checked') === 'true';
+  // Checkbox "Gửi kèm vào Chuông thông báo cho toàn bộ thành viên" (mặc định tích chọn)
+  const sendBell = els.bannerSendBell ? els.bannerSendBell.checked === true : false;
 
   if (!content.trim() && enabled) {
     toast('Nội dung thông báo không được để trống khi bật.', 'error');
     return;
   }
 
+  // Vẫn lưu cấu hình banner vào site_settings như cũ
   const { error } = await upsertSiteBanner({ enabled, content, color });
   if (error) {
     toast(`Lỗi lưu thông báo: ${error.message}`, 'error');
     return;
   }
   state.banner = { enabled, content, color };
-  if (els.bannerStatus) {
-    els.bannerStatus.textContent = enabled ? 'Đã lưu — thanh thông báo đang BẬT trên mọi trang.' : 'Đã lưu — thanh thông báo đang TẮT.';
+
+  // Phát đồng thời vào Chuông (+ popup PWA qua Realtime) cho toàn bộ thành viên
+  // CHỈ khi: thanh thông báo đang BẬT + nội dung không rỗng + checkbox đang tích.
+  const shouldBroadcast = enabled && content.trim().length > 0 && sendBell;
+  let broadcastCount = null;
+  let broadcastError = null;
+  if (shouldBroadcast) {
+    if (els.bannerStatus) els.bannerStatus.textContent = 'Đang gửi thông báo chuông tới toàn bộ thành viên…';
+    if (els.btnSaveBanner) els.btnSaveBanner.disabled = true;
+    try {
+      const res = await broadcastNotification({
+        title: 'Thông báo từ Ban Quản Trị',
+        message: content.trim(),
+      });
+      broadcastCount = res.count;
+      broadcastError = res.error;
+      if (broadcastError) {
+        console.warn('[admin] Phát thông báo chuông toàn hệ thống thất bại:', broadcastError);
+      }
+    } catch (e) {
+      broadcastError = e;
+      console.warn('[admin] Phát thông báo chuông toàn hệ thống thất bại:', e);
+    } finally {
+      if (els.btnSaveBanner) els.btnSaveBanner.disabled = false;
+    }
   }
-  toast('Đã lưu cấu hình thông báo toàn trang.');
+
+  if (els.bannerStatus) {
+    els.bannerStatus.textContent = broadcastError
+      ? `Đã lưu banner nhưng gửi chuông thất bại: ${broadcastError.message || broadcastError}`
+      : shouldBroadcast
+        ? `Đã lưu banner và gửi thông báo chuông tới ${broadcastCount ?? 0} thành viên.`
+        : enabled
+          ? 'Đã lưu — thanh thông báo đang BẬT trên mọi trang.'
+          : 'Đã lưu — thanh thông báo đang TẮT.';
+  }
+  if (broadcastError) {
+    toast(`Đã lưu banner nhưng gửi chuông thất bại: ${broadcastError.message || broadcastError}`, 'error');
+  } else if (shouldBroadcast) {
+    toast(`Đã lưu banner và gửi thông báo chuông tới ${broadcastCount ?? 0} thành viên.`);
+  } else {
+    toast('Đã lưu cấu hình thông báo toàn trang.');
+  }
 }
 
 // ============================================================

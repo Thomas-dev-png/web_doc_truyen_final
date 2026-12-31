@@ -951,6 +951,66 @@ export async function notifyAdminUsers({ title, message, story_id = null, exclud
   }
 }
 
+// Phát thông báo hệ thống (type='system') tới TOÀN BỘ thành viên — chỉ Admin dùng
+// (gắn với nút "Lưu thông báo" của Thanh thông báo toàn trang).
+// Ưu tiên RPC broadcast_notification (security definer, trả số dòng đã gửi,
+// tự loại trừ chính Admin đang gửi); nếu RPC chưa tạo trên DB thì fallback:
+// lấy toàn bộ profiles rồi insert hàng loạt vào public.notifications.
+// Trả { count, error, via } để Admin hiển thị "đã gửi tới X thành viên".
+export async function broadcastNotification({ title, message }) {
+  try {
+    const { data, error } = await withTimeout(
+      supabase.rpc('broadcast_notification', {
+        p_title: title,
+        p_message: message,
+        p_exclude_self: true,
+      }),
+      'Gửi thông báo toàn hệ thống',
+    );
+    if (!error) {
+      const count = typeof data === 'number' ? data : (Array.isArray(data) ? data.length : null);
+      return { count, error: null, via: 'rpc' };
+    }
+    console.warn('[notifications] RPC broadcast_notification chưa khả dụng, fallback insert hàng loạt:', error.message);
+
+    const { data: rows, error: pError } = await withTimeout(
+      supabase.from('profiles').select('id'),
+      'Tải danh sách thành viên',
+    );
+    if (pError) {
+      console.warn('[notifications] Không tải được danh sách thành viên để phát thông báo:', pError.message);
+      return { count: 0, error: pError, via: 'fallback' };
+    }
+    let targets = [...new Set((rows ?? []).map((r) => r.id).filter(Boolean))];
+    try {
+      const { data: authData } = await supabase.auth.getUser();
+      if (authData?.user?.id) targets = targets.filter((uid) => uid !== authData.user.id);
+    } catch { /* không lấy được phiên hiện tại -> giữ nguyên danh sách */ }
+
+    let count = 0;
+    const CHUNK = 500;
+    for (let i = 0; i < targets.length; i += CHUNK) {
+      const chunk = targets.slice(i, i + CHUNK).map((uid) => ({
+        user_id: uid,
+        story_id: null,
+        type: 'system',
+        title,
+        message,
+      }));
+      const { error: insError } = await supabase.from('notifications').insert(chunk);
+      if (insError) {
+        console.warn('[notifications] Phát thông báo hàng loạt thất bại:', insError.message);
+        return { count, error: insError, via: 'fallback' };
+      }
+      count += chunk.length;
+    }
+    return { count, error: null, via: 'fallback' };
+  } catch (e) {
+    console.warn('[notifications] Lỗi phát thông báo toàn hệ thống:', e);
+    return { count: 0, error: e, via: 'fallback' };
+  }
+}
+
 // Danh sách thông báo của user (mới nhất lên đầu). RLS chặn người khác.
 export async function fetchNotifications(userId, { limit = 20 } = {}) {
   const { data, error } = await supabase
