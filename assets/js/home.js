@@ -415,10 +415,10 @@ export function renderEventSection(event) {
             <span class="inline-flex items-center gap-1 rounded-full bg-[#f59e0b] px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#121212]">${svgIcon('flag', 'h-3 w-3')} Đang diễn ra</span>
             <h2 class="text-lg font-bold text-stone-900 dark:text-white">${escapeHtml(event.name || 'Sự kiện đặc biệt')}</h2>
           </div>
-          ${event.description ? `<p class="mt-1.5 max-w-2xl text-sm leading-relaxed text-stone-600 dark:text-stone-300">${escapeHtml(event.description)}</p>` : ''}
-          <div class="mt-2 flex flex-wrap gap-2 text-xs text-stone-500 dark:text-stone-400">
+          ${event.description ? `<p class="mt-1.5 max-w-2xl whitespace-pre-line text-sm sm:text-base leading-relaxed text-zinc-200">${escapeHtml(event.description)}</p>` : ''}
+          <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs sm:text-sm leading-relaxed text-zinc-300">
             ${event.end_date ? `<span class="inline-flex items-center gap-1">${svgIcon('calendar', 'h-3.5 w-3.5')} Kết thúc: ${escapeHtml(event.end_date)}</span>` : ''}
-            ${event.prize ? `<span class="inline-flex items-center gap-1">${svgIcon('trophy', 'h-3.5 w-3.5')} Phần thưởng: ${escapeHtml(event.prize)}</span>` : ''}
+            ${event.prize ? `<span class="inline-flex items-center gap-1 text-amber-200/90">${svgIcon('trophy', 'h-3.5 w-3.5')} Phần thưởng: ${escapeHtml(event.prize)}</span>` : ''}
           </div>
         </div>
         ${tag ? `<a href="index.html?tag=${encodeURIComponent(tag)}" class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#f59e0b]/50 bg-[#f59e0b]/10 px-3 py-1.5 text-xs font-semibold text-amber-600 transition hover:bg-[#f59e0b]/20 dark:text-amber-400">${svgIcon('layers', 'h-3.5 w-3.5')} Xem tất cả truyện</a>` : ''}
