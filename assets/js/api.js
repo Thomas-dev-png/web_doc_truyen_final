@@ -1203,7 +1203,26 @@ export async function broadcastNotification({ title, message }) {
   }
 }
 
+// Tự dọn thông báo quá 48 giờ của user (#75): xóa ngầm trên Supabase,
+// throttle tối đa 1 lần/10 phút trong phiên để polling Chuông không bắn
+// lệnh xóa liên tục. Fire-and-forget — lỗi chỉ console.warn.
+let lastNotificationsPurgeAt = 0;
+function purgeStaleNotifications(userId) {
+  const now = Date.now();
+  if (now - lastNotificationsPurgeAt < 10 * 60 * 1000) return;
+  lastNotificationsPurgeAt = now;
+  const cutoffIso = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString();
+  supabase.from('notifications').delete()
+    .eq('user_id', userId).lt('created_at', cutoffIso)
+    .then(({ error }) => {
+      if (error) console.warn('[notifications] Dọn thông báo quá 48 giờ lỗi:', error);
+    })
+    .catch((e) => console.warn('[notifications] Dọn thông báo quá 48 giờ lỗi:', e));
+}
+
 // Danh sách thông báo của user (mới nhất lên đầu). RLS chặn người khác.
+// Tự lọc bỏ thông báo cũ hơn 48 giờ khỏi danh sách trả về + xóa ngầm
+// các bản ghi quá hạn đó (#75). Ngày giờ không hợp lệ -> giữ lại (chưa rõ tuổi).
 export async function fetchNotifications(userId, { limit = 20 } = {}) {
   const { data, error } = await supabase
     .from('notifications')
@@ -1211,7 +1230,28 @@ export async function fetchNotifications(userId, { limit = 20 } = {}) {
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
     .limit(Math.min(Math.max(limit, 1), 50));
-  return { notifications: data ?? [], error };
+  if (error) return { notifications: data ?? [], error };
+  purgeStaleNotifications(userId);
+  const cutoff = Date.now() - 2 * 24 * 60 * 60 * 1000;
+  const fresh = (data ?? []).filter((n) => {
+    const t = Date.parse(n.created_at || '');
+    return Number.isNaN(t) || t >= cutoff;
+  });
+  return { notifications: fresh, error: null };
+}
+
+// Xóa 1 thông báo của chính user (nút thùng rác trên thẻ thông báo, #75)
+export async function deleteNotification(id, userId) {
+  const { error } = await supabase.from('notifications').delete()
+    .eq('id', id).eq('user_id', userId);
+  return { error };
+}
+
+// Xóa toàn bộ thông báo của user (nút "Xóa tất cả" trong hộp Chuông, #75)
+export async function deleteAllNotifications(userId) {
+  const { error } = await supabase.from('notifications').delete()
+    .eq('user_id', userId);
+  return { error };
 }
 
 // Đánh dấu 1 thông báo đã đọc (RLS: chỉ chính chủ)
