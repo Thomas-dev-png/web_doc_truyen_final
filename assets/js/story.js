@@ -171,6 +171,7 @@ function renderStory(story, chapters) {
   const userTags = Array.isArray(story.tags) ? story.tags : [];
   const tags = [
     progressTag(story.progress_status),
+    story.story_type === 'chat' ? `<span class="inline-flex items-center gap-1.5 rounded-full bg-[#b85c48]/10 px-3 py-1 text-xs font-semibold text-[#b85c48] dark:bg-[#b85c48]/15 dark:text-[#e08a73]">${svgIcon('message', 'h-3 w-3')} Chat</span>` : '',
     story.genre ? `<span class="inline-flex items-center gap-1.5 rounded-full border border-stone-300 px-3 py-1 text-xs font-medium text-stone-600 dark:border-white/10 dark:text-stone-300">${svgIcon('tag', 'h-3 w-3')} ${escapeHtml(story.genre)}</span>` : '',
     ...userTags.map((t) => `<a href="index.html?tag=${encodeURIComponent(t)}" class="inline-flex items-center gap-1 rounded-full border border-[#f59e0b]/40 px-2.5 py-1 text-xs font-medium text-amber-600 transition hover:bg-[#f59e0b]/10 dark:text-amber-400" title="Lọc truyện theo tag: ${escapeHtml(t)}">${svgIcon('tag', 'h-3 w-3')} ${escapeHtml(t)}</a>`),
     statusBadge,

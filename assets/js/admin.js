@@ -13,6 +13,7 @@ import {
   fetchMembers, approveAuthor, rejectAuthor, revokeAuthor, getAdminStats,
   fetchStoriesForAdmin, createStory, updateStory, deleteStory,
   fetchChapterList, fetchChapterById, createChapter, updateChapter, deleteChapter,
+  fetchStoryCharacters, createStoryCharacter, deleteStoryCharacter,
   fetchAllComments, deleteComment,
   uploadCover,
   fetchVisitLogs, fetchVisitStats, deleteOldVisitLogs, deleteAllVisitLogs,
@@ -23,7 +24,7 @@ import {
   fetchActiveEvent, upsertActiveEvent,
   fetchAllAdminMessages, replyAdminMessage, deleteAdminMessage,
 } from './api.js';
-import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, renderContentHtml } from './utils.js';
+import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, renderContentHtml, parseChatContent, serializeChatContent, makeChatMessageId } from './utils.js';
 
 const els = {
   loading: document.getElementById('admin-loading'),
@@ -129,6 +130,7 @@ const els = {
   storyFormError: document.getElementById('story-form-error'),
   storyCancel: document.getElementById('story-cancel'),
   storyClose: document.getElementById('story-close'),
+  storyType: document.getElementById('story-type'),
   storyTags: document.getElementById('story-tags'),
   storyTagsChips: document.getElementById('story-tags-chips'),
 
@@ -164,6 +166,19 @@ const els = {
   chapterContent: document.getElementById('chapter-content'),
   chapterFormError: document.getElementById('chapter-form-error'),
   chapterCancel: document.getElementById('chapter-cancel'),
+
+  // Chat Builder (chỉ hiện khi truyện có story_type = chat)
+  chatBuilder: document.getElementById('chat-builder'),
+  chatCastList: document.getElementById('chat-cast-list'),
+  chatCastName: document.getElementById('chat-cast-name'),
+  chatCastSide: document.getElementById('chat-cast-side'),
+  chatCastColor: document.getElementById('chat-cast-color'),
+  chatCastAdd: document.getElementById('chat-cast-add'),
+  chatSpeakers: document.getElementById('chat-speakers'),
+  chatDraftInput: document.getElementById('chat-draft-input'),
+  chatAddMsg: document.getElementById('chat-add-msg'),
+  chatMessagesList: document.getElementById('chat-messages-list'),
+  chatEmpty: document.getElementById('chat-empty'),
 
   confirmModal: document.getElementById('confirm-modal'),
   confirmMessage: document.getElementById('confirm-message'),
@@ -1096,6 +1111,7 @@ export function openStoryModal(story) {
   ensureSelectOption(els.storyGenre, story?.genre || '');
   ensureSelectOption(els.storyProgress, toProgressValue(story?.progress_status || '')); // map legacy tiếng Việt -> enum DB
   els.storyStatus.value = story?.status || 'published';
+  if (els.storyType) els.storyType.value = story?.story_type === 'chat' ? 'chat' : 'novel';
   els.storyFormError.classList.add('hidden');
 
   // Tags: nạp danh sách hiện có
@@ -1135,6 +1151,7 @@ els.storyForm.addEventListener('submit', async (e) => {
     genre: els.storyGenre.value,
     progress_status: els.storyProgress.value,
     status: els.storyStatus.value,
+    story_type: els.storyType?.value === 'chat' ? 'chat' : 'novel',
     tags: storyTagsState.slice(),
   };
   if (!fields.title.trim()) {
@@ -1415,6 +1432,278 @@ function setEditorMode(mode) {
   if (mode !== 'edit') renderChapterPreview();
 }
 
+// ============================================================
+// TRUYỆN CHAT — Chat Builder trong modal chương (Decision #72)
+// Chỉ bật khi state.currentStory.story_type === 'chat': ẩn khung soạn văn
+// bản thường, hiện builder (quản lý nhân vật + nhập thoại nhanh + sửa trực
+// tiếp từng bong bóng). Danh sách thoại luôn được mirror vào textarea ẩn
+// dạng chuỗi JSON để luồng lưu chương dùng chung.
+// ============================================================
+
+const chatState = {
+  active: false,
+  characters: [],   // [{ id, name, side, color }]
+  messages: [],     // [{ id, type, character_id, text }]
+  speaker: 'narrator', // character_id | 'narrator' | 'system'
+};
+
+function chatCharacterById(id) {
+  return chatState.characters.find((c) => c.id === id) || null;
+}
+
+function serializeChatState() {
+  return serializeChatContent(chatState.messages);
+}
+
+function syncChatTextarea() {
+  if (!chatState.active || !els.chapterContent) return;
+  els.chapterContent.value = serializeChatState();
+  scheduleDraftSave();
+}
+
+function setChatBuilderMode(isChat) {
+  els.chatBuilder?.classList.toggle('hidden', !isChat);
+  if (isChat) {
+    [els.chapterContent, els.chapterPreview, els.chStarterBar, els.chFormatBar, els.chFindBar,
+     els.chNormalize, els.chFindToggle, els.chSplitToggle, els.chFocusToggle, els.chPreviewToggle]
+      .forEach((el) => el?.classList.add('hidden'));
+    els.chEditorWrap?.classList.remove('ch-split');
+  } else {
+    // Khôi phục đúng trạng thái soạn thường (setEditorMode lo phần edit/preview/split)
+    [els.chStarterBar, els.chFormatBar, els.chFindBar,
+     els.chNormalize, els.chFindToggle, els.chFocusToggle]
+      .forEach((el) => el?.classList.remove('hidden'));
+    setEditorMode(editorMode);
+  }
+}
+
+function renderChatCast() {
+  if (!els.chatCastList) return;
+  els.chatCastList.innerHTML = chatState.characters.length
+    ? chatState.characters.map((c) => `
+      <div class="flex items-center gap-2 rounded-lg border border-stone-200 px-2.5 py-1.5 dark:border-white/10">
+        <span class="h-4 w-4 shrink-0 rounded-full ring-1 ring-black/10" style="background:${escapeHtml(c.color || '#b85c48')}"></span>
+        <span class="min-w-0 flex-1 truncate text-sm text-stone-700 dark:text-stone-200">${escapeHtml(c.name)}</span>
+        <span class="shrink-0 rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold text-stone-500 dark:bg-white/10 dark:text-stone-300">${c.side === 'right' ? 'Bên phải' : 'Bên trái'}</span>
+        <button type="button" data-chat-del-char="${escapeHtml(c.id)}" aria-label="Xóa nhân vật ${escapeHtml(c.name)}" title="Xóa nhân vật"
+                class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-red-600 transition hover:bg-red-50 dark:hover:bg-red-950">
+          ${svgIcon('trash', 'h-3.5 w-3.5')}
+        </button>
+      </div>`).join('')
+    : '<p class="text-xs text-stone-400">Chưa có nhân vật nào — thêm nhân vật đầu tiên bên dưới.</p>';
+}
+
+function renderChatSpeakers() {
+  if (!els.chatSpeakers) return;
+  const btnCls = (selected) => `inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+    selected
+      ? 'border-[#b85c48] bg-[#b85c48] text-white shadow-sm'
+      : 'border-stone-300 text-stone-600 hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:text-stone-300'}`;
+  const charBtns = chatState.characters.map((c) => `
+    <button type="button" data-chat-speaker="${escapeHtml(c.id)}" class="${btnCls(chatState.speaker === c.id)}">
+      <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background:${escapeHtml(c.color || '#b85c48')}"></span>
+      ${escapeHtml(c.name)}
+    </button>`).join('');
+  els.chatSpeakers.innerHTML = `
+    ${charBtns}
+    <button type="button" data-chat-speaker="narrator" class="${btnCls(chatState.speaker === 'narrator')} italic">Dẫn chuyện</button>
+    <button type="button" data-chat-speaker="system" class="${btnCls(chatState.speaker === 'system')}">Hệ thống</button>`;
+}
+
+function chatMessageMeta(m) {
+  if (m.type === 'narrator') return { label: 'Dẫn chuyện', side: 'center', color: null };
+  if (m.type === 'system') return { label: 'Hệ thống', side: 'center', color: null };
+  const ch = chatCharacterById(m.character_id);
+  return { label: ch?.name || 'Nhân vật', side: ch?.side === 'right' ? 'right' : 'left', color: ch?.color || null };
+}
+
+function renderChatMessages(focusIndex = null) {
+  if (!els.chatMessagesList) return;
+  els.chatEmpty?.classList.toggle('hidden', chatState.messages.length > 0);
+  els.chatMessagesList.innerHTML = chatState.messages.map((m, i) => {
+    const meta = chatMessageMeta(m);
+    const align = meta.side === 'right' ? 'justify-end' : meta.side === 'center' ? 'justify-center' : 'justify-start';
+    const ctrlBtn = (act, title, icon) => `
+      <button type="button" data-chat-act="${act}" data-chat-index="${i}" title="${title}" aria-label="${title}"
+              class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-300 text-stone-500 transition hover:border-[#b85c48] hover:text-[#b85c48] disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/15 dark:text-stone-300"
+              ${act === 'up' && i === 0 ? 'disabled' : ''}${act === 'down' && i === chatState.messages.length - 1 ? 'disabled' : ''}>
+        ${svgIcon(icon, 'h-4 w-4')}
+      </button>`;
+    return `
+      <div class="flex ${align}" data-chat-row="${i}">
+        <div class="w-full max-w-[88%] sm:max-w-[75%]">
+          <p class="flex items-center gap-1.5 text-[11px] font-semibold text-stone-400 ${meta.side === 'right' ? 'justify-end' : meta.side === 'center' ? 'justify-center' : ''}">
+            ${meta.color ? `<span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background:${escapeHtml(meta.color)}"></span>` : ''}
+            ${escapeHtml(meta.label)}
+          </p>
+          <textarea data-chat-text="${i}" rows="2" maxlength="2000" aria-label="Lời thoại ${i + 1}" placeholder="Nhập lời thoại..."
+                    class="mt-1 w-full resize-y rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100">${escapeHtml(m.text)}</textarea>
+          <div class="mt-1 flex gap-1 ${meta.side === 'right' ? 'justify-end' : meta.side === 'center' ? 'justify-center' : ''}">
+            ${ctrlBtn('up', 'Lên', 'arrowUp')}
+            ${ctrlBtn('down', 'Xuống', 'arrowDown')}
+            ${ctrlBtn('insert', 'Chèn thêm bên dưới', 'plus')}
+            ${ctrlBtn('del', 'Xóa', 'trash')}
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+  syncChatTextarea();
+  if (focusIndex !== null && focusIndex >= 0 && focusIndex < chatState.messages.length) {
+    const ta = els.chatMessagesList.querySelector(`[data-chat-text="${focusIndex}"]`);
+    if (ta) {
+      ta.focus();
+      try { const end = ta.value.length; ta.setSelectionRange(end, end); } catch { /* bỏ qua */ }
+    }
+  }
+}
+
+async function initChatBuilder(chapter) {
+  const isChat = state.currentStory?.story_type === 'chat';
+  chatState.active = isChat;
+  setChatBuilderMode(isChat);
+  if (!isChat) {
+    chatState.characters = [];
+    chatState.messages = [];
+    return;
+  }
+  const { characters, error } = await fetchStoryCharacters(state.currentStory.id);
+  if (error) {
+    console.warn('[admin] Không tải được dàn nhân vật truyện chat:', error);
+    toast('Không tải được dàn nhân vật — kiểm tra đã chạy sql/chat_stories.sql chưa.', 'error');
+  }
+  chatState.characters = characters ?? [];
+  chatState.messages = parseChatContent(els.chapterContent.value || chapter?.content || '');
+  chatState.speaker = chatState.characters[0]?.id || 'narrator';
+  renderChatCast();
+  renderChatSpeakers();
+  renderChatMessages();
+}
+
+async function addChatCharacter() {
+  const name = els.chatCastName?.value.trim() || '';
+  if (!name) {
+    toast('Nhập tên nhân vật trước khi thêm.', 'error');
+    els.chatCastName?.focus();
+    return;
+  }
+  if (els.chatCastAdd) els.chatCastAdd.disabled = true;
+  try {
+    const { character, error } = await createStoryCharacter({
+      story_id: state.currentStory.id,
+      name,
+      side: els.chatCastSide?.value || 'left',
+      color: els.chatCastColor?.value || '#b85c48',
+      sort_order: chatState.characters.length,
+    });
+    if (error) {
+      toast(`Lỗi thêm nhân vật: ${error.message}`, 'error');
+      return;
+    }
+    const created = character || {
+      id: makeChatMessageId(), name,
+      side: els.chatCastSide?.value || 'left',
+      color: els.chatCastColor?.value || '#b85c48',
+    };
+    chatState.characters.push(created);
+    chatState.speaker = created.id;
+    if (els.chatCastName) els.chatCastName.value = '';
+    renderChatCast();
+    renderChatSpeakers();
+    els.chatCastName?.focus();
+  } finally {
+    if (els.chatCastAdd) els.chatCastAdd.disabled = false;
+  }
+}
+
+async function deleteChatCharacter(id) {
+  const target = chatCharacterById(id);
+  if (!target) return;
+  const ok = await confirmAction(`Xóa nhân vật "${target.name}"? Các thoại của nhân vật này vẫn giữ nguyên nội dung.`);
+  if (!ok) return;
+  const { error } = await deleteStoryCharacter(id);
+  if (error) {
+    toast(`Lỗi xóa nhân vật: ${error.message}`, 'error');
+    return;
+  }
+  chatState.characters = chatState.characters.filter((c) => c.id !== id);
+  if (chatState.speaker === id) chatState.speaker = chatState.characters[0]?.id || 'narrator';
+  renderChatCast();
+  renderChatSpeakers();
+  renderChatMessages();
+}
+
+function addChatMessage() {
+  const text = els.chatDraftInput?.value.trim() || '';
+  if (!text) {
+    els.chatDraftInput?.focus();
+    return;
+  }
+  const speaker = chatState.speaker;
+  const msg = (speaker === 'narrator' || speaker === 'system')
+    ? { id: makeChatMessageId(), type: speaker, character_id: null, text }
+    : { id: makeChatMessageId(), type: 'dialogue', character_id: speaker, text };
+  chatState.messages.push(msg);
+  if (els.chatDraftInput) els.chatDraftInput.value = '';
+  renderChatMessages(chatState.messages.length - 1);
+  els.chatMessagesList?.querySelector(`[data-chat-row="${chatState.messages.length - 1}"]`)
+    ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  els.chatDraftInput?.focus();
+}
+
+els.chatCastAdd?.addEventListener('click', addChatCharacter);
+els.chatCastName?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addChatCharacter(); }
+});
+document.getElementById('chat-cast-palette')?.addEventListener('click', (e) => {
+  const swatch = e.target.closest('[data-chat-color]');
+  if (swatch && els.chatCastColor) els.chatCastColor.value = swatch.dataset.chatColor;
+});
+els.chatCastList?.addEventListener('click', (e) => {
+  const del = e.target.closest('[data-chat-del-char]');
+  if (del) deleteChatCharacter(del.dataset.chatDelChar);
+});
+els.chatSpeakers?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-chat-speaker]');
+  if (!btn) return;
+  chatState.speaker = btn.dataset.chatSpeaker;
+  renderChatSpeakers();
+  els.chatDraftInput?.focus();
+});
+els.chatDraftInput?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); addChatMessage(); }
+});
+els.chatAddMsg?.addEventListener('click', addChatMessage);
+els.chatMessagesList?.addEventListener('input', (e) => {
+  const ta = e.target.closest('[data-chat-text]');
+  if (!ta) return;
+  const idx = Number(ta.dataset.chatText);
+  if (chatState.messages[idx]) {
+    chatState.messages[idx].text = ta.value;
+    syncChatTextarea();
+  }
+});
+els.chatMessagesList?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-chat-act]');
+  if (!btn || btn.disabled) return;
+  const idx = Number(btn.dataset.chatIndex);
+  const msgs = chatState.messages;
+  if (!msgs[idx]) return;
+  const act = btn.dataset.chatAct;
+  if (act === 'up' && idx > 0) {
+    [msgs[idx - 1], msgs[idx]] = [msgs[idx], msgs[idx - 1]];
+    renderChatMessages(idx - 1);
+  } else if (act === 'down' && idx < msgs.length - 1) {
+    [msgs[idx + 1], msgs[idx]] = [msgs[idx], msgs[idx + 1]];
+    renderChatMessages(idx + 1);
+  } else if (act === 'insert') {
+    msgs.splice(idx + 1, 0, { ...msgs[idx], id: makeChatMessageId(), text: '' });
+    renderChatMessages(idx + 1);
+  } else if (act === 'del') {
+    msgs.splice(idx, 1);
+    renderChatMessages(Math.min(idx, msgs.length - 1));
+  }
+});
+
 async function openChapterModal(chapterId) {
   let chapter = null;
   if (chapterId) {
@@ -1448,9 +1737,12 @@ async function openChapterModal(chapterId) {
   setDraftNote(draftMatches ? `Đã khôi phục nháp tự lưu — viết tiếp nhé!` : '');
 
   setEditorMode('edit');
+  // Truyện chat: ẩn khung soạn thường, hiện Chat Builder + tải dàn nhân vật
+  await initChatBuilder(chapter);
   updateEditorStats();
   openModal('chapter-modal');
-  els.chapterContent.focus();
+  if (chatState.active) els.chatDraftInput?.focus();
+  else els.chapterContent.focus();
 }
 
 // Ctrl+B / Ctrl+I / Ctrl+U: bọc ** / * / __ quanh vùng chọn; Tab = thụt lề
@@ -1744,7 +2036,9 @@ els.chapterForm.addEventListener('submit', async (e) => {
   const fields = {
     chapter_number: els.chapterNumber.value,
     title: normalizeUnicode(els.chapterTitle.value),
-    content: normalizeUnicode(els.chapterContent.value),
+    content: chatState.active && state.currentStory?.story_type === 'chat'
+      ? serializeChatContent(chatState.messages) // truyện chat: lưu chuỗi JSON hội thoại
+      : normalizeUnicode(els.chapterContent.value),
   };
   if (!fields.content.trim()) {
     showFormError(els.chapterFormError, 'Nội dung chương không được để trống.');

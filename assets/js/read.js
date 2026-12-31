@@ -7,8 +7,8 @@
 // ============================================================
 
 import { mountHeader, mountFooter } from './layout.js';
-import { fetchChapterById, fetchChapterList, fetchStoryById, incrementStoryViews } from './api.js';
-import { escapeHtml, storyUrl, readUrl, saveProgress, svgIcon, richTextToHtml, stripRichMarkers, sceneBreakHtml, updateSeoMeta, seoDescriptionText } from './utils.js';
+import { fetchChapterById, fetchChapterList, fetchStoryById, incrementStoryViews, fetchStoryCharacters } from './api.js';
+import { escapeHtml, storyUrl, readUrl, saveProgress, svgIcon, richTextToHtml, stripRichMarkers, sceneBreakHtml, updateSeoMeta, seoDescriptionText, parseChatContent, chatMessagesToText } from './utils.js';
 
 const params = new URLSearchParams(location.search);
 const storyId = params.get('story');
@@ -116,6 +116,11 @@ document.addEventListener('keydown', (e) => {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
   if (e.key === 'ArrowLeft') { e.preventDefault(); goToSiblingChapter(-1); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); goToSiblingChapter(1); }
+  // Truyện chat (#72): Space / ArrowDown -> hiện bong bóng tiếp theo (tránh khi đang ở nút/link)
+  else if ((e.key === ' ' || e.code === 'Space' || e.key === 'ArrowDown') && isChatStory() && tag !== 'BUTTON' && tag !== 'A') {
+    e.preventDefault();
+    advanceChat();
+  }
 });
 
 // ------------------------- Nghe Audio (Text-to-Speech tiếng Việt) -------------------------
@@ -360,6 +365,14 @@ els.content.addEventListener('click', (e) => {
   const idx = Number(span.dataset.sentenceIndex);
   if (Number.isInteger(idx)) ttsJumpTo(idx);
 });
+
+// Truyện chat (#72): chạm/click khung đọc -> hiện bong bóng tiếp theo;
+// nút thanh công cụ: hiện toàn bộ chương / đọc lại từ đầu
+els.content.addEventListener('click', () => {
+  if (isChatStory()) advanceChat();
+});
+document.getElementById('btn-chat-all')?.addEventListener('click', showAllChat);
+document.getElementById('btn-chat-reset')?.addEventListener('click', resetChat);
 
 // ------------------------- Player shell (Mini-Player & Đĩa Than) -------------------------
 // Chế độ Đọc & Nghe: mini-player kính mờ cố định đáy màn hình.
@@ -731,7 +744,104 @@ function renderTop() {
   updateModeButtons();
 }
 
-function renderChapter() {
+// ============================================================
+// TRUYỆN CHAT — chế độ đọc "Chạm để đọc tiếp" kiểu NovelToon (Decision #72)
+// Bong bóng xuất hiện dần: chạm/click khung đọc hoặc Space/ArrowDown -> +1 tin.
+// ============================================================
+
+const chat = {
+  active: false,
+  characters: new Map(), // character_id -> { name, side, color }
+  messages: [],
+  shown: 0,
+};
+
+function isChatStory() {
+  return chat.active && chat.messages.length > 0;
+}
+
+function chatBubbleHtml(m) {
+  const textHtml = escapeHtml(m.text).replace(/\n/g, '<br>');
+  if (m.type === 'system') {
+    return `<div class="chat-bubble flex justify-center py-1">
+      <span class="rounded-full bg-stone-200 px-3 py-1 text-center text-[11px] font-medium text-stone-500 dark:bg-white/10 dark:text-stone-400">${textHtml}</span>
+    </div>`;
+  }
+  if (m.type === 'narrator') {
+    return `<div class="chat-bubble flex justify-center py-1">
+      <p class="max-w-[92%] px-2 text-center text-sm italic leading-relaxed text-stone-500 dark:text-stone-400">${textHtml}</p>
+    </div>`;
+  }
+  const ch = chat.characters.get(m.character_id);
+  const name = ch?.name || 'Nhân vật';
+  if (ch?.side === 'right') {
+    return `<div class="chat-bubble flex flex-col items-end py-1">
+      <span class="max-w-[85%] text-[11px] font-semibold text-stone-400">${escapeHtml(name)}</span>
+      <div class="mt-1 max-w-[85%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-sm leading-relaxed text-white shadow-sm"
+           style="background:${escapeHtml(ch.color || '#b85c48')}">${textHtml}</div>
+    </div>`;
+  }
+  return `<div class="chat-bubble flex flex-col items-start py-1">
+    <span class="max-w-[85%] text-[11px] font-semibold text-stone-400">${escapeHtml(name)}</span>
+    <div class="mt-1 max-w-[85%] rounded-2xl rounded-bl-md bg-stone-100 px-3.5 py-2.5 text-sm leading-relaxed text-stone-800 shadow-sm dark:bg-white/10 dark:text-stone-100">${textHtml}</div>
+  </div>`;
+}
+
+function renderChatWindow(scroll = true) {
+  const progress = document.getElementById('chat-progress');
+  if (progress) progress.textContent = chat.messages.length ? `${chat.shown}/${chat.messages.length}` : '';
+  const list = document.getElementById('chat-list');
+  if (!list) return;
+  list.innerHTML = chat.messages.slice(0, chat.shown).map(chatBubbleHtml).join('');
+  if (scroll) {
+    requestAnimationFrame(() => {
+      const scroller = document.scrollingElement || document.documentElement;
+      scroller.scrollTop = scroller.scrollHeight;
+    });
+  }
+}
+
+function advanceChat() {
+  if (!isChatStory() || chat.shown >= chat.messages.length) return;
+  chat.shown += 1;
+  renderChatWindow(true);
+}
+
+function showAllChat() {
+  if (!isChatStory()) return;
+  chat.shown = chat.messages.length;
+  renderChatWindow(true);
+}
+
+function resetChat() {
+  if (!isChatStory()) return;
+  chat.shown = Math.min(2, chat.messages.length);
+  renderChatWindow(false);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// Tải dàn nhân vật của truyện chat (content JSON đã được parse ở renderChapter).
+async function loadChatChapter(label) {
+  const { characters, error } = await fetchStoryCharacters(state.story.id);
+  if (error) console.warn('[read] Không tải được dàn nhân vật truyện chat:', error);
+  chat.characters = new Map((characters ?? []).map((c) => [c.id, c]));
+  const messages = parseChatContent(state.chapter.content);
+  chat.messages = messages;
+  chat.active = messages.length > 0 && state.story.story_type === 'chat';
+  if (!chat.active) return false;
+
+  chat.shown = Math.min(2, messages.length);
+  document.getElementById('chat-toolbar')?.classList.remove('hidden');
+  document.getElementById('chat-toolbar')?.classList.add('flex');
+  els.content.innerHTML = `
+    <h1 class="text-2xl font-bold leading-snug">${escapeHtml(label)}</h1>
+    <p class="mt-2 text-center text-xs text-stone-400">Chạm vào khung này để hiện tin tiếp theo</p>
+    <div id="chat-list" class="mx-auto mt-4 max-w-xl space-y-2.5"></div>`;
+  renderChatWindow(false);
+  return true;
+}
+
+async function renderChapter() {
   const chapter = state.chapter;
   const label = chapter.title?.trim() || `Chương ${chapter.chapter_number}`;
 
@@ -739,6 +849,26 @@ function renderChapter() {
   tts.sentences = [];
   tts.segIndex = 0;
   tts.state = 'idle';
+
+  // Truyện chat (#72): thử nạp chế độ "Chạm để đọc tiếp"; thành công thì dừng,
+  // câu đọc TTS chuyển JSON thành "Tên nhân vật: Lời thoại" (chatMessagesToText).
+  if (state.story?.story_type === 'chat') {
+    try {
+      const handled = await loadChatChapter(label);
+      if (handled) {
+        const text = chatMessagesToText(chat.messages, chat.characters);
+        tts.sentences = text ? text.split('\n').filter(Boolean) : [];
+        setPlayerMeta();
+        syncPlayerUI();
+        return;
+      }
+    } catch (e) {
+      console.warn('[read] Lỗi nạp truyện chat, chuyển sang đọc thường:', e);
+      chat.active = false;
+    }
+  }
+  document.getElementById('chat-toolbar')?.classList.add('hidden');
+  document.getElementById('chat-toolbar')?.classList.remove('flex');
 
   // Plain text: đoạn cách nhau bằng 1 dòng trống -> <p>; mỗi câu bọc trong
   // <span class="tts-sentence" data-sentence-index> để bấm/highlight theo giọng đọc;

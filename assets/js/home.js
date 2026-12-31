@@ -94,6 +94,7 @@ function renderCard(story, firstChapter) {
     `<span class="inline-flex items-center gap-1">${svgIcon('pen', 'h-3.5 w-3.5')} ${escapeHtml(story.author_name || 'Đang cập nhật')}</span>`,
     story.genre ? `<span class="inline-flex items-center gap-1">${svgIcon('tag', 'h-3.5 w-3.5')} ${escapeHtml(story.genre)}</span>` : '',
     progressPill(story),
+    story.story_type === 'chat' ? `<span class="inline-flex items-center gap-1 rounded-full bg-[#b85c48]/10 px-2 py-0.5 text-[10px] font-semibold text-[#b85c48] dark:bg-[#b85c48]/15 dark:text-[#e08a73]">${svgIcon('message', 'h-3 w-3')} Chat</span>` : '',
   ].filter(Boolean).join('<span class="opacity-40">·</span>');
 
   const meta2 = [
