@@ -886,13 +886,15 @@ export async function fetchStoryFollowerIds(storyId) {
 
 // Ghi 1 thông báo vào public.notifications (fire-and-forget, an toàn tuyệt đối:
 // lỗi chỉ console.warn, không ảnh hưởng hành động chính của người dùng).
+// KHÔNG dùng .select('id') sau insert: RETURNING chịu chi phối bởi RLS SELECT
+// (chính chủ/admin), dễ vô hiệu hóa thông báo gửi CHO NGƯỜI KHÁC.
+// Chỉ insert thuần — policy notifications_insert_public cho phép mọi phiên ghi.
 export async function createNotification({ user_id, story_id = null, type = 'comment', title, message }) {
   if (!user_id) return { error: null };
   try {
     const { error } = await supabase
       .from('notifications')
-      .insert({ user_id, story_id, type, title, message })
-      .select('id');
+      .insert({ user_id, story_id, type, title, message });
     if (error) console.warn('[notifications] Ghi thông báo thất bại:', error.message);
     return { error: error || null };
   } catch (e) {
@@ -903,6 +905,51 @@ export async function createNotification({ user_id, story_id = null, type = 'com
 
 // Giữ tương thích tên cũ cho các module đã gọi insertNotification.
 export const insertNotification = createNotification;
+
+// Lấy danh sách user_id có role='admin' (qua RPC security definer để không phải
+// mở RLS SELECT của bảng profiles). Fallback sang profiles nếu RPC chưa chạy SQL.
+export async function fetchAdminUserIds() {
+  try {
+    try {
+      const { data, error } = await withTimeout(supabase.rpc('get_admin_user_ids'), 'Tải danh sách Admin');
+      if (!error && Array.isArray(data)) {
+        return { userIds: [...new Set(data.map((r) => (typeof r === 'string' ? r : r?.id)).filter(Boolean))], error: null };
+      }
+    } catch { /* RPC chưa tạo trên DB -> thử fallback profiles bên dưới */ }
+    const { data: rows, error: pError } = await withTimeout(
+      supabase.from('profiles').select('id').eq('role', 'admin'),
+      'Tải danh sách Admin',
+    );
+    if (pError) {
+      console.warn('[notifications] Không lấy được danh sách Admin:', pError.message);
+      return { userIds: [], error: pError };
+    }
+    return { userIds: [...new Set((rows ?? []).map((r) => r.id).filter(Boolean))], error: null };
+  } catch (e) {
+    console.warn('[notifications] Lỗi tải danh sách Admin:', e);
+    return { userIds: [], error: e };
+  }
+}
+
+// Gửi cùng 1 thông báo tới mọi tài khoản Admin (loại trừ người gây ra sự kiện).
+export async function notifyAdminUsers({ title, message, story_id = null, excludeUserId = null }) {
+  try {
+    const { userIds, error } = await fetchAdminUserIds();
+    if (error) return { error };
+    const targets = userIds.filter((uid) => uid && uid !== excludeUserId);
+    if (!targets.length) return { error: null };
+    const results = await Promise.allSettled(targets.map((uid) =>
+      createNotification({ user_id: uid, story_id, type: 'comment', title, message })));
+    const failed = results.filter((r) => r.status === 'rejected' || r.value?.error);
+    if (failed.length) {
+      console.warn('[notifications] Một số thông báo Admin ghi thất bại:', failed.length);
+    }
+    return { error: null };
+  } catch (e) {
+    console.warn('[notifications] Lỗi gửi thông báo tới Admin:', e);
+    return { error: e };
+  }
+}
 
 // Danh sách thông báo của user (mới nhất lên đầu). RLS chặn người khác.
 export async function fetchNotifications(userId, { limit = 20 } = {}) {
@@ -970,4 +1017,72 @@ export async function upsertActiveEvent({ enabled = false, name = '', descriptio
     .select('key, value, updated_at')
     .maybeSingle();
   return { event: value, saved: data, error };
+}
+
+// ============================================================
+// HỘP THƯ "NHẮN WITH ADMIN" (public.admin_messages — quyết định #63)
+// RLS: thành viên gửi/đọc tin của chính mình; admin đọc/trả lời/xóa tất cả.
+// ============================================================
+
+export async function createAdminMessage({ sender_id, sender_name, subject, content }) {
+  const { data, error } = await supabase
+    .from('admin_messages')
+    .insert({
+      sender_id,
+      sender_name: normalizeUnicode(sender_name).trim(),
+      subject: normalizeUnicode(subject).trim(),
+      content: normalizeUnicode(content).trim(),
+    })
+    .select()
+    .maybeSingle();
+  return { message: data, error };
+}
+
+// Lịch sử tin nhắn của chính thành viên (mới nhất lên đầu)
+export async function fetchMyAdminMessages(senderId) {
+  try {
+    const { data, error } = await withTimeout(
+      supabase.from('admin_messages')
+        .select('id, sender_id, sender_name, subject, content, admin_reply, status, created_at')
+        .eq('sender_id', senderId)
+        .order('created_at', { ascending: false })
+        .limit(50),
+      'Tải hộp thư hỗ trợ',
+    );
+    return { messages: data ?? [], error };
+  } catch (e) {
+    return { messages: [], error: e };
+  }
+}
+
+// Toàn bộ tin nhắn (chỉ admin — RLS chặn người khác)
+export async function fetchAllAdminMessages() {
+  try {
+    const { data, error } = await withTimeout(
+      supabase.from('admin_messages')
+        .select('id, sender_id, sender_name, subject, content, admin_reply, status, created_at')
+        .order('created_at', { ascending: false })
+        .limit(100),
+      'Tải hộp thư tác giả',
+    );
+    return { messages: data ?? [], error };
+  } catch (e) {
+    return { messages: [], error: e };
+  }
+}
+
+// Admin trả lời tin nhắn -> lưu admin_reply + đổi status = 'replied'
+export async function replyAdminMessage(id, admin_reply) {
+  const { data, error } = await supabase
+    .from('admin_messages')
+    .update({ admin_reply: normalizeUnicode(admin_reply).trim(), status: 'replied' })
+    .eq('id', id)
+    .select()
+    .maybeSingle();
+  return { message: data, error };
+}
+
+export async function deleteAdminMessage(id) {
+  const { error } = await supabase.from('admin_messages').delete().eq('id', id);
+  return { error };
 }

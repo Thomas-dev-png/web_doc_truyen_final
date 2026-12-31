@@ -355,10 +355,26 @@ function ensureNotifPopover() {
   return pop;
 }
 
-function notifTypeIcon(type) {
+function notifTypeIcon(n) {
+  const type = typeof n === 'string' ? n : n?.type;
+  const title = typeof n === 'string' ? '' : (n?.title || '');
   if (type === 'rating') return svgIcon('star', 'h-4 w-4 shrink-0 text-[#f59e0b]');
   if (type === 'author_approved') return svgIcon('crown', 'h-4 w-4 shrink-0 text-amber-500');
+  // Thông báo Hộp thư "Nhắn Admin" / phản hồi dùng cùng type='comment' để
+  // tương thích CHECK constraint của bảng notifications; nhận diện qua title.
+  if (title.startsWith('Tin nhắn mới từ tác giả:') || title === 'Admin đã trả lời tin nhắn của bạn') {
+    return svgIcon('mail', 'h-4 w-4 shrink-0 text-[#f59e0b]');
+  }
   return svgIcon('quote', 'h-4 w-4 shrink-0 text-[#b85c48]');
+}
+
+// Đích chuyển hướng được tính từ dữ liệu chuẩn (story_id / type / title),
+// tuyệt đối không phụ thuộc vào cột `link` không tồn tại trong public.notifications.
+function notifHref(n) {
+  if (n?.title === 'Admin đã trả lời tin nhắn của bạn') return 'profile.html#admin-messages';
+  if (String(n?.title || '').startsWith('Tin nhắn mới từ tác giả:')) return 'admin.html';
+  if (n?.type === 'author_approved') return 'profile.html';
+  return n?.story_id ? `story.html?id=${encodeURIComponent(n.story_id)}` : 'javascript:void(0)';
 }
 
 export function renderNotifBell() {
@@ -397,13 +413,14 @@ function renderNotifList() {
     return;
   }
   list.innerHTML = notifList.map((n) => {
-    const link = n.story_id ? `story.html?id=${encodeURIComponent(n.story_id)}` : 'javascript:void(0)';
+    const link = notifHref(n);
     const unreadCls = n.is_read ? '' : 'bg-[#b85c48]/5';
     const unreadDot = n.is_read ? '' : '<span class="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#b85c48]"></span>';
     return `
       <a href="${link}" data-notif-id="${escapeHtml(n.id)}" data-notif-story="${escapeHtml(n.story_id || '')}"
+         data-notif-href="${escapeHtml(link)}"
          class="flex items-start gap-2.5 px-4 py-3 transition hover:bg-stone-50 dark:hover:bg-white/5 ${unreadCls}">
-        <span class="mt-0.5 inline-flex shrink-0">${notifTypeIcon(n.type)}</span>
+        <span class="mt-0.5 inline-flex shrink-0">${notifTypeIcon(n)}</span>
         <div class="min-w-0 flex-1">
           <p class="flex items-center gap-1.5 text-sm font-medium text-stone-800 dark:text-stone-100">${unreadDot}${escapeHtml(n.title)}</p>
           <p class="mt-0.5 line-clamp-2 text-xs text-stone-500 dark:text-stone-400">${escapeHtml(n.message)}</p>
@@ -415,13 +432,17 @@ function renderNotifList() {
 
 async function refreshNotifications() {
   if (!notifUserId) return;
-  const { notifications, error } = await fetchNotifications(notifUserId);
-  if (error) { console.warn('[notifications] Tải danh sách lỗi:', error.message); return; }
-  notifList = notifications;
-  notifUnread = notifications.filter((n) => n.is_read === false).length;
-  renderNotifBell();
-  if (notifOpen) renderNotifList();
-  if (typeof mobileMenuOpen !== 'undefined' && mobileMenuOpen && typeof renderMobileMenu === 'function') renderMobileMenu();
+  try {
+    const { notifications, error } = await fetchNotifications(notifUserId);
+    if (error) { console.warn('[notifications] Tải danh sách lỗi:', error.message); return; }
+    notifList = notifications ?? [];
+    notifUnread = notifList.filter((n) => n.is_read === false).length;
+    renderNotifBell();
+    if (notifOpen) renderNotifList();
+    if (typeof mobileMenuOpen !== 'undefined' && mobileMenuOpen && typeof renderMobileMenu === 'function') renderMobileMenu();
+  } catch (e) {
+    console.warn('[notifications] Tải danh sách lỗi:', e);
+  }
 }
 
 export function openNotifPopover() {
@@ -457,6 +478,10 @@ export function wireNotifPopover() {
   if (notifWired) return;
   notifWired = true;
 
+  // Popover (và #notif-list / #notif-mark-all) được tạo động lần đầu — phải
+  // tạo TRƯỚC khi gắn sự kiện, nếu không mọi click vào thông báo vô tác dụng.
+  ensureNotifPopover();
+
   document.getElementById('notif-bell')?.addEventListener('click', (e) => {
     e.stopPropagation();
     notifOpen ? closeNotifPopover() : openNotifPopover();
@@ -478,8 +503,10 @@ export function wireNotifPopover() {
     if (!item) return;
     // Đánh dấu đã đọc trước khi chuyển trang
     await markNotificationRead(item.dataset.notifId);
-    if (item.dataset.notifStory) {
-      window.location.href = `story.html?id=${encodeURIComponent(item.dataset.notifStory)}`;
+    const href = item.dataset.notifHref
+      || (item.dataset.notifStory ? `story.html?id=${encodeURIComponent(item.dataset.notifStory)}` : '');
+    if (href && href !== 'javascript:void(0)') {
+      window.location.href = href;
       return;
     }
     closeNotifPopover();
