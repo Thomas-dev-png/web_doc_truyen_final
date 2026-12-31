@@ -581,6 +581,54 @@ export function saveProgress(story, chapter) {
   writeJson(PROGRESS_KEY, map);
 }
 
+// ============================================================
+// DANH HIỆU CẤP BẬC — tính tự động từ thành tích thật (Quyết định #74)
+// Không lưu thêm điểm/cột nào: Tác giả theo TỔNG SỐ CHƯƠNG đã đăng;
+// Độc giả theo tổng số chương đã lưu đọc trong Tủ sách (theo chương xa
+// nhất của từng truyện có tiến độ). Trả về { name, min, count,
+// nextName, nextAt, remaining, progress 0..1 } để hiển thị huy hiệu +
+// thanh tiến độ thăng cấp.
+// ============================================================
+
+function rankForCount(tiersAsc, count) {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  let idx = 0;
+  tiersAsc.forEach((t, i) => { if (n >= t.min) idx = i; });
+  const cur = tiersAsc[idx];
+  const next = tiersAsc[idx + 1] || null;
+  return {
+    name: cur.name,
+    min: cur.min,
+    count: n,
+    nextName: next?.name || null,
+    nextAt: next ? next.min : null,
+    remaining: next ? Math.max(0, next.min - n) : 0,
+    progress: next
+      ? Math.min(1, Math.max(0, (n - cur.min) / (next.min - cur.min)))
+      : 1,
+  };
+}
+
+// Danh hiệu Tác giả theo tổng số chương đã đăng (0 / 1-2 / 3-9 / 10-24 / 25+)
+export function getAuthorRank(totalChapters) {
+  return rankForCount([
+    { min: 0, name: 'Mới Nhập Môn' },
+    { min: 1, name: 'Tập Sự Bút Nghiên' },
+    { min: 3, name: 'Tân Tú Văn Đàn' },
+    { min: 10, name: 'Diệu Bút Sinh Hoa' },
+    { min: 25, name: 'Đại Tông Sư' },
+  ], totalChapters);
+}
+
+// Danh hiệu Độc giả theo số chương đã lưu đọc trong Tủ sách (0-4 / 5-19 / 20+)
+export function getReaderRank(savedChapters) {
+  return rankForCount([
+    { min: 0, name: 'Thư Sinh Tập Đọc' },
+    { min: 5, name: 'Mọt Sách Chính Hiệu' },
+    { min: 20, name: 'Tri Âm Văn Đàn' },
+  ], savedChapters);
+}
+
 // Ngày đăng DD/MM/YYYY ('' nếu thiếu/ sai định dạng)
 export function formatDate(value) {
   if (!value) return '';

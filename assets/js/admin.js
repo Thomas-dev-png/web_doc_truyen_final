@@ -13,7 +13,7 @@ import {
   fetchMembers, approveAuthor, rejectAuthor, revokeAuthor, getAdminStats,
   fetchStoriesForAdmin, createStory, updateStory, deleteStory,
   fetchChapterList, fetchChapterById, createChapter, updateChapter, deleteChapter,
-  fetchStoryCharacters, createStoryCharacter, deleteStoryCharacter,
+  fetchStoryCharacters, createStoryCharacter, deleteStoryCharacter, fetchAuthorStats,
   fetchAllComments, deleteComment,
   uploadCover,
   fetchVisitLogs, fetchVisitStats, deleteOldVisitLogs, deleteAllVisitLogs,
@@ -24,7 +24,7 @@ import {
   fetchActiveEvent, upsertActiveEvent,
   fetchAllAdminMessages, replyAdminMessage, deleteAdminMessage,
 } from './api.js';
-import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, renderContentHtml, parseChatContent, serializeChatContent, makeChatMessageId } from './utils.js';
+import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, renderContentHtml, parseChatContent, serializeChatContent, makeChatMessageId, getAuthorRank } from './utils.js';
 
 const els = {
   loading: document.getElementById('admin-loading'),
@@ -110,6 +110,7 @@ const els = {
   storyView: document.getElementById('story-view'),
   chapterView: document.getElementById('chapter-view'),
   storyList: document.getElementById('story-list'),
+  authorStats: document.getElementById('author-stats'),
   chapterList: document.getElementById('chapter-list'),
   chapterStoryTitle: document.getElementById('chapter-story-title'),
   btnAddStory: document.getElementById('btn-add-story'),
@@ -976,6 +977,64 @@ els.latestComments.addEventListener('click', async (e) => {
   await loadLatestComments();
 });
 
+// ------------------------- Bảng Thống Kê Góc Tác Giả (#74) -------------------------
+// "Thành tích Sáng tác của bạn": Danh hiệu hiện tại + thanh tiến độ thăng
+// cấp, tổng chương / tổng chữ / tổng lượt đọc, chương nổi bật nhất (tính
+// từ thành tích thật qua fetchAuthorStats trong api.js).
+
+async function loadAuthorStats() {
+  const el = els.authorStats;
+  if (!el || !state.userId) return;
+  try {
+    const { stats, error } = await fetchAuthorStats(state.userId);
+    if (error) throw error;
+    renderAuthorStats(stats);
+  } catch (e) {
+    console.warn('[admin] Không tải được Bảng Thống Kê Góc Tác Giả:', e);
+    el.innerHTML = `<p class="rounded-2xl border border-dashed border-stone-300 p-4 text-center text-xs text-stone-400 dark:border-white/15">Chưa tải được thống kê sáng tác — kiểm tra đã chạy <strong>sql/chapter_views_and_ranks.sql</strong> chưa.</p>`;
+  }
+}
+
+function renderAuthorStats(stats) {
+  const el = els.authorStats;
+  if (!el) return;
+  const rank = getAuthorRank(stats.chapterCount);
+  const pct = Math.round(rank.progress * 100);
+  const top = stats.topChapter
+    ? `Chương ${stats.topChapter.chapter_number}${stats.topChapter.title?.trim() ? ` · ${escapeHtml(stats.topChapter.title.trim())}` : ''} — ${formatViews(stats.topChapter.views)} lượt đọc`
+    : 'Chưa có chương nào';
+  el.innerHTML = `
+    <div class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c] sm:p-5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="flex items-center gap-1.5 text-sm font-semibold text-stone-900 dark:text-white">${svgIcon('crown', 'h-4 w-4 text-[#f59e0b]')} Thành tích Sáng tác của bạn</h3>
+        <span class="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-600 dark:text-amber-300" title="Danh hiệu dựa trên tổng số chương đã đăng">${svgIcon('crown', 'h-3.5 w-3.5')} ${escapeHtml(rank.name)}</span>
+      </div>
+      <div class="mt-3">
+        <div class="h-2 overflow-hidden rounded-full bg-stone-200 dark:bg-white/10">
+          <div class="h-full rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] transition-all" style="width:${pct}%"></div>
+        </div>
+        <p class="mt-1.5 text-xs text-stone-500 dark:text-stone-400">${rank.nextName
+          ? `Đã viết <strong class="text-stone-700 dark:text-stone-200">${stats.chapterCount}</strong> chương · còn <strong class="text-amber-600 dark:text-amber-300">${rank.remaining}</strong> chương để thăng “<strong>${escapeHtml(rank.nextName)}</strong>”`
+          : `Đã viết <strong class="text-stone-700 dark:text-stone-200">${stats.chapterCount}</strong> chương · đã đạt danh hiệu cao nhất`}</p>
+      </div>
+      <div class="mt-4 grid grid-cols-3 gap-2.5 text-center">
+        <div class="rounded-xl bg-stone-50 px-2 py-3 dark:bg-white/5">
+          <p class="flex items-center justify-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-stone-400">${svgIcon('layers', 'h-3.5 w-3.5')} Tổng chương</p>
+          <p class="mt-1 text-lg font-bold text-stone-900 dark:text-white">${stats.chapterCount}</p>
+        </div>
+        <div class="rounded-xl bg-stone-50 px-2 py-3 dark:bg-white/5">
+          <p class="flex items-center justify-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-stone-400">${svgIcon('pen', 'h-3.5 w-3.5')} Tổng chữ</p>
+          <p class="mt-1 text-lg font-bold text-stone-900 dark:text-white">${Number(stats.wordCount).toLocaleString('vi-VN')}</p>
+        </div>
+        <div class="rounded-xl bg-stone-50 px-2 py-3 dark:bg-white/5">
+          <p class="flex items-center justify-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-stone-400">${svgIcon('eye', 'h-3.5 w-3.5')} Lượt đọc</p>
+          <p class="mt-1 text-lg font-bold text-stone-900 dark:text-white">${formatViews(stats.totalViews)}</p>
+        </div>
+      </div>
+      <p class="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400">${svgIcon('star', 'h-3.5 w-3.5 text-[#f59e0b]')}<span><strong class="text-stone-700 dark:text-stone-200">Chương nổi bật nhất:</strong> ${top}</p>
+    </div>`;
+}
+
 // ------------------------- Truyện -------------------------
 
 async function loadStories() {
@@ -992,6 +1051,7 @@ async function loadStories() {
     ? stories
     : stories.filter((s) => s.author_id === state.userId);
   renderStories();
+  loadAuthorStats(); // Bảng Thành tích Góc Tác Giả (#74) — tự xử lý lỗi bên trong
 }
 
 // Chuyển đổi phạm vi danh sách truyện (chỉ admin)
@@ -1312,6 +1372,10 @@ function renderChapters() {
           <p class="min-w-0 truncate text-sm">
             <span class="mr-2 font-medium text-stone-400">${c.chapter_number}.</span>${escapeHtml(label)}
           </p>
+          <span class="ml-auto flex shrink-0 items-center gap-3 text-xs text-stone-400 dark:text-stone-500">
+            ${c.views != null ? `<span class="inline-flex items-center gap-1" title="Lượt đọc chương này">${svgIcon('eye', 'h-3.5 w-3.5')} ${formatViews(Number(c.views) || 0)}</span>` : ''}
+            ${c.created_at ? `<span class="hidden sm:inline">${escapeHtml(timeAgo(c.created_at))}</span>` : ''}
+          </span>
           <div class="flex gap-2">
             <button type="button" data-edit-chapter="${c.id}"
                     class="rounded-lg border border-stone-300 px-3 py-1.5 text-xs font-medium transition hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800">Sửa</button>

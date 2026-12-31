@@ -11,10 +11,10 @@ import { getCurrentUser } from './auth.js';
 import { mountHeader, mountFooter, refreshHeaderAuth } from './layout.js';
 import {
   fetchMyProfile, requestAuthorRole, updateProfile, uploadAvatar,
-  createAdminMessage, fetchMyAdminMessages, notifyAdminUsers,
+  createAdminMessage, fetchMyAdminMessages, notifyAdminUsers, fetchAuthorChapterTotal,
 } from './api.js';
 import {
-  escapeHtml, avatarHtml, formatUserIdentity, svgIcon, timeAgo,
+  escapeHtml, avatarHtml, formatUserIdentity, svgIcon, timeAgo, getAuthorRank, getReaderRank, getReadingProgress,
   validateCoverFile, COVER_TYPES, COVER_MAX_BYTES,
 } from './utils.js';
 
@@ -406,6 +406,55 @@ function renderMessage(message, isError = false) {
     `<p class="py-16 text-center ${isError ? 'text-red-600' : 'text-stone-500 dark:text-stone-400'}">${escapeHtml(message)}</p>`;
 }
 
+// Danh hiệu Cấp bậc (#74): Độc giả tính theo tổng số chương đã lưu đọc
+// trong Tủ sách (theo chương xa nhất của từng truyện có tiến độ); Tác giả
+// (chỉ tài khoản author/admin) theo tổng số chương đã đăng. Tự động từ
+// thành tích thật — không lưu điểm.
+async function fillProfileRanks(profile, user) {
+  const el = document.getElementById('profile-ranks');
+  if (!el) return;
+  const prog = getReadingProgress();
+  const savedChapters = Object.values(prog).reduce(
+    (sum, e) => sum + Math.max(1, Number(e?.chapterNumber) || 1), 0);
+  const reader = getReaderRank(savedChapters);
+  const role = profile?.role || 'reader';
+  const isAuthor = role === 'author' || role === 'admin';
+
+  const chip = (icon, name, title) => `<span title="${escapeHtml(title)}" class="inline-flex items-center gap-1.5 rounded-full border border-amber-400/50 bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-600 dark:text-amber-300">${svgIcon(icon, 'h-3.5 w-3.5')} ${escapeHtml(name)}</span>`;
+  const row = (label, detailHtml, chipHtml) => `
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <span class="w-16 shrink-0 text-sm text-stone-500 dark:text-stone-400">${label}</span>
+      ${chipHtml}
+      <span class="text-xs text-stone-400 dark:text-stone-500">${detailHtml}</span>
+    </div>`;
+
+  el.innerHTML = `
+    <div class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c] sm:p-5">
+      <h2 class="flex items-center gap-1.5 text-sm font-semibold text-stone-900 dark:text-white">${svgIcon('crown', 'h-4 w-4 text-[#f59e0b]')} Danh hiệu của bạn</h2>
+      <div class="mt-3 space-y-2.5">
+        ${row('Độc giả', `Đã lưu đọc ${savedChapters} chương trong Tủ sách${reader.nextName ? ` · còn ${reader.remaining} chương để thăng “${escapeHtml(reader.nextName)}”` : ' · danh hiệu cao nhất'}`,
+          chip('book', reader.name, 'Danh hiệu Độc giả'))}
+        ${isAuthor ? row('Tác giả', '<span id="profile-author-rank-detail">Đang tính theo tổng số chương đã đăng…</span>',
+          `<span id="profile-author-rank-chip">${chip('pen', 'Đang tính…', 'Danh hiệu Tác giả')}</span>`) : ''}
+      </div>
+    </div>`;
+
+  if (!isAuthor) return;
+  try {
+    const { total, error } = await fetchAuthorChapterTotal(user.id);
+    if (error) throw error;
+    const rank = getAuthorRank(total);
+    const chipEl = document.getElementById('profile-author-rank-chip');
+    if (chipEl) chipEl.innerHTML = chip('pen', rank.name, 'Danh hiệu Tác giả');
+    const detEl = document.getElementById('profile-author-rank-detail');
+    if (detEl) detEl.textContent = `Đã đăng ${total} chương${rank.nextName ? ` · còn ${rank.remaining} chương để thăng “${rank.nextName}”` : ' · danh hiệu cao nhất'}`;
+  } catch (e) {
+    console.warn('[profile] Không tải được danh hiệu tác giả:', e);
+    const detEl = document.getElementById('profile-author-rank-detail');
+    if (detEl) detEl.textContent = 'Chưa tải được tổng số chương đã đăng.';
+  }
+}
+
 async function init() {
   await mountHeader({ search: false });
   mountFooter();
@@ -428,6 +477,7 @@ async function init() {
 
   render(profile, user);
   renderAdminMailbox(profile, user);
+  fillProfileRanks(profile, user); // Danh hiệu Cấp bậc (#74) — tự xử lý lỗi bên trong
 }
 
 init();

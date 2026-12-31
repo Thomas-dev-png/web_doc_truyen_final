@@ -8,7 +8,7 @@
 // ============================================================
 
 import { supabase } from './config.js';
-import { toProgressValue, normalizeUnicode } from './utils.js';
+import { toProgressValue, normalizeUnicode, parseChatContent } from './utils.js';
 
 // Timeout an toàn cho truy vấn đọc: quá 8 giây thì coi như lỗi (throw) để
 // các trang tự hiện thông báo nhẹ thay vì kẹt "Đang tải..." vô tận khi
@@ -326,31 +326,29 @@ export async function deleteStory(id) {
 // ============================================================
 export async function fetchChapterList(storyId) {
   // Siêu nhẹ cho danh sách chương: CHỈ lấy metadata (tuyệt đối không tải
-  // cột content nặng). Ưu tiên kèm created_at (ngày đăng từng chương);
-  // cột chưa có trên DB -> thử lại bộ cột cơ bản, danh sách vẫn hoạt động.
-  try {
-    let { data, error } = await withTimeout(
-      supabase
-        .from('chapters')
-        .select('id, story_id, chapter_number, title, created_at')
-        .eq('story_id', storyId)
-        .order('chapter_number', { ascending: true }),
-      'Tải danh sách chương',
-    );
-    if (error) {
+  // cột content nặng). Ưu tiên kèm created_at (ngày đăng từng chương) +
+  // views (lượt đọc từng chương, #74); cột chưa có trên DB -> thử lại bộ
+  // cột thu hẹp dần, danh sách vẫn hoạt động.
+  const attempts = [
+    'id, story_id, chapter_number, title, created_at, views',
+    'id, story_id, chapter_number, title, created_at',
+    'id, story_id, chapter_number, title',
+  ];
+  let data = null;
+  let error = null;
+  for (const cols of attempts) {
+    try {
       ({ data, error } = await withTimeout(
-        supabase
-          .from('chapters')
-          .select('id, story_id, chapter_number, title')
-          .eq('story_id', storyId)
+        supabase.from('chapters').select(cols).eq('story_id', storyId)
           .order('chapter_number', { ascending: true }),
         'Tải danh sách chương',
       ));
+    } catch (e) {
+      return { chapters: [], error: e };
     }
-    return { chapters: data ?? [], error };
-  } catch (e) {
-    return { chapters: [], error: e };
+    if (!error) break;
   }
+  return { chapters: data ?? [], error };
 }
 
 export async function fetchChapterById(chapterId) {
@@ -656,6 +654,103 @@ export async function fetchProfilesByIds(ids) {
 export async function incrementStoryViews(storyId) {
   const { error } = await supabase.rpc('increment_story_views', { p_story_id: storyId });
   return { error };
+}
+
+// LƯỢT ĐỌC TỪNG CHƯƠNG — RPC increment_chapter_views(p_story_id, p_chapter_id)
+// (sql/chapter_views_and_ranks.sql: tăng chapters.views + stories.views
+// nguyên tử). RPC chưa tồn tại/lỗi -> fallback incrementStoryViews(storyId).
+export async function incrementChapterViews(storyId, chapterId) {
+  try {
+    const { error } = await withTimeout(
+      supabase.rpc('increment_chapter_views', { p_story_id: storyId, p_chapter_id: chapterId }),
+      'Đếm lượt đọc chương',
+    );
+    if (!error) return { error: null };
+    console.warn('[api] RPC increment_chapter_views lỗi, dùng fallback đếm lượt truyện:', error);
+  } catch (e) {
+    console.warn('[api] increment_chapter_views thất bại, dùng fallback đếm lượt truyện:', e);
+  }
+  return incrementStoryViews(storyId);
+}
+
+// ============================================================
+// THỐNG KÊ TÁC GIẢ — nền cho Danh hiệu Cấp bậc (#74)
+// ============================================================
+
+function countWordsOfChapter(content) {
+  const text = String(content ?? '');
+  if (!text.trim()) return 0;
+  // Truyện chat: content là chuỗi JSON hội thoại -> đếm chữ trong các lời thoại
+  const messages = parseChatContent(text);
+  const plain = messages.length
+    ? messages.map((m) => m.text).join(' ')
+    : text.replace(/[*_>#]/g, ' '); // bỏ marker định dạng giàu (** * __ >)
+  return plain.split(/\s+/).filter(Boolean).length;
+}
+
+// Tổng số chương đã đăng của một tác giả (huy hiệu Danh hiệu Tác giả công khai)
+export async function fetchAuthorChapterTotal(authorId) {
+  if (!authorId) return { total: 0, error: null };
+  try {
+    const { data: stories, error } = await withTimeout(
+      supabase.from('stories').select('id').eq('author_id', authorId),
+      'Tải truyện của tác giả',
+    );
+    if (error) return { total: 0, error };
+    if (!stories?.length) return { total: 0, error: null };
+    const { count, error: countError } = await withTimeout(
+      supabase.from('chapters').select('id', { count: 'exact', head: true })
+        .in('story_id', stories.map((s) => s.id)),
+      'Đếm chương của tác giả',
+    );
+    return { total: count ?? 0, error: countError };
+  } catch (e) {
+    return { total: 0, error: e };
+  }
+}
+
+// Thống kê đầy đủ cho Bảng Thành tích Phòng Sáng Tác: tổng chương, tổng chữ
+// sáng tác (tự đếm từ nội dung chương; truyện chat tính chữ trong thoại),
+// tổng lượt đọc truyện, chương có lượt đọc cao nhất. Cột chapters.views
+// chưa có trên DB -> thử lại không kèm views (coi như 0).
+export async function fetchAuthorStats(authorId) {
+  const empty = { chapterCount: 0, wordCount: 0, totalViews: 0, topChapter: null };
+  if (!authorId) return { stats: empty, error: null };
+  try {
+    const { data: stories, error: sErr } = await withTimeout(
+      supabase.from('stories').select('id, views').eq('author_id', authorId),
+      'Tải truyện của tác giả',
+    );
+    if (sErr) return { stats: empty, error: sErr };
+    const ids = (stories ?? []).map((s) => s.id);
+    const totalViews = (stories ?? []).reduce((sum, s) => sum + (Number(s.views) || 0), 0);
+    if (!ids.length) return { stats: { ...empty, totalViews }, error: null };
+
+    const loadChapters = (cols) => withTimeout(
+      supabase.from('chapters').select(cols).in('story_id', ids)
+        .order('chapter_number', { ascending: true }),
+      'Tải chương của tác giả',
+    );
+    let { data: chapters, error: cErr } = await loadChapters('id, story_id, chapter_number, title, content, views');
+    if (cErr) ({ data: chapters, error: cErr } = await loadChapters('id, story_id, chapter_number, title, content'));
+    if (cErr) return { stats: empty, error: cErr };
+
+    let wordCount = 0;
+    let topChapter = null;
+    for (const ch of chapters ?? []) {
+      wordCount += countWordsOfChapter(ch.content);
+      const views = Number(ch.views) || 0;
+      if (!topChapter || views > topChapter.views) {
+        topChapter = { chapter_number: ch.chapter_number, title: ch.title || '', views };
+      }
+    }
+    return {
+      stats: { chapterCount: (chapters ?? []).length, wordCount, totalViews, topChapter },
+      error: null,
+    };
+  } catch (e) {
+    return { stats: empty, error: e };
+  }
 }
 
 // ============================================================
