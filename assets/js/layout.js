@@ -729,9 +729,9 @@ function ensureSupportFab() {
   modal.setAttribute('role', 'dialog');
   modal.setAttribute('aria-modal', 'true');
   modal.setAttribute('aria-labelledby', 'support-modal-title');
-  modal.className = 'fixed inset-0 z-[70] hidden items-center justify-center bg-black/50 p-4';
+  modal.className = 'fixed inset-0 z-[70] hidden items-center justify-center overflow-y-auto bg-black/50 p-3 sm:p-6';
   modal.innerHTML = `
-    <div class="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-stone-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#1c1c1c]">
+    <div class="max-h-[90dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl border border-stone-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#1c1c1c]">
       <div class="flex items-center justify-between border-b border-stone-200 px-5 py-3.5 dark:border-white/10">
         <h2 id="support-modal-title" class="flex items-center gap-2 text-base font-semibold text-stone-900 dark:text-white">
           <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#b85c48] to-[#f59e0b] text-white">${svgIcon('mail', 'h-4 w-4')}</span>
