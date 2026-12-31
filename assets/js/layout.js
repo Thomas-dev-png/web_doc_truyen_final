@@ -370,6 +370,7 @@ function ensureNotifPopover() {
 function notifTypeIcon(n) {
   const type = typeof n === 'string' ? n : n?.type;
   const title = typeof n === 'string' ? '' : (n?.title || '');
+  if (type === 'system') return svgIcon('megaphone', 'h-4 w-4 shrink-0 text-[#f59e0b]');
   if (type === 'rating') return svgIcon('star', 'h-4 w-4 shrink-0 text-[#f59e0b]');
   if (type === 'author_approved') return svgIcon('crown', 'h-4 w-4 shrink-0 text-amber-500');
   // Thông báo Hộp thư "Nhắn Admin" / phản hồi dùng cùng type='comment' để
@@ -383,6 +384,8 @@ function notifTypeIcon(n) {
 // Đích chuyển hướng được tính từ dữ liệu chuẩn (story_id / type / title),
 // tuyệt đối không phụ thuộc vào cột `link` không tồn tại trong public.notifications.
 function notifHref(n) {
+  // Thông báo hệ thống toàn trang: bấm vào (Chuông hay popup PWA) về trang chủ
+  if (n?.type === 'system') return '/index.html';
   if (n?.title === 'Admin đã trả lời tin nhắn của bạn') return 'profile.html#admin-messages';
   if (String(n?.title || '').startsWith('Tin nhắn mới từ tác giả:')) return 'admin.html';
   if (n?.type === 'author_approved') return 'profile.html';
