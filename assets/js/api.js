@@ -401,7 +401,8 @@ export async function deleteChapter(id) {
 // TRUYỆN CHAT — dàn nhân vật (public.story_characters, sql/chat_stories.sql)
 // ============================================================
 
-const CHARACTER_COLS = 'id, story_id, name, side, color, sort_order, created_at';
+const CHARACTER_COLS = 'id, story_id, name, side, color, sort_order, avatar_url, created_at';
+const CHARACTER_COLS_BASIC = 'id, story_id, name, side, color, sort_order, created_at';
 
 function normalizeCharacterSide(side) {
   return side === 'right' ? 'right' : 'left';
@@ -414,32 +415,41 @@ function normalizeCharacterColor(color) {
 
 // Dàn nhân vật của một truyện chat (theo thứ tự tạo).
 export async function fetchStoryCharacters(storyId) {
+  const load = (cols) => withTimeout(
+    supabase.from('story_characters').select(cols)
+      .eq('story_id', storyId)
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true }),
+    'Tải dàn nhân vật',
+  );
   try {
-    const { data, error } = await withTimeout(
-      supabase.from('story_characters').select(CHARACTER_COLS)
-        .eq('story_id', storyId)
-        .order('sort_order', { ascending: true })
-        .order('created_at', { ascending: true }),
-      'Tải dàn nhân vật',
-    );
+    let { data, error } = await load(CHARACTER_COLS);
+    if (error && /avatar_url/.test(error.message || '')) {
+      // DB chưa chạy mục avatar_url trong sql/chat_stories.sql (#77) -> bản cơ bản
+      ({ data, error } = await load(CHARACTER_COLS_BASIC));
+    }
     return { characters: data ?? [], error };
   } catch (e) {
     return { characters: [], error: e };
   }
 }
 
-export async function createStoryCharacter({ story_id, name, side = 'left', color = '#b85c48', sort_order = 0 }) {
-  const { data, error } = await supabase
-    .from('story_characters')
-    .insert({
-      story_id,
-      name: normalizeUnicode(name).trim(),
-      side: normalizeCharacterSide(side),
-      color: normalizeCharacterColor(color),
-      sort_order: Number(sort_order) || 0,
-    })
-    .select()
-    .maybeSingle();
+export async function createStoryCharacter({ story_id, name, side = 'left', color = '#b85c48', sort_order = 0, avatar_url = null }) {
+  const payload = {
+    story_id,
+    name: normalizeUnicode(name).trim(),
+    side: normalizeCharacterSide(side),
+    color: normalizeCharacterColor(color),
+    sort_order: Number(sort_order) || 0,
+  };
+  if (avatar_url) payload.avatar_url = avatar_url;
+  let { data, error } = await supabase.from('story_characters').insert(payload)
+    .select().maybeSingle();
+  if (error && payload.avatar_url && /avatar_url/.test(error.message || '')) {
+    // DB chưa có cột avatar_url -> thử lại không kèm ảnh
+    delete payload.avatar_url;
+    ({ data, error } = await supabase.from('story_characters').insert(payload).select().maybeSingle());
+  }
   return { character: data, error };
 }
 
@@ -449,18 +459,66 @@ export async function updateStoryCharacter(id, fields = {}) {
   if ('side' in fields) payload.side = normalizeCharacterSide(fields.side);
   if ('color' in fields) payload.color = normalizeCharacterColor(fields.color);
   if ('sort_order' in fields) payload.sort_order = Number(fields.sort_order) || 0;
-  const { data, error } = await supabase
+  if ('avatar_url' in fields) payload.avatar_url = fields.avatar_url || null;
+  let { data, error } = await supabase
     .from('story_characters')
     .update(payload)
     .eq('id', id)
     .select()
     .maybeSingle();
+  if (error && payload.avatar_url && /avatar_url/.test(error.message || '')) {
+    // DB chưa có cột avatar_url -> thử lại không kèm ảnh
+    const retryPayload = { ...payload };
+    delete retryPayload.avatar_url;
+    ({ data, error } = await supabase.from('story_characters').update(retryPayload).eq('id', id).select().maybeSingle());
+  }
   return { character: data, error };
 }
 
 export async function deleteStoryCharacter(id) {
   const { error } = await supabase.from('story_characters').delete().eq('id', id);
   return { error };
+}
+
+// AVATAR NHÂN VẬT TRUYỆN CHAT (#77) — bucket 'avatars' dùng chung với ảnh
+// đại diện tài khoản, thư mục con characters/{story_id}/. Ảnh được nén
+// vuông 160x160 phía client (admin.js) trước khi tải lên.
+const CHARACTER_AVATAR_BUCKET = 'avatars';
+
+// Đường dẫn file trong bucket trích từ URL công khai (để dọn rác Storage)
+function characterAvatarPathFromUrl(url) {
+  try {
+    const u = new URL(String(url || ''));
+    const marker = `/object/public/${CHARACTER_AVATAR_BUCKET}/`;
+    const i = u.pathname.indexOf(marker);
+    return i >= 0 ? decodeURIComponent(u.pathname.slice(i + marker.length)) : null;
+  } catch { return null; }
+}
+
+// Tải ảnh đại diện nhân vật đã nén lên Storage, trả URL công khai.
+export async function uploadCharacterAvatar(blob, storyId, characterId = null) {
+  const ext = blob?.type === 'image/png' ? 'png'
+    : blob?.type === 'image/jpeg' ? 'jpg' : 'webp';
+  const uniq = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const path = `characters/${storyId}/${characterId || 'new'}-${uniq}.${ext}`;
+  const { error } = await supabase.storage.from(CHARACTER_AVATAR_BUCKET).upload(path, blob, {
+    contentType: blob?.type || 'image/webp',
+    cacheControl: '31536000', // tên file duy nhất mỗi lần -> cache dài hạn được
+  });
+  if (error) return { url: null, path: null, error };
+  const { data } = supabase.storage.from(CHARACTER_AVATAR_BUCKET).getPublicUrl(path);
+  return { url: data?.publicUrl ?? null, path, error: null };
+}
+
+// Xóa file ảnh đại diện trên Storage theo URL công khai — dọn rác khi đổi
+// ảnh mới hoặc xóa nhân vật (#77). Không bao giờ throw.
+export async function deleteCharacterAvatarByUrl(url) {
+  const path = characterAvatarPathFromUrl(url);
+  if (!path) return { error: null };
+  try {
+    const { error } = await supabase.storage.from(CHARACTER_AVATAR_BUCKET).remove([path]);
+    return { error };
+  } catch (e) { return { error: e }; }
 }
 
 // ============================================================

@@ -763,6 +763,19 @@ function isChatStory() {
   return chat.active && chat.messages.length > 0;
 }
 
+// Vòng tròn avatar nhân vật (#77): có avatar_url -> ảnh 8x8 đè trên nền màu
+// nhân vật (ảnh lỗi tự ẩn lộ chữ cái đầu tên), chưa có ảnh -> chữ cái đầu
+// tên nhân vật trên nền màu đã chọn.
+function chatAvatarHtml(ch) {
+  const name = ch?.name || '?';
+  const initial = escapeHtml(name.trim().charAt(0).toUpperCase() || '?');
+  const color = escapeHtml(ch?.color || '#b85c48');
+  if (!ch?.avatar_url) {
+    return `<span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white shadow-sm" style="background:${color}">${initial}</span>`;
+  }
+  return `<span class="relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-bold text-white shadow-sm" style="background:${color}">${initial}<img src="${escapeHtml(ch.avatar_url)}" alt="${escapeHtml(name)}" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()" /></span>`;
+}
+
 function chatBubbleHtml(m) {
   const textHtml = escapeHtml(m.text).replace(/\n/g, '<br>');
   if (m.type === 'system') {
@@ -777,16 +790,23 @@ function chatBubbleHtml(m) {
   }
   const ch = chat.characters.get(m.character_id);
   const name = ch?.name || 'Nhân vật';
+  const avatarHtml = chatAvatarHtml(ch);
   if (ch?.side === 'right') {
-    return `<div class="chat-bubble flex flex-col items-end py-1">
-      <span class="max-w-[85%] text-[11px] font-semibold text-stone-400">${escapeHtml(name)}</span>
-      <div class="mt-1 max-w-[85%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-sm leading-relaxed text-white shadow-sm"
-           style="background:${escapeHtml(ch.color || '#b85c48')}">${textHtml}</div>
+    return `<div class="chat-bubble flex items-start justify-end gap-2 py-1">
+      <div class="flex min-w-0 max-w-[80%] flex-col items-end">
+        <span class="max-w-full truncate text-[11px] font-semibold text-stone-400">${escapeHtml(name)}</span>
+        <div class="mt-1 max-w-full rounded-2xl rounded-br-md px-3.5 py-2.5 text-sm leading-relaxed text-white shadow-sm"
+             style="background:${escapeHtml(ch.color || '#b85c48')}">${textHtml}</div>
+      </div>
+      ${avatarHtml}
     </div>`;
   }
-  return `<div class="chat-bubble flex flex-col items-start py-1">
-    <span class="max-w-[85%] text-[11px] font-semibold text-stone-400">${escapeHtml(name)}</span>
-    <div class="mt-1 max-w-[85%] rounded-2xl rounded-bl-md bg-stone-100 px-3.5 py-2.5 text-sm leading-relaxed text-stone-800 shadow-sm dark:bg-white/10 dark:text-stone-100">${textHtml}</div>
+  return `<div class="chat-bubble flex items-start gap-2 py-1">
+    ${avatarHtml}
+    <div class="flex min-w-0 max-w-[80%] flex-col items-start">
+      <span class="max-w-full truncate text-[11px] font-semibold text-stone-400">${escapeHtml(name)}</span>
+      <div class="mt-1 max-w-full rounded-2xl rounded-bl-md bg-stone-100 px-3.5 py-2.5 text-sm leading-relaxed text-stone-800 shadow-sm dark:bg-white/10 dark:text-stone-100">${textHtml}</div>
+    </div>
   </div>`;
 }
 
