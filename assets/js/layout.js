@@ -353,6 +353,14 @@ function ensureNotifPopover() {
                   class="text-xs font-medium text-[#b85c48] transition hover:underline dark:text-amber-400">Đánh dấu tất cả đã đọc</button>
         </div>
         <div id="notif-list" class="max-h-[60vh] overflow-y-auto py-1"></div>
+        <div class="border-t border-stone-200 px-4 py-3 dark:border-white/10">
+          <button type="button" data-device-notif-btn aria-pressed="false"
+                  class="flex w-full items-center justify-center gap-1.5 rounded-full bg-[#b85c48] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d] disabled:cursor-not-allowed disabled:opacity-60">
+            <span data-device-notif-icon class="inline-flex"></span>
+            <span data-device-notif-label>Bật thông báo trên thiết bị</span>
+          </button>
+          <p class="mt-1.5 text-center text-[11px] text-stone-400">Nhận popup thông báo tức thì ngay cả khi đang ở tab khác.</p>
+        </div>
       </div>
     </div>`;
   document.body.appendChild(pop);
@@ -455,6 +463,7 @@ export function openNotifPopover() {
   pop.classList.remove('hidden');
   notifOpen = true;
   document.getElementById('notif-bell')?.setAttribute('aria-expanded', 'true');
+  updateDeviceNotifButtons();
   refreshNotifications();
 }
 
@@ -522,6 +531,152 @@ export function wireNotifPopover() {
     await markAllNotificationsRead(notifUserId);
     await refreshNotifications();
   });
+}
+
+// ============================================================
+// PWA + THÔNG BÁO THIẾT BỊ (Decision #66)
+// - Đăng ký Service Worker /sw.js khi tải trang
+// - Nút "Bật thông báo trên thiết bị" (svgIcon bell) trong hộp Chuông header
+//   + thẻ Thông báo trên trang cá nhân (data-device-notif-btn); đổi thành
+//   "Đã bật thông báo" khi Notification.permission === 'granted'
+// - Khi đã đăng nhập + đã cấp quyền: nghe Supabase Realtime INSERT trên
+//   public.notifications lọc user_id của chính mình -> cập nhật chấm đỏ
+//   Chuông tức thì (không cần F5) + popup hệ thống qua SW showNotification
+// ============================================================
+
+let deviceNotifWired = false;
+let deviceNotifChannel = null;
+let deviceNotifUserId = null;
+let serviceWorkerPromise = null;
+
+function registerServiceWorker() {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return Promise.resolve(null);
+  if (!serviceWorkerPromise) {
+    serviceWorkerPromise = navigator.serviceWorker.register('/sw.js').catch((e) => {
+      console.warn('[pwa] Đăng ký Service Worker thất bại:', e);
+      return null;
+    });
+  }
+  return serviceWorkerPromise;
+}
+
+function deviceNotifPermission() {
+  return typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+}
+
+function updateDeviceNotifButtons() {
+  const permission = deviceNotifPermission();
+  const granted = permission === 'granted';
+  document.querySelectorAll('[data-device-notif-btn]').forEach((btn) => {
+    const icon = btn.querySelector('[data-device-notif-icon]');
+    if (icon && !icon.innerHTML) icon.innerHTML = svgIcon('bell', 'h-4 w-4');
+    const label = btn.querySelector('[data-device-notif-label]');
+    const text = granted
+      ? 'Đã bật thông báo'
+      : permission === 'denied'
+        ? 'Thông báo bị chặn trên thiết bị'
+        : 'Bật thông báo trên thiết bị';
+    if (label) label.textContent = text;
+    btn.setAttribute('aria-pressed', String(granted));
+    btn.disabled = granted;
+    btn.dataset.state = granted ? 'granted' : permission === 'denied' ? 'denied' : 'off';
+    btn.title = granted ? 'Thông báo trên thiết bị đang bật' : 'Bật thông báo trên thiết bị';
+  });
+}
+
+async function enableDeviceNotifications() {
+  if (!authCache.user) {
+    window.location.href = 'login.html';
+    return;
+  }
+  if (typeof Notification === 'undefined') {
+    console.warn('[pwa] Trình duyệt không hỗ trợ Notification API.');
+    return;
+  }
+  if (Notification.permission !== 'granted') {
+    const permission = await Notification.requestPermission();
+    updateDeviceNotifButtons();
+    if (permission !== 'granted') {
+      console.warn('[pwa] Người dùng chưa cấp quyền thông báo thiết bị:', permission);
+      return;
+    }
+  }
+  await registerServiceWorker();
+  subscribeDeviceNotifications();
+  updateDeviceNotifButtons();
+}
+
+function wireDeviceNotifButtons() {
+  updateDeviceNotifButtons();
+  if (deviceNotifWired) return;
+  deviceNotifWired = true;
+  // Dùng delegation: nút trong hộp Chuông (tạo động) lẫn thẻ trên profile.html
+  // đều bắt được click kể cả khi phần tử xuất hiện sau lúc gắn sự kiện.
+  document.addEventListener('click', (e) => {
+    const btn = e.target?.closest?.('[data-device-notif-btn]');
+    if (!btn || btn.disabled) return;
+    e.preventDefault();
+    enableDeviceNotifications();
+  });
+  window.addEventListener('focus', () => {
+    updateDeviceNotifButtons();
+    subscribeDeviceNotifications();
+  });
+}
+
+async function unsubscribeDeviceNotifications() {
+  if (!deviceNotifChannel) return;
+  const channel = deviceNotifChannel;
+  deviceNotifChannel = null;
+  deviceNotifUserId = null;
+  try { await supabase.removeChannel(channel); } catch { /* bỏ qua khi tháo kênh */ }
+}
+
+function subscribeDeviceNotifications() {
+  const userId = authCache.user?.id;
+  if (!userId || deviceNotifPermission() !== 'granted') return;
+  if (deviceNotifChannel && deviceNotifUserId === userId) return;
+  if (deviceNotifChannel) unsubscribeDeviceNotifications();
+  deviceNotifUserId = userId;
+  deviceNotifChannel = supabase
+    .channel(`device-notifications-${userId}`)
+    .on('postgres_changes', {
+      event: 'INSERT',
+      schema: 'public',
+      table: 'notifications',
+      filter: `user_id=eq.${userId}`,
+    }, async (payload) => {
+      const incoming = payload?.new;
+      if (!incoming?.id) return;
+      // Cập nhật chấm đỏ Chuông ngay lập tức (optimistic), rồi đồng bộ lại từ DB
+      if (!notifList.some((n) => n.id === incoming.id)) {
+        notifList = [incoming, ...notifList];
+        notifUnread += 1;
+        renderNotifBell();
+        if (notifOpen) renderNotifList();
+      }
+      refreshNotifications();
+      // Popup thông báo hệ thống của thiết bị (hiện cả khi ở tab khác / thu nhỏ)
+      try {
+        const registration = await registerServiceWorker();
+        if (!registration) return;
+        const url = notifHref(payload.new);
+        await registration.showNotification(payload.new.title, {
+          body: payload.new.message,
+          tag: payload.new.id,
+          icon: '/assets/pwa/icon-192.png',
+          badge: '/assets/pwa/icon-192.png',
+          data: { url },
+        });
+      } catch (e) {
+        console.warn('[pwa] Không hiển thị được thông báo thiết bị:', e);
+      }
+    })
+    .subscribe((status) => {
+      if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+        console.warn('[pwa] Kênh Realtime thông báo thiết bị gặp lỗi:', status);
+      }
+    });
 }
 
 // ============================================================
@@ -811,6 +966,9 @@ export async function mountHeader(opts = {}) {
   // Chuông thông báo — bind + render theo trạng thái đăng nhập
   wireNotifPopover();
   renderNotifBell();
+  // PWA: đăng ký Service Worker + nút "Bật thông báo trên thiết bị"
+  registerServiceWorker();
+  wireDeviceNotifButtons();
   // Nút nổi "Nhắn với Admin" (portal ra body, không ảnh hưởng 5 tầng Trang chủ)
   wireSupportFab();
   refreshSupportFab();
@@ -960,6 +1118,8 @@ async function renderAuthInto(container) {
       <a href="login.html" class="rounded-full px-2.5 py-1.5 font-medium text-stone-600 transition hover:text-[#b85c48] dark:text-stone-300">Đăng nhập</a>
       <a href="login.html?tab=register" class="rounded-full bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-[0_4px_16px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d] hover:shadow-[0_6px_22px_rgba(184,92,72,0.55)]">Đăng ký</a>`;
     renderNotifBell();
+    unsubscribeDeviceNotifications();
+    updateDeviceNotifButtons();
     refreshSupportFab();
     if (mobileMenuOpen) renderMobileMenu();
     return;
@@ -1006,6 +1166,8 @@ async function renderAuthInto(container) {
 
   // Cập nhật chuông thông báo + nút nổi hỗ trợ theo trạng thái đăng nhập
   renderNotifBell();
+  updateDeviceNotifButtons();
+  subscribeDeviceNotifications();
   refreshSupportFab();
 
   if (mobileMenuOpen) renderMobileMenu();

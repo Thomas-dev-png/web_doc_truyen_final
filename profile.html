@@ -6,6 +6,8 @@
   <title>Tài khoản — Tài Văn Các</title>
   <meta name="description" content="Thông tin tài khoản và trạng thái tác giả." />
   <link rel="icon" type="image/svg+xml" href="./assets/img/favicon.svg" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#121212" />
 
   <!-- Chế độ Sáng/Tối: áp dụng class 'dark' trước khi trang vẽ để không nhấp nháy -->
   <script>
@@ -50,6 +52,22 @@
         </div>
       </div>
     </div>
+    <!-- Thông báo trên thiết bị (nút được layout.js gắn quyền + Realtime) -->
+    <section class="mt-6" aria-label="Thông báo trên thiết bị">
+      <div class="flex flex-wrap items-center gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c] sm:p-5">
+        <div class="min-w-0 flex-1">
+          <h2 class="text-sm font-semibold text-stone-900 dark:text-white">Thông báo trên thiết bị</h2>
+          <p class="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+            Nhận popup thông báo ngay cả khi đang ở tab khác — phản hồi Admin, bình luận và đánh giá mới sẽ hiện tức thì.
+          </p>
+        </div>
+        <button type="button" data-device-notif-btn aria-pressed="false"
+                class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#b85c48] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d] disabled:cursor-not-allowed disabled:opacity-60">
+          <span data-device-notif-icon class="inline-flex"></span>
+          <span data-device-notif-label>Bật thông báo trên thiết bị</span>
+        </button>
+      </div>
+    </section>
     <!-- Hộp thư Hỗ trợ / Nhắn Admin (render bởi assets/js/profile.js) -->
     <section id="admin-messages" class="mt-6 scroll-mt-20" aria-label="Hộp thư Hỗ trợ">
       <div id="admin-messages-section" aria-busy="true">

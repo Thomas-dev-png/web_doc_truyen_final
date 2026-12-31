@@ -47,6 +47,19 @@ create policy notifications_delete_owner_or_admin on public.notifications
   for delete using (user_id = auth.uid() or public.is_admin());
 
 -- ============================================================
+-- Realtime: phát sự kiện INSERT trên notifications để Header cập nhật
+-- chấm đỏ tức thì + popup thông báo thiết bị (PWA, quyết định #66).
+-- Bọc DO-block để chạy lại không lỗi khi bảng đã có trong publication.
+-- ============================================================
+do $$
+begin
+  alter publication supabase_realtime add table public.notifications;
+exception
+  when duplicate_object then null;  -- đã có trong publication
+  when undefined_object then null;  -- môi trường chưa có publication này
+end $$;
+
+-- ============================================================
 -- site_settings: key 'active_event' — cấu hình sự kiện tùy chỉnh
 -- (bảng site_settings đã có policy: select public, write admin)
 -- value JSON = {

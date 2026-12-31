@@ -88,6 +88,29 @@ async function notifyAdminsForComment(content, actorId) {
   if (error) console.warn('[story] Ghi thông báo tới Admin thất bại:', error);
 }
 
+// Tên hiển thị của người đang tương tác — dùng trong câu chữ Chuông thông báo
+// để tác giả/độc giả thấy rõ NGƯỜI NÀO vừa bình luận/đánh giá (thay vì ẩn danh).
+function getActorName(profile, user) {
+  return profile?.display_name || user?.email?.split('@')[0] || 'Một độc giả';
+}
+
+// Thông báo Chuông cho chủ bình luận được trả lời (khi bấm nút "Trả lời").
+// Bỏ qua nếu tự trả lời chính mình, hoặc người được trả lời chính là tác giả
+// truyện (tác giả đã nhận thông báo bình luận ở notifyStoryAuthor -> tránh trùng 2 thông báo).
+async function notifyReplyToCommentOwner({ replyToUserId, actorId, actorName }) {
+  if (!replyToUserId || !actorId || replyToUserId === actorId) return;
+  const authorId = await resolveStoryAuthorId();
+  if (replyToUserId === authorId) return;
+  const { error } = await createNotification({
+    user_id: replyToUserId,
+    story_id: storyData.story?.id || storyId,
+    type: 'comment',
+    title: 'Có người trả lời bình luận của bạn',
+    message: `${actorName} đã nhắc đến bạn trong "${storyData.story?.title || 'truyện của bạn'}".`,
+  });
+  if (error) console.warn('[story] Ghi thông báo trả lời bình luận thất bại:', error);
+}
+
 // Trạng thái đánh giá sao (bảng story_ratings) — khai báo ở đầu module,
 // TRƯỚC mọi hàm tham chiếu tới (renderRating/loadRatings/handleRateClick).
 const ratingState = {
@@ -486,11 +509,13 @@ async function handleRateClick(value) {
     ratingState.notice = `Đã lưu đánh giá ${value} sao. Cảm ơn bạn!`;
     ratingState.noticeIsError = false;
 
-    // Chuông thông báo: tác giả được thông báo điểm sao mới (tránh tự thông báo)
+    // Chuông thông báo: tác giả được thông báo điểm sao mới kèm tên người đánh giá
+    // (tránh tự thông báo khi tác giả tự đánh giá truyện của mình)
+    const actorName = getActorName(ratingState.profile, ratingState.user);
     await notifyStoryAuthor({
       type: 'rating',
       title: 'Truyện của bạn được đánh giá',
-      message: `Có người vừa đánh giá ${value} sao cho "${(storyData.story?.title || 'truyện của bạn').slice(0, 40)}".`,
+      message: `${actorName} vừa đánh giá ${value} sao cho "${storyData.story?.title || 'truyện của bạn'}".`,
       actorId: userId,
     });
   }
@@ -569,6 +594,11 @@ const commentState = {
   profiles: new Map(),  // id -> profile (danh tính bình luận viên)
 };
 
+// Đích trả lời khi bấm nút "Trả lời" trên một bình luận: lưu user_id chủ bình luận
+// để sau khi gửi thành công thì báo Chuông cho đúng người đó (notifyReplyToCommentOwner).
+let replyToUserId = null;
+let replyToName = '';
+
 function renderComments() {
   if (!els.comments) return;
 
@@ -640,10 +670,17 @@ function renderComments() {
                 </p>
                 <p class="text-xs text-stone-400">${timeAgo(c.created_at)}</p>
               </div>
-              ${canDelete
-                ? `<button type="button" data-del-comment="${escapeHtml(c.id)}"
-                     class="shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:hover:bg-red-950">Xóa</button>`
-                : ''}
+              <span class="flex shrink-0 items-center gap-1">
+                <button type="button" data-reply-comment="${escapeHtml(c.id)}" data-reply-user-id="${escapeHtml(c.user_id || '')}"
+                        aria-label="Trả lời ${escapeHtml(name)}" title="Trả lời ${escapeHtml(name)}"
+                        class="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#b85c48] transition hover:bg-[#b85c48]/10 dark:text-[#d1745f] dark:hover:bg-[#b85c48]/15">
+                  ${svgIcon('reply', 'h-3.5 w-3.5')} Trả lời
+                </button>
+                ${canDelete
+                  ? `<button type="button" data-del-comment="${escapeHtml(c.id)}"
+                       class="shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:hover:bg-red-950">Xóa</button>`
+                  : ''}
+              </span>
             </div>
             <p class="mt-2 whitespace-pre-line text-sm leading-relaxed text-stone-700 dark:text-stone-200">${escapeHtml(c.content)}</p>
           </li>`;
@@ -730,17 +767,60 @@ els.comments?.addEventListener('submit', async (e) => {
   }
   if (input) input.value = '';
 
-  // Chuông thông báo: thông báo tác giả khi có bình luận mới
+  // Chuông thông báo: thông báo tác giả khi có bình luận mới kèm tên người bình luận
   // (tránh tự thông báo khi tác giả tự bình luận truyện của mình)
+  const actorName = getActorName(commentState.profile, commentState.user);
+  const shortContent = content.length > 80 ? `${content.slice(0, 80)}…` : content;
   await notifyStoryAuthor({
     type: 'comment',
     title: 'Có bình luận mới',
-    message: content.length > 80 ? `${content.slice(0, 80)}…` : content,
+    message: `${actorName} vừa bình luận trong "${storyData.story?.title || 'truyện của bạn'}": "${shortContent}"`,
     actorId: commentState.user.id,
   });
+  // Nếu là bình luận trả lời một thành viên khác (nút "Trả lời"):
+  // báo thêm vào Chuông của chủ bình luận đó — trừ khi đó là chính mình hoặc
+  // tác giả truyện (đã có thông báo ở trên, tránh trùng 2 thông báo).
+  if (replyToUserId) {
+    await notifyReplyToCommentOwner({
+      replyToUserId,
+      actorId: commentState.user.id,
+      actorName,
+    });
+  }
+  replyToUserId = null;
+  replyToName = '';
   // Bình luận nhờ Admin (từ thành viên khác) -> gửi thông báo tới mọi Admin
   await notifyAdminsForComment(content, commentState.user.id);
   await loadComments();
+});
+
+// Trả lời bình luận: cuộn lên ô soạn, điền sẵn "@Tên " + đặt con trỏ cuối dòng,
+// lưu replyToUserId để khi gửi xong báo Chuông cho chủ bình luận đó.
+els.comments?.addEventListener('click', (e) => {
+  const replyBtn = e.target.closest('button[data-reply-comment]');
+  if (!replyBtn) return;
+  if (!commentState.user) {
+    window.location.href = `login.html?next=${encodeURIComponent(`story.html?id=${storyId || ''}`)}`;
+    return;
+  }
+  const target = commentState.comments.find((c) => String(c.id) === String(replyBtn.dataset.replyComment));
+  const targetProfile = target ? commentState.profiles.get(target.user_id) : null;
+  const targetName = formatUserIdentity(targetProfile, target?.email || '').name;
+
+  const input = document.getElementById('comment-input');
+  if (!input) return;
+  let value = input.value || '';
+  if (replyToName && value.startsWith(`@${replyToName} `)) value = value.slice(replyToName.length + 2);
+  const prefix = `@${targetName} `;
+  input.value = value.trim() ? `${value.trimEnd()} ${prefix}` : prefix;
+  replyToUserId = target?.user_id || replyBtn.dataset.replyUserId || null;
+  replyToName = targetName;
+  try { input.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch { /* môi trường không hỗ trợ */ }
+  input.focus();
+  try {
+    const end = input.value.length;
+    input.setSelectionRange(end, end);
+  } catch { /* textarea một số trình duyệt chặn đặt caret */ }
 });
 
 // Xóa bình luận (chủ bình luận hoặc admin — RLS chặn quyền thật)
