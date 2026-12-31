@@ -343,14 +343,20 @@ function ensureNotifPopover() {
   pop.id = 'notif-popover';
   pop.className = 'fixed inset-x-0 top-[3.5rem] z-[65] hidden';
   pop.innerHTML = `
-    <div class="mx-auto w-full max-w-md px-4">
+    <div class="mx-auto w-full max-w-[calc(100vw-2rem)] sm:max-w-md">
       <div class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#161616]">
         <div class="flex items-center justify-between border-b border-stone-200 px-4 py-3 dark:border-white/10">
           <p class="flex items-center gap-1.5 text-sm font-semibold text-stone-800 dark:text-stone-100">
             ${svgIcon('bell', 'h-4 w-4 text-[#b85c48]')} Thông báo
           </p>
-          <button type="button" id="notif-mark-all"
-                  class="text-xs font-medium text-[#b85c48] transition hover:underline dark:text-amber-400">Đánh dấu tất cả đã đọc</button>
+          <span class="flex items-center gap-1">
+            <button type="button" id="notif-mark-all"
+                    class="text-xs font-medium text-[#b85c48] transition hover:underline dark:text-amber-400">Đánh dấu tất cả đã đọc</button>
+            <button type="button" id="notif-close" aria-label="Đóng thông báo" title="Đóng thông báo"
+                    class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-stone-400 transition hover:bg-stone-100 hover:text-[#b85c48] dark:hover:bg-white/10 dark:hover:text-stone-100">
+              ${svgIcon('close', 'h-4 w-4')}
+            </button>
+          </span>
         </div>
         <div id="notif-list" class="max-h-[60vh] overflow-y-auto py-1"></div>
         <div class="border-t border-stone-200 px-4 py-3 dark:border-white/10">
@@ -502,6 +508,9 @@ export function wireNotifPopover() {
     e.stopPropagation();
     notifOpen ? closeNotifPopover() : openNotifPopover();
   });
+
+  // Nút X trên tiêu đề popover -> đóng hộp Chuông ngay
+  document.getElementById('notif-close')?.addEventListener('click', () => closeNotifPopover());
 
   document.addEventListener('click', (e) => {
     if (!notifOpen) return;
