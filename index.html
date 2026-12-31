@@ -129,8 +129,8 @@
       <div class="pointer-events-none absolute -right-20 -top-24 h-56 w-56 rounded-full bg-[#991b1b]/10 blur-3xl" aria-hidden="true"></div>
       <div class="pointer-events-none absolute -bottom-24 -left-16 h-48 w-48 rounded-full bg-amber-500/10 blur-3xl" aria-hidden="true"></div>
 
-      <!-- Cụm Mái Đình Thư Các & Đèn Lồng Đón Xuân — góc trên bên phải (pointer-events-none, nét mảnh, tách bạch lớp) -->
-      <svg class="pointer-events-none absolute -right-2 -top-2 h-32 w-44 shrink-0 opacity-35 sm:-right-4 sm:-top-4 sm:h-40 sm:w-52"
+      <!-- Cụm Mái Đình Thư Các & Vân Mây — góc trên bên phải (pointer-events-none, nét mảnh, mờ dịu 0.20) -->
+      <svg class="pointer-events-none absolute -right-2 -top-2 h-32 w-44 shrink-0 opacity-20 sm:-right-4 sm:-top-4 sm:h-40 sm:w-52"
            viewBox="0 0 260 170" fill="none" aria-hidden="true">
         <!-- Vòng trăng tròn mờ phía sau (fill cực nhẹ, không nét gạch chéo) -->
         <circle cx="138" cy="66" r="50" fill="#f59e0b" opacity="0.06" />
@@ -148,26 +148,24 @@
           <path d="M 138 44 L 138 46" opacity="0.6" />
         </g>
 
-        <!-- Đèn lồng 1 treo từ chân mái bên trái (đủ khoảng thở, không chạm mái) -->
-        <g stroke="#f59e0b" stroke-width="1.2" fill="none" stroke-linecap="round">
-          <path d="M 66 86 L 66 96" opacity="0.7" />
-          <rect x="56" y="96" width="20" height="6" rx="2" opacity="0.95" />
-          <ellipse cx="66" cy="120" rx="15" ry="19" opacity="0.95" />
-          <path d="M 60 100 L 60 132 M 66 99 L 66 135 M 72 100 L 72 132" opacity="0.65" />
-          <rect x="56" y="135" width="20" height="6" rx="2" opacity="0.95" />
-          <path d="M 66 141 L 66 152" opacity="0.8" />
-          <circle cx="66" cy="154" r="2.4" opacity="0.8" />
+        <!-- Đám vân mây bên trái dưới chân mái: cụm mây uốn lượn với xoắn mây cổ điển bên trong -->
+        <g stroke="#f59e0b" stroke-width="1.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M 30 134 C 24 124, 32 112, 44 113 C 46 102, 58 96, 66 103 C 76 96, 88 104, 87 114 C 96 117, 99 128, 93 134 C 88 139, 78 140, 70 139 L 42 139 C 35 139, 31 138, 30 134 Z" opacity="0.9" />
+          <path d="M 48 128 C 48 121, 56 118, 60 122 C 63 125, 61 130, 57 130 C 54 130, 53 127, 55 125" opacity="0.75" />
+          <path d="M 72 131 C 73 125, 80 123, 83 127 C 85 130, 82 133, 79 132" opacity="0.65" />
+          <path d="M 30 134 C 20 133, 13 138, 15 144" opacity="0.6" />
+          <path d="M 93 134 C 102 133, 108 138, 106 143" opacity="0.6" />
         </g>
 
-        <!-- Đèn lồng 2 treo từ chân mái bên phải (lệch hoàn toàn, không chồng lên đèn 1) -->
-        <g stroke="#b85c48" stroke-width="1.2" fill="none" stroke-linecap="round">
-          <path d="M 190 84 L 190 94" opacity="0.7" />
-          <rect x="182" y="94" width="16" height="5" rx="2" opacity="0.95" />
-          <ellipse cx="190" cy="116" rx="13" ry="17" opacity="0.95" />
-          <path d="M 185 98 L 185 130 M 190 97 L 190 133 M 195 98 L 195 130" opacity="0.6" />
-          <rect x="182" y="133" width="16" height="5" rx="2" opacity="0.95" />
-          <path d="M 190 138 L 190 148" opacity="0.8" />
-          <circle cx="190" cy="150" r="2.2" opacity="0.8" />
+        <!-- Đám vân mây bên phải dưới chân mái: lệch nhịp với đám trái, thêm dải mây lượn phía dưới -->
+        <g stroke="#d97706" stroke-width="1.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M 160 140 C 154 130, 162 118, 174 119 C 176 108, 188 102, 196 109 C 206 102, 218 110, 217 120 C 226 123, 229 134, 223 140 C 218 145, 208 146, 200 145 L 172 145 C 165 145, 161 144, 160 140 Z" opacity="0.9" />
+          <path d="M 178 134 C 178 127, 186 124, 190 128 C 193 131, 191 136, 187 136 C 184 136, 183 133, 185 131" opacity="0.75" />
+          <path d="M 202 137 C 203 131, 210 129, 213 133 C 215 136, 212 139, 209 138" opacity="0.65" />
+          <path d="M 160 140 C 150 139, 143 144, 145 150" opacity="0.6" />
+          <path d="M 223 140 C 232 139, 238 144, 236 149" opacity="0.6" />
+          <path d="M 84 156 C 116 148, 152 148, 184 156" opacity="0.55" />
+          <path d="M 104 164 C 128 158, 156 158, 178 164" opacity="0.45" />
         </g>
       </svg>
 
