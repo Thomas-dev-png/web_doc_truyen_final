@@ -16,10 +16,10 @@
 
 import { mountHeader, mountFooter } from './layout.js';
 import { getCurrentUser } from './auth.js';
-import { fetchStories, fetchFirstChapters, fetchMyProfile, fetchStoryRatingsSummary, fetchActiveEvent } from './api.js';
+import { fetchStories, fetchFirstChapters, fetchLatestChaptersBatch, fetchMyProfile, fetchStoryRatingsSummary, fetchActiveEvent } from './api.js';
 import {
   escapeHtml, storyUrl, readUrl, formatViews, formatDate, GENRES,
-  getFollows, removeFollow, getReadingProgress, progressInfo, svgIcon,
+  getFollows, removeFollow, getReadingProgress, progressInfo, svgIcon, timeAgo,
 } from './utils.js';
 
 const PAGE_SIZE = 12;
@@ -39,6 +39,7 @@ function cacheEls() {
     grid: document.getElementById('story-grid'),
     pagination: document.getElementById('pagination'),
     headerPagination: document.getElementById('header-pagination'),
+    newStrip: document.getElementById('new-strip'),
     meta: document.getElementById('result-meta'),
     genreFilter: document.getElementById('genre-filter'),
     statusFilter: document.getElementById('status-filter'),
@@ -58,6 +59,29 @@ function cacheEls() {
 
 // ------------------------- Render card ngang -------------------------
 
+// Nhãn thời gian tương đối dễ đọc cho truyện/chương mới (#80):
+// "Vừa xong" · "20 phút trước" · "3 giờ trước" · "2 ngày trước" ...
+function freshTimeLabel(ts) {
+  const label = timeAgo(ts);
+  return label ? label.charAt(0).toUpperCase() + label.slice(1) : '';
+}
+
+// Huy hiệu độ mới trên ảnh bìa (#80): truyện tạo < 24h -> MỚI (nền #b85c48);
+// cập nhật chương < 24h -> CHƯƠNG MỚI (nền emerald-600). Chưa đủ dữ kiện -> ''.
+function freshBadgeFor(story) {
+  const H24 = 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  const created = story?.created_at ? new Date(story.created_at).getTime() : NaN;
+  if (!Number.isNaN(created) && now - created < H24) {
+    return `<span class="inline-flex items-center rounded-full bg-[#b85c48] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white shadow-md">Mới</span>`;
+  }
+  const lcAt = story?.latestChapter?.created_at ? new Date(story.latestChapter.created_at).getTime() : NaN;
+  if (!Number.isNaN(lcAt) && now - lcAt < H24) {
+    return `<span class="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white shadow-md">${svgIcon('sparkles', 'h-3 w-3')} Chương mới</span>`;
+  }
+  return '';
+}
+
 function coverHtml(story, showBadge = true) {
   const initial = escapeHtml((story.title || 'T').trim().charAt(0).toUpperCase() || 'T');
   const fallback = `
@@ -70,8 +94,17 @@ function coverHtml(story, showBadge = true) {
            class="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105"
            onerror="this.classList.add('hidden');" />`
     : '';
-  const chatBadge = showBadge && story.story_type === 'chat' ? `<span class="absolute left-2 top-2 z-10 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide text-[#251300] shadow-md">${svgIcon('message', 'h-3 w-3')} Truyện Chat</span>` : '';
-  return `${fallback}${img}${chatBadge}`;
+  const badges = [];
+  if (showBadge && story.story_type === 'chat') {
+    badges.push(`<span class="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide text-[#251300] shadow-md">${svgIcon('message', 'h-3 w-3')} Truyện Chat</span>`);
+  }
+  if (showBadge) {
+    const fresh = freshBadgeFor(story);
+    if (fresh) badges.push(fresh);
+  }
+  const badgeHtml = badges.length
+    ? `<div class="absolute left-2 top-2 z-10 flex flex-col items-start gap-1">${badges.join('')}</div>` : '';
+  return `${fallback}${img}${badgeHtml}`;
 }
 
 function progressPill(story) {
@@ -92,6 +125,11 @@ function cardActions(story, firstChapter) {
 }
 
 function renderCard(story, firstChapter) {
+  const lc = story.latestChapter;
+  const lcFresh = lc?.created_at && (Date.now() - new Date(lc.created_at).getTime() < 24 * 60 * 60 * 1000);
+  const latestLine = lcFresh
+    ? `<p class="mt-1.5 flex items-center gap-1.5 truncate text-xs font-medium text-emerald-600 dark:text-emerald-400">${svgIcon('sparkles', 'h-3.5 w-3.5 shrink-0')} Chương ${lc.chapter_number}${lc.title?.trim() ? ` · ${escapeHtml(lc.title.trim())}` : ''}<span class="shrink-0 font-normal text-stone-400 dark:text-stone-500">· ${freshTimeLabel(lc.created_at)}</span></p>`
+    : '';
   const meta1 = [
     `<span class="inline-flex items-center gap-1">${svgIcon('pen', 'h-3.5 w-3.5')} ${escapeHtml(story.author_name || 'Đang cập nhật')}</span>`,
     story.genre ? `<span class="inline-flex items-center gap-1">${svgIcon('tag', 'h-3.5 w-3.5')} ${escapeHtml(story.genre)}</span>` : '',
@@ -122,6 +160,7 @@ function renderCard(story, firstChapter) {
         <div class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-stone-500 dark:text-stone-400">${meta1}</div>
         <div class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-stone-400 dark:text-stone-500">${meta2}</div>
         <p class="mt-1.5 line-clamp-2 text-sm leading-relaxed text-stone-500 dark:text-stone-400">${escapeHtml(story.description || '')}</p>
+        ${latestLine}
         ${(Array.isArray(story.tags) && story.tags.length) ? `
           <div class="mt-1.5 flex flex-wrap gap-1.5">
             ${story.tags.map((t) => `<a href="index.html?tag=${encodeURIComponent(t)}" class="inline-flex items-center gap-1 rounded-full border border-[#f59e0b]/40 px-2.5 py-0.5 text-[11px] font-medium text-amber-600 transition hover:bg-[#f59e0b]/10 dark:text-amber-400" title="Lọc truyện theo tag: ${escapeHtml(t)}">${svgIcon('tag', 'h-2.5 w-2.5')} ${escapeHtml(t)}</a>`).join('')}
@@ -430,6 +469,74 @@ export function renderEventSection(event) {
     </div>`;
 }
 
+// ------------------------- Mới Lên Sóng (#80) -------------------------
+// Dải ngay dưới Hero: tối đa 6 truyện vừa tạo / vừa cập nhật chương mới
+// nhất, sắp xếp theo thời điểm hoạt động gần nhất giảm dần.
+
+function storyActivityTime(s) {
+  const a = new Date(s?.created_at || 0).getTime() || 0;
+  const b = new Date(s?.latestChapter?.created_at || 0).getTime() || 0;
+  return Math.max(a, b);
+}
+
+function renderNewStrip(items) {
+  const el = els.newStrip;
+  const section = document.getElementById('new-strip-section');
+  if (!el) return;
+  if (!items?.length) {
+    section?.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  section?.classList.remove('hidden');
+  el.innerHTML = `
+    <div class="rounded-2xl border border-[#b85c48]/25 bg-gradient-to-br from-[#b85c48]/5 to-transparent p-4 shadow-sm dark:border-[#b85c48]/20 dark:from-[#b85c48]/10 sm:p-5">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#b85c48] text-white shadow-sm">${svgIcon('sparkles', 'h-4 w-4')}</span>
+        <h2 class="text-base font-bold text-stone-900 dark:text-white sm:text-lg">Mới Lên Sóng</h2>
+        <span class="text-xs text-stone-400">truyện & chương vừa ra mắt</span>
+      </div>
+      <div class="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        ${items.map((s) => {
+          const lc = s.latestChapter;
+          const initial = escapeHtml((s.title || 'T').trim().charAt(0).toUpperCase() || 'T');
+          const miniCover = `
+            <span class="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-stone-100 to-stone-200 font-serif text-lg font-bold text-stone-400 dark:from-white/10 dark:to-white/5">${initial}</span>
+            ${s.cover_url ? `<img src="${escapeHtml(s.cover_url)}" alt="" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.classList.add('hidden')" />` : ''}`;
+          const latestText = lc
+            ? `Chương ${lc.chapter_number}${lc.title?.trim() ? ` · ${escapeHtml(lc.title.trim())}` : ''}`
+            : 'Mới đăng truyện';
+          return `
+          <a href="${storyUrl(s.id)}" class="group flex items-center gap-3 rounded-xl border border-stone-200 bg-white p-2.5 shadow-sm transition hover:shadow-md dark:border-white/10 dark:bg-[#1c1c1c]">
+            <span class="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">${miniCover}</span>
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-sm font-bold text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(s.title)}</span>
+              <span class="block truncate text-xs text-stone-400">${svgIcon('pen', 'h-3 w-3 inline-block align-[-1px]')} ${escapeHtml(s.author_name || 'Đang cập nhật')}</span>
+              <span class="mt-0.5 flex items-center gap-1 truncate text-xs font-medium text-emerald-600 dark:text-emerald-400">${svgIcon('sparkles', 'h-3 w-3 shrink-0')} ${latestText}</span>
+              <span class="flex items-center gap-1 text-[11px] text-stone-400 dark:text-stone-500">${svgIcon('clock', 'h-3 w-3')} ${freshTimeLabel(storyActivityTime(s) || s.created_at)}</span>
+            </span>
+          </a>`;
+        }).join('')}
+      </div>
+    </div>`;
+}
+
+async function loadNewStrip() {
+  try {
+    const { stories, error } = await fetchStories({ sort: 'updated', page: 1, pageSize: 6 });
+    if (error || !stories?.length) { renderNewStrip([]); return; }
+    const { map } = await fetchLatestChaptersBatch(stories.map((s) => s.id));
+    const items = stories
+      .map((s) => ({ ...s, latestChapter: map[s.id] || null }))
+      .sort((a, b) => storyActivityTime(b) - storyActivityTime(a))
+      .slice(0, 6);
+    renderNewStrip(items);
+  } catch (e) {
+    console.warn('[home] Tải dải Mới Lên Sóng lỗi:', e);
+    renderNewStrip([]);
+  }
+}
+
 export async function loadActiveEventSection() {
   const section = document.getElementById('event-section');
   if (!section) return;
@@ -525,6 +632,14 @@ async function loadStories() {
 
   // Chuẩn bị số chương (huy hiệu) + chương đầu (nút Đọc ngay / Nghe Audio)
   const enriched = sorted.map((s) => ({ ...s, chapterCount: s.chapters?.[0]?.count ?? null }));
+
+  // Chương mới nhất từng truyện (#80): phục vụ huy hiệu CHƯƠNG MỚI + dòng
+  // chương mới trên thẻ. Lỗi/thiếu dữ kiện -> thẻ vẫn hiện bình thường.
+  try {
+    const { map: latestMap } = await fetchLatestChaptersBatch(enriched.map((s) => s.id));
+    enriched.forEach((s) => { s.latestChapter = latestMap[s.id] || null; });
+  } catch { /* bỏ qua: huy hiệu MỚI theo created_at truyện vẫn hoạt động */ }
+  if (seq !== requestSeq) return;
 
   let firstChapters = {};
   try {
@@ -920,6 +1035,7 @@ async function init() {
 
   // Khó Sự kiện đang diễn ra (chỉ hiển thị khi admin bật)
   loadActiveEventSection();
+  loadNewStrip(); // Dải Mới Lên Sóng (#80) — tự ẩn khi không có truyện
 
   // Bảng Xếp Hạng + điểm đánh giá: chạy song song với lượt tải danh sách.
   // Khi điểm đánh giá về sau, merge vào grid (badge sao) và refresh leaderboard.
