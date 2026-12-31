@@ -80,6 +80,22 @@ const els = {
 
   // Ủy quyền & Thành viên + Bình luận mới nhất (chỉ admin)
   membersList: document.getElementById('members-list'),
+  btnAdminDmNew: document.getElementById('btn-admin-dm-new'),
+  btnAdminDmNewIcon: document.getElementById('btn-admin-dm-new-icon'),
+  adminDmRecipientFixedWrap: document.getElementById('admin-dm-recipient-fixed-wrap'),
+  adminDmRecipientFixed: document.getElementById('admin-dm-recipient-fixed'),
+  adminDmRecipientPickerWrap: document.getElementById('admin-dm-recipient-picker-wrap'),
+  adminDmSearch: document.getElementById('admin-dm-search'),
+  adminDmMember: document.getElementById('admin-dm-member'),
+  adminDmSubject: document.getElementById('admin-dm-subject'),
+  adminDmBody: document.getElementById('admin-dm-body'),
+  adminDmError: document.getElementById('admin-dm-error'),
+  adminDmClose: document.getElementById('admin-dm-close'),
+  adminDmCloseIcon: document.getElementById('admin-dm-close-icon'),
+  adminDmIcon: document.getElementById('admin-dm-icon'),
+  adminDmCancel: document.getElementById('admin-dm-cancel'),
+  adminDmSend: document.getElementById('admin-dm-send'),
+  adminDmSendIcon: document.getElementById('admin-dm-send-icon'),
   latestComments: document.getElementById('latest-comments'),
 
   // Nhận diện vai trò + phạm vi danh sách truyện
@@ -829,6 +845,7 @@ function renderMembers() {
         <p class="text-xs text-stone-400">${memberStatusLabel(m)}</p>
       </div>
       <div class="flex gap-2">
+        ${btnSmall('dm', m.id, `${svgIcon('mail', 'h-3.5 w-3.5 inline-block align-[-2px]')} Nhắn tin`, 'border border-[#f59e0b]/50 text-amber-600 hover:bg-[#f59e0b]/10 dark:border-[#f59e0b]/40 dark:text-amber-300 dark:hover:bg-[#f59e0b]/15')}
         ${btnSmall('approve', m.id, 'Duyệt', 'bg-[#b85c48] text-white hover:bg-[#a04f3d]')}
         ${btnSmall('reject', m.id, 'Từ chối', 'border border-stone-300 text-stone-600 hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5')}
         ${m.is_banned
@@ -844,6 +861,7 @@ function renderMembers() {
         <p class="text-xs text-stone-400">${memberStatusLabel(m)}</p>
       </div>
       <div class="flex gap-2">
+        ${btnSmall('dm', m.id, `${svgIcon('mail', 'h-3.5 w-3.5 inline-block align-[-2px]')} Nhắn tin`, 'border border-[#f59e0b]/50 text-amber-600 hover:bg-[#f59e0b]/10 dark:border-[#f59e0b]/40 dark:text-amber-300 dark:hover:bg-[#f59e0b]/15')}
         ${btnSmall('revoke', m.id, 'Thu hồi quyền', 'border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950')}
         ${m.is_banned
           ? btnLock('unban', m.id, 'Mở khóa', 'border border-emerald-200 text-emerald-600 hover:bg-emerald-50 dark:border-emerald-900/60 dark:hover:bg-emerald-950')
@@ -858,6 +876,7 @@ function renderMembers() {
         <p class="text-xs text-stone-400">${memberStatusLabel(m)}</p>
       </div>
       <div class="flex gap-2">
+        ${btnSmall('dm', m.id, `${svgIcon('mail', 'h-3.5 w-3.5 inline-block align-[-2px]')} Nhắn tin`, 'border border-[#f59e0b]/50 text-amber-600 hover:bg-[#f59e0b]/10 dark:border-[#f59e0b]/40 dark:text-amber-300 dark:hover:bg-[#f59e0b]/15')}
         ${btnSmall('approve', m.id, 'Cấp quyền Tác giả', 'border border-[#b85c48] text-[#b85c48] hover:bg-[#b85c48]/10')}
         ${m.is_banned
           ? btnLock('unban', m.id, 'Mở khóa', 'border border-emerald-200 text-emerald-600 hover:bg-emerald-50 dark:border-emerald-900/60 dark:hover:bg-emerald-950')
@@ -885,12 +904,105 @@ async function loadMembers() {
   renderMembers();
 }
 
+// ------------------------- Nhắn tin riêng cho thành viên (#78) -------------------------
+// Admin gửi tin thẳng vào Chuông (public.notifications, type='system') của
+// một thành viên; người nhận có bật thông báo thiết bị sẽ nhận popup đẩy
+// (Realtime #66), bấm thông báo sẽ mở sẵn hộp "Nhắn Admin" (layout.js) để
+// trả lời 2 chiều ngay.
+
+const ADMIN_DM_DEFAULT_SUBJECT = 'Tin nhắn từ Admin Tài Văn Các';
+let adminDmTargetId = null; // null = chế độ chọn thành viên từ danh sách
+
+function fillAdminDmMemberOptions(filterText = '') {
+  const sel = els.adminDmMember;
+  if (!sel) return;
+  const q = String(filterText || '').trim().toLowerCase();
+  const rows = (state.members || []).filter((m) => !q
+    || (m.display_name || '').toLowerCase().includes(q)
+    || (m.email || '').toLowerCase().includes(q));
+  sel.innerHTML = `<option value="">— Chọn thành viên —</option>` + rows.map((m) => {
+    const label = m.display_name?.trim() || m.email || m.id;
+    const extra = m.display_name?.trim() && m.email ? ` (${m.email})` : '';
+    return `<option value="${escapeHtml(m.id)}">${escapeHtml(label)}${escapeHtml(extra)}</option>`;
+  }).join('');
+}
+
+async function openAdminDmModal(member) {
+  if (els.adminDmSubject) els.adminDmSubject.value = ADMIN_DM_DEFAULT_SUBJECT;
+  if (els.adminDmBody) els.adminDmBody.value = '';
+  els.adminDmError?.classList.add('hidden');
+  if (member) {
+    adminDmTargetId = member.id;
+    els.adminDmRecipientFixedWrap?.classList.remove('hidden');
+    els.adminDmRecipientPickerWrap?.classList.add('hidden');
+    if (els.adminDmRecipientFixed) {
+      els.adminDmRecipientFixed.textContent = member.display_name?.trim()
+        ? `${member.display_name.trim()} (${member.email || ''})`
+        : (member.email || member.id);
+    }
+  } else {
+    adminDmTargetId = null;
+    els.adminDmRecipientFixedWrap?.classList.add('hidden');
+    els.adminDmRecipientPickerWrap?.classList.remove('hidden');
+    if (!state.members?.length) await loadMembers();
+    fillAdminDmMemberOptions(els.adminDmSearch?.value || '');
+  }
+  openModal('admin-dm-modal');
+  (member ? els.adminDmSubject : els.adminDmSearch)?.focus();
+}
+
+async function sendAdminDm() {
+  const memberId = adminDmTargetId || els.adminDmMember?.value || '';
+  const subject = els.adminDmSubject?.value.trim() || ADMIN_DM_DEFAULT_SUBJECT;
+  const message = els.adminDmBody?.value.trim() || '';
+  els.adminDmError?.classList.add('hidden');
+  if (!memberId) {
+    showFormError(els.adminDmError, 'Hãy chọn thành viên nhận tin nhắn.');
+    els.adminDmMember?.focus();
+    return;
+  }
+  if (!message) {
+    showFormError(els.adminDmError, 'Nội dung lời nhắn không được để trống.');
+    els.adminDmBody?.focus();
+    return;
+  }
+  if (els.adminDmSend) els.adminDmSend.disabled = true;
+  try {
+    const { error } = await createNotification({
+      user_id: memberId, story_id: null, type: 'system', title: subject, message,
+    });
+    if (error) {
+      showFormError(els.adminDmError, `Gửi tin thất bại: ${error.message}`);
+      return;
+    }
+    closeModal('admin-dm-modal');
+    toast('Đã gửi tin nhắn vào Chuông của thành viên.');
+  } finally {
+    if (els.adminDmSend) els.adminDmSend.disabled = false;
+  }
+}
+
+// Icon cho nút/modal Nhắn riêng (#78)
+if (els.btnAdminDmNewIcon) els.btnAdminDmNewIcon.innerHTML = svgIcon('mail', 'h-4 w-4');
+if (els.adminDmIcon) els.adminDmIcon.innerHTML = svgIcon('mail', 'h-4 w-4');
+if (els.adminDmCloseIcon) els.adminDmCloseIcon.innerHTML = svgIcon('close', 'h-4 w-4');
+if (els.adminDmSendIcon) els.adminDmSendIcon.innerHTML = svgIcon('mail', 'h-4 w-4');
+
+els.btnAdminDmNew?.addEventListener('click', () => openAdminDmModal(null));
+els.adminDmClose?.addEventListener('click', () => closeModal('admin-dm-modal'));
+els.adminDmCancel?.addEventListener('click', () => closeModal('admin-dm-modal'));
+els.adminDmSend?.addEventListener('click', sendAdminDm);
+els.adminDmSearch?.addEventListener('input', (e) => fillAdminDmMemberOptions(e.target.value));
+
 els.membersList.addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-m-action]');
   if (!btn) return;
   const action = btn.dataset.mAction;
   const member = state.members.find((m) => m.id === btn.dataset.mId);
   if (!member) return;
+
+  // Nhắn tin riêng (#78): mở modal soạn tin vào Chuông của thành viên này
+  if (action === 'dm') { openAdminDmModal(member); return; }
 
   if (action === 'revoke'
       && !(await confirmAction(`Thu hồi quyền tác giả của "${member.email}"? Người dùng sẽ trở lại vai trò Độc giả.`))) {

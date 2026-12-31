@@ -386,6 +386,8 @@ function notifTypeIcon(n) {
   if (title.startsWith('Tin nhắn mới từ tác giả:') || title === 'Admin đã trả lời tin nhắn của bạn') {
     return svgIcon('mail', 'h-4 w-4 shrink-0 text-[#f59e0b]');
   }
+  // Tin nhắn riêng Admin -> thành viên (#78): cùng icon thư vàng kim
+  if (title.startsWith('Tin nhắn từ Admin')) return svgIcon('mail', 'h-4 w-4 shrink-0 text-[#f59e0b]');
   return svgIcon('quote', 'h-4 w-4 shrink-0 text-[#b85c48]');
 }
 
@@ -395,6 +397,8 @@ function notifHref(n) {
   // Thông báo hệ thống toàn trang: bấm vào (Chuông hay popup PWA) về trang chủ
   if (n?.type === 'system') return '/index.html';
   if (n?.title === 'Admin đã trả lời tin nhắn của bạn') return 'profile.html#admin-messages';
+  // Tin nhắn riêng từ Admin (#78): đích là hộp Nhắn Admin mở sẵn để phản hồi
+  if (String(n?.title || '').startsWith('Tin nhắn từ Admin')) return 'profile.html?reply=admin#admin-messages';
   if (String(n?.title || '').startsWith('Tin nhắn mới từ tác giả:')) return 'admin.html';
   if (n?.type === 'author_approved') return 'profile.html';
   return n?.story_id ? `story.html?id=${encodeURIComponent(n.story_id)}` : 'javascript:void(0)';
@@ -437,11 +441,12 @@ function renderNotifList() {
   }
   list.innerHTML = notifList.map((n) => {
     const link = notifHref(n);
+    const isAdminDm = String(n.title || '').startsWith('Tin nhắn từ Admin');
     const unreadCls = n.is_read ? '' : 'bg-[#b85c48]/5';
     const unreadDot = n.is_read ? '' : '<span class="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#b85c48]"></span>';
     return `
       <div class="relative">
-        <a href="${link}" data-notif-id="${escapeHtml(n.id)}" data-notif-story="${escapeHtml(n.story_id || '')}"
+        <a href="${link}" data-notif-id="${escapeHtml(n.id)}" data-notif-admin="${isAdminDm ? '1' : ''}" data-notif-story="${escapeHtml(n.story_id || '')}"
            data-notif-href="${escapeHtml(link)}"
            class="flex items-start gap-2.5 py-3 pl-4 pr-11 transition hover:bg-stone-50 dark:hover:bg-white/5 ${unreadCls}">
           <span class="mt-0.5 inline-flex shrink-0">${notifTypeIcon(n)}</span>
@@ -552,6 +557,15 @@ export function wireNotifPopover() {
     }
     const item = e.target.closest('a[data-notif-id]');
     if (!item) return;
+    // Tin nhắn riêng từ Admin (#78): mở sẵn hộp "Nhắn Admin" điền tiêu đề
+    // "Phản hồi Admin" để thành viên trả lời ngay (luồng 2 chiều)
+    if (item.dataset.notifAdmin === '1') {
+      await markNotificationRead(item.dataset.notifId);
+      closeNotifPopover();
+      openSupportModalWithSubject('Phản hồi Admin');
+      refreshNotifications();
+      return;
+    }
     // Đánh dấu đã đọc trước khi chuyển trang
     await markNotificationRead(item.dataset.notifId);
     const href = item.dataset.notifHref
@@ -822,6 +836,14 @@ function openSupportModal() {
   document.getElementById('support-subject')?.focus();
 }
 
+// Mở hộp Nhắn Admin điền sẵn tiêu đề (#78: từ thông báo "Tin nhắn từ Admin...")
+function openSupportModalWithSubject(subject) {
+  const subj = document.getElementById('support-subject');
+  if (subj) subj.value = subject;
+  openSupportModal();
+  document.getElementById('support-content')?.focus();
+}
+
 function closeSupportModal() {
   const modal = document.getElementById('support-modal');
   if (!modal || modal.classList.contains('hidden')) return;
@@ -857,6 +879,19 @@ function wireSupportFab() {
   if (supportWired) return;
   supportWired = true;
   ensureSupportFab();
+
+  // Deep-link từ Chuông/popup đẩy "Tin nhắn từ Admin..." (#78): ?reply=admin
+  // -> tự mở hộp Nhắn Admin điền sẵn tiêu đề "Phản hồi Admin" để trả lời ngay.
+  try {
+    if (new URLSearchParams(location.search).get('reply') === 'admin') {
+      const q = new URLSearchParams(location.search);
+      q.delete('reply');
+      history.replaceState(null, '', location.pathname + (q.toString() ? `?${q}` : '') + location.hash);
+      setTimeout(() => {
+        if (authCache.user && !authCache.isAdmin) openSupportModalWithSubject('Phản hồi Admin');
+      }, 500);
+    }
+  } catch { /* bỏ qua */ }
 
   // Trang đọc: khi mini-player nghe truyện hiện ở đáy màn hình, tạm nâng
   // nút nổi lên trên player để không che cụm nút điều khiển phát nhạc.
