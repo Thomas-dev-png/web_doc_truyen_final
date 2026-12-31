@@ -7,11 +7,23 @@
 // ============================================================
 
 import { mountHeader, mountFooter } from './layout.js';
-import { fetchChapterById, fetchChapterList, fetchStoryById, incrementChapterViews, fetchStoryCharacters } from './api.js';
-import { escapeHtml, storyUrl, readUrl, saveProgress, svgIcon, formatViews, richTextToHtml, stripRichMarkers, sceneBreakHtml, updateSeoMeta, seoDescriptionText, parseChatContent, chatMessagesToText } from './utils.js';
+import { getCurrentUser } from './auth.js';
+import {
+  fetchChapterById, fetchChapterList, fetchStoryById, incrementChapterViews, fetchStoryCharacters,
+  fetchMyProfile, deleteComment,
+  getChapterLikeStats, toggleChapterLike, getChapterComments, addChapterComment,
+  notifyStoryAuthorAboutChapter,
+} from './api.js';
+import {
+  escapeHtml, storyUrl, readUrl, saveProgress, svgIcon, formatViews, richTextToHtml,
+  stripRichMarkers, sceneBreakHtml, updateSeoMeta, seoDescriptionText, parseChatContent,
+  chatMessagesToText, avatarHtml, formatUserIdentity, timeAgo,
+} from './utils.js';
 
 const params = new URLSearchParams(location.search);
-const storyId = params.get('story');
+// Link từ Chuông thông báo (#81) dùng read.html?id={story_id}&chapter=...;
+// các link nội bộ khác dùng ?story=... — chấp nhận cả hai.
+const storyId = params.get('story') || params.get('id');
 const chapterId = params.get('chapter');
 
 // --- Tùy chọn đọc (lưu localStorage) ------------------------------------
@@ -932,25 +944,540 @@ async function renderChapter() {
   syncPlayerUI();
 }
 
+// ------------------------- Tương tác theo chương (#81) -------------------------
+// Cụm pill Thả tim / Bình luận nằm trên thanh điều hướng chương (renderBottom
+// đặt ngay dưới nút Nghe truyện với truyện chữ, hoặc ngay dưới khung thoại
+// với truyện chat); khung bình luận riêng của chương nằm dưới thanh điều
+// hướng. Chuyển chương luôn tải lại trang bằng readUrl() nên trạng thái xã
+// hội reset theo chapterId; socialSeq chống kết quả tải muộn ghi đè.
+
+const social = {
+  user: null,
+  profile: null,
+  isAdmin: false,
+  banned: false,
+  likeCount: 0,
+  liked: false,
+  likeLoaded: false,
+  likeBusy: false,
+  comments: [],
+  commentsLoaded: false,
+  commentsLoading: false,
+  commentsError: '',
+  commentsOpen: false,
+  commentBusy: false,
+};
+
+let socialSeq = 0;
+
+function getChapterActorName() {
+  return social.profile?.display_name || social.user?.email?.split('@')[0] || 'Một độc giả';
+}
+
+function resetChapterSocialState() {
+  social.user = null;
+  social.profile = null;
+  social.isAdmin = false;
+  social.banned = false;
+  social.likeCount = 0;
+  social.liked = false;
+  social.likeLoaded = false;
+  social.likeBusy = false;
+  social.comments = [];
+  social.commentsLoaded = false;
+  social.commentsLoading = false;
+  social.commentsError = '';
+  social.commentsOpen = false;
+  social.commentBusy = false;
+}
+
+async function resolveReadStoryAuthorId() {
+  const cached = state.story?.author_id;
+  if (cached) return cached;
+  try {
+    const { story, error } = await fetchStoryById(storyId);
+    if (error) {
+      console.warn('[read] Không lấy lại được author_id cho thông báo chương:', error.message || error);
+      return null;
+    }
+    if (story?.author_id) {
+      if (state.story) state.story.author_id = story.author_id;
+      return story.author_id;
+    }
+  } catch (e) {
+    console.warn('[read] Lỗi lấy author_id cho thông báo chương:', e);
+  }
+  return null;
+}
+
+// Báo Chuông tác giả truyện khi có thả tim (chỉ chiều like) / bình luận
+// chương từ độc giả khác. Helper trong api.js tự bỏ qua trường hợp
+// tác giả tự tương tác; lỗi chỉ console.warn qua createNotification.
+async function notifyChapterAuthor(kind, content = '') {
+  if (!social.user) return;
+  const authorId = await resolveReadStoryAuthorId();
+  if (!authorId) return;
+  const { error } = await notifyStoryAuthorAboutChapter({
+    authorId,
+    storyId,
+    chapterId,
+    actorId: social.user.id,
+    actorName: getChapterActorName(),
+    kind,
+    chapterNumber: state.chapter?.chapter_number ?? null,
+    chapterTitle: state.chapter?.title || '',
+    storyTitle: state.story?.title || '',
+    content,
+  });
+  if (error) console.warn('[read] Ghi thông báo chương tới tác giả thất bại:', error);
+}
+
+function renderSocialButtons() {
+  const likeBtn = document.getElementById('btn-chapter-like');
+  const commentBtn = document.getElementById('btn-chapter-comments');
+  const basePill = 'inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-semibold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-60';
+  if (likeBtn) {
+    likeBtn.className = `${basePill} ${social.liked
+      ? 'border-[#b85c48] bg-[#b85c48] text-white hover:bg-[#a04f3d]'
+      : 'border-stone-300 bg-white text-stone-700 hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:bg-white/5 dark:text-stone-200 dark:hover:border-[#b85c48]/60'}`;
+    likeBtn.disabled = social.likeBusy;
+    likeBtn.setAttribute('aria-pressed', String(social.liked));
+    likeBtn.innerHTML = `${svgIcon('heart', social.liked ? 'h-4 w-4 fill-current' : 'h-4 w-4')}<span>Thích chương · ${formatViews(social.likeCount)}</span>`;
+  }
+  if (commentBtn) {
+    commentBtn.className = `${basePill} ${social.commentsOpen
+      ? 'border-[#b85c48]/50 bg-[#b85c48]/10 text-[#b85c48] dark:text-[#d1745f]'
+      : 'border-stone-300 bg-white text-stone-700 hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:bg-white/5 dark:text-stone-200 dark:hover:border-[#b85c48]/60'}`;
+    commentBtn.setAttribute('aria-expanded', String(social.commentsOpen));
+    commentBtn.innerHTML = `${svgIcon('message-circle', 'h-4 w-4')}<span>Bình luận · ${formatViews(social.comments.length)}</span>`;
+  }
+  const headingCount = document.getElementById('chapter-comment-count');
+  if (headingCount) headingCount.textContent = social.commentsLoaded ? `${social.comments.length} bình luận` : '';
+}
+
+function renderChapterCommentComposer() {
+  const wrap = document.getElementById('chapter-comment-composer');
+  if (!wrap) return;
+
+  if (social.banned) {
+    wrap.innerHTML = `
+      <div class="rounded-2xl border border-red-200 bg-red-50 p-4 dark:border-red-900/60 dark:bg-red-950/40">
+        <p class="flex items-center gap-2 text-sm font-medium text-red-700 dark:text-red-400">
+          ${svgIcon('lock', 'h-4 w-4 shrink-0')} Tài khoản của bạn đã bị khóa
+        </p>
+        <p class="mt-1 text-xs text-red-600/80 dark:text-red-400/80">
+          Bạn không thể thả tim hay bình luận chương này. Vui lòng liên hệ Quản trị viên để được hỗ trợ.
+        </p>
+      </div>`;
+    return;
+  }
+
+  if (!social.user) {
+    wrap.innerHTML = `
+      <p class="rounded-2xl border border-dashed border-stone-300 p-4 text-center text-sm text-stone-500 dark:border-white/15 dark:text-stone-400">
+        <a href="login.html?next=${encodeURIComponent(readUrl(storyId, chapterId))}"
+           class="font-semibold text-[#b85c48] hover:underline dark:text-[#d1745f]">Đăng nhập</a>
+        để thả tim và tham gia bình luận chương này.
+      </p>`;
+    return;
+  }
+
+  const me = social.profile || {};
+  const meIdentity = formatUserIdentity(me, social.user.email || '');
+  const meIsAdmin = me.role === 'admin';
+  wrap.innerHTML = `
+    <form id="chapter-comment-form" class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+      <div class="mb-2 flex items-center gap-2">
+        ${avatarHtml(me, social.user.email || '', { size: 'h-7 w-7', ringGold: meIsAdmin })}
+        <span class="truncate text-sm font-medium text-stone-700 dark:text-stone-200">${escapeHtml(meIdentity.name)}${meIsAdmin ? ` ${svgIcon('crown', 'h-3.5 w-3.5 text-amber-500')}` : ''}</span>
+      </div>
+      <textarea id="chapter-comment-input" rows="3" maxlength="1000"
+                placeholder="Cảm nhận của bạn về chương này..."
+                class="w-full resize-y rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100"></textarea>
+      <div class="mt-2 flex items-center gap-3">
+        <p id="chapter-comment-error" class="hidden text-sm text-red-600"></p>
+        <button id="chapter-comment-submit" type="submit"
+                class="ml-auto rounded-full bg-[#b85c48] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d] disabled:cursor-not-allowed disabled:opacity-60">
+          Gửi bình luận
+        </button>
+      </div>
+    </form>`;
+}
+
+function renderChapterCommentList() {
+  const list = document.getElementById('chapter-comment-list');
+  if (!list) return;
+
+  if (!social.commentsLoaded) {
+    list.innerHTML = `
+      <div class="space-y-3" aria-hidden="true">
+        <div class="h-20 animate-pulse rounded-2xl bg-stone-200/70 dark:bg-white/5"></div>
+        <div class="h-20 animate-pulse rounded-2xl bg-stone-200/70 dark:bg-white/5"></div>
+      </div>`;
+    return;
+  }
+
+  if (social.commentsError) {
+    list.innerHTML = `
+      <div class="rounded-2xl border border-dashed border-red-300 p-5 text-center dark:border-red-900/60">
+        <p class="text-sm text-red-600 dark:text-red-400">${escapeHtml(social.commentsError)}</p>
+        <button type="button" id="chapter-comments-retry"
+                class="mt-3 inline-flex items-center gap-1.5 rounded-full border border-stone-300 px-3 py-1.5 text-xs font-semibold text-stone-600 transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:text-stone-300">
+          ${svgIcon('refresh', 'h-3.5 w-3.5')} Thử lại
+        </button>
+      </div>`;
+    renderSocialButtons();
+    return;
+  }
+
+  if (!social.comments.length) {
+    list.innerHTML = `
+      <p class="rounded-2xl border border-dashed border-stone-300 p-6 text-center text-sm text-stone-500 dark:border-white/15 dark:text-stone-400">
+        Chưa có bình luận cho chương này. Hãy là người đầu tiên chia sẻ cảm nhận.
+      </p>`;
+    renderSocialButtons();
+    return;
+  }
+
+  list.innerHTML = `<ul class="space-y-3">${social.comments.map((c) => {
+    const prof = c.profile || null;
+    const { name } = formatUserIdentity(prof, c.email || '');
+    const isAdmin = prof?.role === 'admin';
+    const canDelete = social.user && (social.isAdmin || c.user_id === social.user.id);
+    const cardCls = isAdmin
+      ? 'rounded-2xl border border-amber-300/70 bg-amber-50 p-4 shadow-sm dark:border-amber-400/40 dark:bg-amber-950/30'
+      : 'rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]';
+    return `
+      <li class="${cardCls}">
+        <div class="flex items-center gap-3">
+          ${avatarHtml(prof, c.email || '', { size: 'h-8 w-8', ringGold: isAdmin })}
+          <div class="min-w-0 flex-1">
+            <p class="flex min-w-0 items-center gap-1.5 text-sm font-medium ${isAdmin ? 'text-amber-700 dark:text-amber-300' : 'text-stone-700 dark:text-stone-200'}">
+              <span class="truncate">${escapeHtml(name)}</span>
+              ${isAdmin ? `<span class="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-300/80 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">${svgIcon('crown', 'h-3 w-3')} ADMIN</span>` : ''}
+            </p>
+            <p class="text-xs text-stone-400">${timeAgo(c.created_at)}</p>
+          </div>
+          ${canDelete
+            ? `<button type="button" data-del-chapter-comment="${escapeHtml(c.id)}" aria-label="Xóa bình luận" title="Xóa bình luận"
+                       class="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:hover:bg-red-950">
+                 ${svgIcon('trash', 'h-3.5 w-3.5')} Xóa
+               </button>`
+            : ''}
+        </div>
+        <p class="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-stone-700 dark:text-stone-200">${escapeHtml(c.content)}</p>
+      </li>`;
+  }).join('')}</ul>`;
+  renderSocialButtons();
+}
+
+async function loadChapterCommentsOnly() {
+  if (social.commentsLoading) return false;
+  const seq = socialSeq;
+  social.commentsLoading = true;
+  renderChapterCommentList();
+  try {
+    const { comments, error } = await getChapterComments(chapterId);
+    if (seq !== socialSeq) return false;
+    if (error) {
+      social.comments = [];
+      social.commentsLoaded = true;
+      social.commentsError = `Chưa tải được bình luận chương: ${error.message || error}`;
+      renderChapterCommentList();
+      return false;
+    }
+    social.comments = comments;
+    social.commentsLoaded = true;
+    social.commentsError = '';
+    renderChapterCommentList();
+    return true;
+  } catch (e) {
+    console.warn('[read] Lỗi tải bình luận chương:', e);
+    if (seq === socialSeq) {
+      social.commentsLoaded = true;
+      social.commentsError = 'Chưa tải được bình luận chương này.';
+      renderChapterCommentList();
+    }
+    return false;
+  } finally {
+    social.commentsLoading = false;
+  }
+}
+
+async function loadChapterSocial() {
+  const seq = ++socialSeq;
+  resetChapterSocialState();
+  renderSocialButtons();
+  renderChapterCommentComposer();
+  renderChapterCommentList();
+
+  try {
+    social.user = await getCurrentUser();
+  } catch (e) {
+    console.warn('[read] Không lấy được phiên đăng nhập cho tương tác chương:', e);
+    social.user = null;
+  }
+  if (seq !== socialSeq) return;
+
+  if (social.user) {
+    try {
+      const { profile, error } = await fetchMyProfile(social.user.id);
+      if (error) console.warn('[read] Không tải được hồ sơ cho tương tác chương:', error.message || error);
+      else social.profile = profile;
+    } catch (e) {
+      console.warn('[read] Lỗi tải hồ sơ cho tương tác chương:', e);
+    }
+  }
+  if (seq !== socialSeq) return;
+
+  social.isAdmin = social.profile?.role === 'admin';
+  social.banned = social.profile?.is_banned === true;
+  renderChapterCommentComposer();
+  renderChapterCommentList();
+  renderSocialButtons();
+
+  // Bình luận + lượt thích tải nền song song, không chặn hiển thị chương.
+  const commentsPromise = loadChapterCommentsOnly();
+  try {
+    const stats = await getChapterLikeStats(chapterId, social.user?.id || null);
+    if (seq !== socialSeq) return;
+    if (stats.error) {
+      console.warn('[read] Chưa tải được lượt thích chương:', stats.error.message || stats.error);
+    } else {
+      social.likeCount = stats.count;
+      social.liked = stats.liked;
+      social.likeLoaded = true;
+      renderSocialButtons();
+    }
+  } catch (e) {
+    console.warn('[read] Lỗi tải lượt thích chương:', e);
+  }
+  await commentsPromise;
+}
+
+function setChapterCommentsOpen(open) {
+  social.commentsOpen = open;
+  const section = document.getElementById('chapter-comments');
+  section?.classList.toggle('hidden', !open);
+  renderSocialButtons();
+  if (open) {
+    if (!social.commentsLoaded) loadChapterCommentsOnly();
+    try { section?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* môi trường không hỗ trợ */ }
+  }
+}
+
+function setChapterCommentError(message) {
+  const el = document.getElementById('chapter-comment-error');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle('hidden', !message);
+}
+
+async function handleChapterLikeClick() {
+  if (social.likeBusy) return;
+  if (!social.user) {
+    showTtsHint('Đăng nhập để thả tim chương này.');
+    return;
+  }
+  if (social.banned) {
+    showTtsHint('Tài khoản bị khóa — không thể thả tim chương này.');
+    return;
+  }
+
+  const wasLiked = social.liked;
+  const previousCount = social.likeCount;
+
+  // Optimistic UI: đổi trạng thái + số đếm ngay lập tức.
+  social.liked = !wasLiked;
+  social.likeCount = Math.max(0, previousCount + (wasLiked ? -1 : 1));
+  social.likeBusy = true;
+  renderSocialButtons();
+
+  const { liked, error } = await toggleChapterLike(chapterId, social.user.id, wasLiked);
+  if (error) {
+    social.liked = wasLiked;
+    social.likeCount = previousCount;
+    social.likeBusy = false;
+    renderSocialButtons();
+    showTtsHint('Chưa thả tim được chương này. Vui lòng thử lại.');
+    return;
+  }
+
+  social.liked = liked;
+  social.likeBusy = false;
+
+  // Đối soát lại số đếm từ server (giữ nguyên optimistic nếu lỗi đối soát).
+  try {
+    const stats = await getChapterLikeStats(chapterId, social.user.id);
+    if (!stats.error) {
+      social.likeCount = stats.count;
+      social.liked = stats.liked;
+      social.likeLoaded = true;
+    }
+  } catch (e) {
+    console.warn('[read] Đối soát lượt thích chương lỗi:', e);
+  }
+  renderSocialButtons();
+
+  // Chỉ báo Chuông tác giả khi bấm Thích (false -> true), không khi Bỏ thích.
+  if (social.liked && !wasLiked) await notifyChapterAuthor('like');
+}
+
+els.bottom?.addEventListener('click', async (e) => {
+  if (e.target.closest('#btn-chapter-like')) {
+    await handleChapterLikeClick();
+    return;
+  }
+
+  const toggleBtn = e.target.closest('#btn-chapter-comments');
+  if (toggleBtn) {
+    setChapterCommentsOpen(!social.commentsOpen);
+    return;
+  }
+
+  if (e.target.closest('#chapter-comments-retry')) {
+    social.commentsLoaded = false;
+    social.commentsError = '';
+    await loadChapterCommentsOnly();
+    return;
+  }
+
+  const delBtn = e.target.closest('button[data-del-chapter-comment]');
+  if (delBtn) {
+    if (!window.confirm('Xóa bình luận này?')) return;
+    delBtn.disabled = true;
+    const { error } = await deleteComment(delBtn.dataset.delChapterComment);
+    if (error) {
+      showTtsHint(`Lỗi xóa bình luận: ${error.message || error}`);
+      delBtn.disabled = false;
+      return;
+    }
+    social.comments = social.comments.filter((c) => String(c.id) !== String(delBtn.dataset.delChapterComment));
+    renderChapterCommentList();
+  }
+});
+
+els.bottom?.addEventListener('submit', async (e) => {
+  const form = e.target.closest('#chapter-comment-form');
+  if (!form) return;
+  e.preventDefault();
+
+  if (!social.user) {
+    showTtsHint('Đăng nhập để bình luận chương này.');
+    renderChapterCommentComposer();
+    return;
+  }
+  if (social.banned) {
+    setChapterCommentError('Tài khoản của bạn đã bị khóa — không thể bình luận.');
+    return;
+  }
+  if (social.commentBusy) return;
+
+  const input = document.getElementById('chapter-comment-input');
+  const content = input?.value.trim() ?? '';
+  if (!content) {
+    setChapterCommentError('Bình luận không được để trống.');
+    input?.focus();
+    return;
+  }
+  setChapterCommentError('');
+
+  const submitBtn = document.getElementById('chapter-comment-submit');
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Đang gửi…';
+  }
+  social.commentBusy = true;
+
+  const { comment, error } = await addChapterComment({
+    storyId,
+    chapterId,
+    userId: social.user.id,
+    email: social.user.email || '',
+    content,
+  });
+  social.commentBusy = false;
+  if (submitBtn) {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Gửi bình luận';
+  }
+  if (error) {
+    setChapterCommentError(`Lỗi gửi bình luận: ${error.message || error}`);
+    return;
+  }
+
+  if (input) input.value = '';
+  if (comment) {
+    social.comments.unshift({
+      ...comment,
+      story_id: storyId,
+      chapter_id: chapterId,
+      profile: comment.profile || social.profile || null,
+    });
+    social.commentsLoaded = true;
+    social.commentsError = '';
+    renderChapterCommentList();
+  }
+
+  // Báo Chuông tác giả truyện (bỏ qua khi tác giả tự bình luận chương mình).
+  await notifyChapterAuthor('comment', content);
+
+  if (!comment) await loadChapterCommentsOnly();
+});
+
 function renderBottom() {
   const prev = state.chapters[state.index - 1];
   const next = state.chapters[state.index + 1];
+  const isChatType = state.story?.story_type === 'chat';
 
   const navLink = (c, text) => c
     ? `<a href="${readUrl(storyId, c.id)}" class="text-sm font-medium text-[#b85c48] hover:underline">${text}</a>`
     : `<span class="text-sm opacity-40">${text}</span>`;
 
-  els.bottom.innerHTML = `
+  const listenButton = `
     <button id="btn-listen" type="button"
             class="flex w-full items-center justify-center gap-2 rounded-full bg-[#b85c48] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">
       ${svgIcon('headphones', 'h-4 w-4')} Nghe truyện
-    </button>
-    <p class="mt-2 text-center text-xs opacity-50">Bấm vào bất kỳ câu nào trong bài để nghe ngay từ câu đó · phím ← → chuyển chương nhanh</p>
-    <div class="mt-5 flex items-center justify-between gap-3 border-t border-stone-200 pt-5">
+    </button>`;
+  // Truyện chữ: cụm tương tác nằm ngay dưới nút Nghe truyện. Truyện chat:
+  // cụm tương tác nằm ngay dưới khung thoại cuối chương (nút Nghe truyện
+  // thu gọn đặt sau cụm pill, vẫn ngay trên thanh điều hướng).
+  const textListenBlock = isChatType ? '' : `
+    ${listenButton}
+    <p class="mt-2 text-center text-xs opacity-50">Bấm vào bất kỳ câu nào trong bài để nghe ngay từ câu đó · phím ← → chuyển chương nhanh</p>`;
+  const chatListenBlock = isChatType ? `
+    <button id="btn-listen" type="button"
+            class="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-stone-300 bg-white px-4 py-2.5 text-sm font-semibold text-stone-700 shadow-sm transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:bg-white/5 dark:text-stone-200">
+      ${svgIcon('headphones', 'h-4 w-4')} Nghe truyện
+    </button>` : '';
+
+  els.bottom.innerHTML = `
+    ${textListenBlock}
+    <div class="mt-5 flex flex-wrap items-center justify-center gap-2" aria-label="Tương tác với chương này">
+      <button type="button" id="btn-chapter-like" aria-pressed="false"
+              class="inline-flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-3.5 py-2 text-sm font-semibold text-stone-700 shadow-sm transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:bg-white/5 dark:text-stone-200 dark:hover:border-[#b85c48]/60">
+        ${svgIcon('heart', 'h-4 w-4')}<span>Thích chương · 0</span>
+      </button>
+      <button type="button" id="btn-chapter-comments" aria-expanded="false" aria-controls="chapter-comments"
+              class="inline-flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-3.5 py-2 text-sm font-semibold text-stone-700 shadow-sm transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:bg-white/5 dark:text-stone-200 dark:hover:border-[#b85c48]/60">
+        ${svgIcon('message-circle', 'h-4 w-4')}<span>Bình luận · 0</span>
+      </button>
+    </div>
+    ${chatListenBlock}
+    <div class="mt-5 flex items-center justify-between gap-3 border-t border-stone-200 pt-5 dark:border-white/10">
       <div>${navLink(prev, '← Chương trước')}</div>
       <a href="${storyUrl(storyId)}" class="text-sm opacity-70 hover:opacity-100">Danh sách chương</a>
       <div>${navLink(next, 'Chương sau →')}</div>
     </div>
+    <section id="chapter-comments" class="mt-6 hidden scroll-mt-24 border-t border-stone-200 pt-5 dark:border-white/10" aria-label="Bình luận chương">
+      <div class="flex items-center gap-2">
+        <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#b85c48] text-white shadow-sm">${svgIcon('message-circle', 'h-4 w-4')}</span>
+        <h2 class="text-base font-bold text-stone-900 dark:text-white">Bình luận chương</h2>
+        <span id="chapter-comment-count" class="text-xs text-stone-400"></span>
+      </div>
+      <div id="chapter-comment-composer" class="mt-4"></div>
+      <div id="chapter-comment-list" class="mt-4"></div>
+    </section>
   `;
 }
 
@@ -1031,6 +1558,9 @@ async function init() {
   renderTop();
   renderChapter();
   renderBottom();
+  // Tương tác theo chương (#81): tải nền phiên đăng nhập + hồ sơ, lượt
+  // thích và bình luận của đúng chương này (không chặn hiển thị chương).
+  loadChapterSocial();
   updateReadingProgress();
   bindPlayerControls();
 

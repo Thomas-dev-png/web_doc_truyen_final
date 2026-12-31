@@ -848,34 +848,209 @@ export async function fetchAuthorStats(authorId) {
 // xóa: chủ bình luận hoặc admin.
 // ============================================================
 export async function fetchComments(storyId) {
+  // #81: kèm chapter_id + embed chapters(id, chapter_number, title) để trang
+  // chi tiết gắn badge "Chương N" cho bình luận theo chương. Nếu DB chưa có
+  // cột/FK chapter_id thì thử lại tuần tự (chỉ chapter_id, rồi bản legacy)
+  // và tự join tay bằng 1 query chapters — bình luận truyện cũ không mất.
+  const runQuery = async (cols) => {
+    try {
+      return await withTimeout(
+        supabase
+          .from('comments')
+          .select(cols)
+          .eq('story_id', storyId)
+          .order('created_at', { ascending: false })
+          .limit(100),
+        'Tải bình luận',
+      );
+    } catch (e) {
+      return { data: null, error: e };
+    }
+  };
   try {
-    const { data, error } = await withTimeout(
-      supabase
-        .from('comments')
-        .select('id, story_id, user_id, email, content, created_at')
-        .eq('story_id', storyId)
-        .order('created_at', { ascending: false })
-        .limit(100),
-      'Tải bình luận',
-    );
-    return { comments: data ?? [], error };
+    let { data, error } = await runQuery('id, story_id, chapter_id, user_id, email, content, created_at, chapters(id, chapter_number, title)');
+    if (error) {
+      console.warn('[comments] Lấy bình luận kèm chương lỗi, thử lại không embed:', error.message || error);
+      ({ data, error } = await runQuery('id, story_id, chapter_id, user_id, email, content, created_at'));
+    }
+    if (error) {
+      console.warn('[comments] DB chưa có comments.chapter_id, tải bình luận theo bản cũ:', error.message || error);
+      ({ data, error } = await runQuery('id, story_id, user_id, email, content, created_at'));
+    }
+    const comments = data ?? [];
+    if (!error && comments.some((c) => c.chapter_id && !c.chapters && !c.chapter)) {
+      try {
+        const chapterIds = [...new Set(comments.map((c) => c.chapter_id).filter(Boolean))];
+        const { data: chapters, error: chError } = await withTimeout(
+          supabase.from('chapters').select('id, chapter_number, title').in('id', chapterIds),
+          'Tải thông tin chương của bình luận',
+        );
+        if (chError) {
+          console.warn('[comments] Không tải được thông tin chương kèm bình luận:', chError.message || chError);
+        } else {
+          const byId = new Map((chapters ?? []).map((ch) => [ch.id, ch]));
+          comments.forEach((c) => {
+            const ch = byId.get(c.chapter_id);
+            if (ch) { c.chapters = ch; c.chapter = ch; }
+          });
+        }
+      } catch (e) {
+        console.warn('[comments] Lỗi tải thông tin chương kèm bình luận:', e);
+      }
+    }
+    comments.forEach((c) => { c.chapter = c.chapters || c.chapter || null; });
+    return { comments, error: error || null };
   } catch (e) {
+    console.warn('[comments] Lỗi tải bình luận:', e);
     return { comments: [], error: e };
   }
 }
 
-export async function createComment({ story_id, user_id, email, content }) {
-  const { data, error } = await supabase
-    .from('comments')
-    .insert({ story_id, user_id, email: email || '', content: content.trim() })
-    .select()
-    .maybeSingle();
-  return { comment: data, error };
+export async function createComment({ story_id, chapter_id = null, user_id, email, content }) {
+  const basePayload = { story_id, user_id, email: email || '', content: String(content ?? '').trim() };
+  const payload = chapter_id ? { ...basePayload, chapter_id } : basePayload;
+  const insert = (body) => supabase.from('comments').insert(body).select().maybeSingle();
+  try {
+    let { data, error } = await insert(payload);
+    // DB chưa chạy SQL thêm comments.chapter_id: gửi lại ở cấp truyện để
+    // hành động chính không vỡ (bình luận chương chỉ dùng khi cột đã có).
+    if (error && chapter_id && /chapter_id|column|schema cache|could not find/i.test(error.message || '')) {
+      console.warn('[comments] DB chưa có comments.chapter_id, gửi bình luận ở cấp truyện:', error.message);
+      ({ data, error } = await insert(basePayload));
+    }
+    if (error) console.warn('[comments] Gửi bình luận thất bại:', error.message || error);
+    return { comment: data, error: error || null };
+  } catch (e) {
+    console.warn('[comments] Lỗi gửi bình luận:', e);
+    return { comment: null, error: e };
+  }
 }
 
 export async function deleteComment(id) {
   const { error } = await supabase.from('comments').delete().eq('id', id);
   return { error };
+}
+
+// ============================================================
+// THẢ TIM & BÌNH LUẬN THEO CHƯƠNG (#81) — sql/chapter_likes_and_comments.sql
+// chapter_likes(chapter_id, user_id) PK kép; comments.chapter_id nullable
+// (null = bình luận cấp truyện như trước). Mọi hàm bọc try/catch + warn,
+// không bao giờ throw làm crash trang đọc.
+// ============================================================
+
+// Tổng lượt thích của chương + user hiện tại đã thích hay chưa.
+// -> { count, liked, error } (error kèm theo để UI rollback optimistic).
+export async function getChapterLikeStats(chapterId, userId = null) {
+  if (!chapterId) return { count: 0, liked: false, error: null };
+  try {
+    const countPromise = withTimeout(
+      supabase.from('chapter_likes').select('user_id', { count: 'exact', head: true }).eq('chapter_id', chapterId),
+      'Đếm lượt thích chương',
+    );
+    const likedPromise = userId
+      ? withTimeout(
+          supabase.from('chapter_likes').select('user_id').eq('chapter_id', chapterId).eq('user_id', userId).limit(1),
+          'Kiểm tra lượt thích chương',
+        )
+      : Promise.resolve({ data: [], error: null });
+    const [countRes, likedRes] = await Promise.all([countPromise, likedPromise]);
+    const error = countRes.error || likedRes.error || null;
+    if (error) console.warn('[chapter_likes] Tải trạng thái thích chương lỗi:', error.message || error);
+    return {
+      count: Number(countRes.count) || 0,
+      liked: (likedRes.data ?? []).length > 0,
+      error,
+    };
+  } catch (e) {
+    console.warn('[chapter_likes] Lỗi tải trạng thái thích chương:', e);
+    return { count: 0, liked: false, error: e };
+  }
+}
+
+// Bật/tắt thả tim: currentlyLiked=true -> xóa dòng; false -> insert dòng.
+// Trả về { liked: trạng thái mới, error }; trùng PK (đã thích ở thiết bị
+// khác) được coi là liked=true thành công, không báo lỗi.
+export async function toggleChapterLike(chapterId, userId, currentlyLiked) {
+  const wasLiked = currentlyLiked === true;
+  if (!chapterId || !userId) {
+    const error = new Error('Thiếu thông tin chương hoặc người dùng để thả tim.');
+    console.warn('[chapter_likes] Không thể toggle lượt thích:', error.message);
+    return { liked: wasLiked, error };
+  }
+  try {
+    if (wasLiked) {
+      const { error } = await supabase
+        .from('chapter_likes')
+        .delete()
+        .eq('chapter_id', chapterId)
+        .eq('user_id', userId);
+      if (error) {
+        console.warn('[chapter_likes] Bỏ thích chương thất bại:', error.message || error);
+        return { liked: true, error };
+      }
+      return { liked: false, error: null };
+    }
+    const { error } = await supabase
+      .from('chapter_likes')
+      .insert({ chapter_id: chapterId, user_id: userId });
+    if (error && error.code !== '23505') {
+      console.warn('[chapter_likes] Thả tim chương thất bại:', error.message || error);
+      return { liked: false, error };
+    }
+    return { liked: true, error: null };
+  } catch (e) {
+    console.warn('[chapter_likes] Lỗi toggle lượt thích chương:', e);
+    return { liked: wasLiked, error: e };
+  }
+}
+
+// Bình luận riêng của 1 chương (mới nhất trước — cùng thứ tự story.js),
+// kèm profile (display_name/avatar_url/role) của người bình luận qua
+// fetchProfilesByIds giống cơ chế danh tính ở trang chi tiết truyện.
+export async function getChapterComments(chapterId) {
+  if (!chapterId) return { comments: [], error: null };
+  try {
+    const { data, error } = await withTimeout(
+      supabase
+        .from('comments')
+        .select('id, story_id, chapter_id, user_id, email, content, created_at')
+        .eq('chapter_id', chapterId)
+        .order('created_at', { ascending: false })
+        .limit(100),
+      'Tải bình luận chương',
+    );
+    if (error) {
+      console.warn('[comments] Tải bình luận chương lỗi:', error.message || error);
+      return { comments: [], error };
+    }
+    const comments = data ?? [];
+    const commenterIds = [...new Set(comments.map((c) => c.user_id).filter(Boolean))];
+    if (commenterIds.length) {
+      const { map, error: pError } = await fetchProfilesByIds(commenterIds);
+      if (pError) console.warn('[comments] Không tải được hồ sơ người bình luận chương:', pError.message || pError);
+      comments.forEach((c) => { c.profile = map.get(c.user_id) || null; });
+    }
+    return { comments, error: null };
+  } catch (e) {
+    console.warn('[comments] Lỗi tải bình luận chương:', e);
+    return { comments: [], error: e };
+  }
+}
+
+// Gửi bình luận gắn cả story_id + chapter_id (dùng lại createComment).
+export async function addChapterComment({ storyId, chapterId, userId, email, content }) {
+  if (!storyId || !chapterId || !userId || !String(content ?? '').trim()) {
+    const error = new Error('Thiếu thông tin truyện, chương hoặc nội dung bình luận.');
+    console.warn('[comments] Không thể gửi bình luận chương:', error.message);
+    return { comment: null, error };
+  }
+  return createComment({
+    story_id: storyId,
+    chapter_id: chapterId,
+    user_id: userId,
+    email: email || '',
+    content,
+  });
 }
 
 // ============================================================
@@ -1170,13 +1345,21 @@ export async function fetchStoryFollowerIds(storyId) {
 // KHÔNG dùng .select('id') sau insert: RETURNING chịu chi phối bởi RLS SELECT
 // (chính chủ/admin), dễ vô hiệu hóa thông báo gửi CHO NGƯỜI KHÁC.
 // Chỉ insert thuần — policy notifications_insert_public cho phép mọi phiên ghi.
-export async function createNotification({ user_id, story_id = null, type = 'comment', title, message }) {
+export async function createNotification({ user_id, story_id = null, chapter_id = null, type = 'comment', title, message }) {
   if (!user_id) return { error: null };
+  const basePayload = { user_id, story_id, type, title, message };
+  const payload = chapter_id ? { ...basePayload, chapter_id } : basePayload;
+  const insert = (body) => supabase.from('notifications').insert(body);
   try {
-    const { error } = await supabase
-      .from('notifications')
-      .insert({ user_id, story_id, type, title, message });
-    if (error) console.warn('[notifications] Ghi thông báo thất bại:', error.message);
+    let { error } = await insert(payload);
+    // DB chưa chạy SQL thêm notifications.chapter_id (#81): gửi lại không
+    // kèm chapter_id để Chuông vẫn hoạt động (mở trang truyện thay vì
+    // thẳng chương) — không chặn hành động thả tim/bình luận chính.
+    if (error && chapter_id && /chapter_id|column|schema cache|could not find/i.test(error.message || '')) {
+      console.warn('[notifications] DB chưa có notifications.chapter_id, gửi thông báo không kèm chương:', error.message);
+      ({ error } = await insert(basePayload));
+    }
+    if (error) console.warn('[notifications] Ghi thông báo thất bại:', error.message || error);
     return { error: error || null };
   } catch (e) {
     console.warn('[notifications] Ghi thông báo lỗi:', e);
@@ -1230,6 +1413,42 @@ export async function notifyAdminUsers({ title, message, story_id = null, exclud
     console.warn('[notifications] Lỗi gửi thông báo tới Admin:', e);
     return { error: e };
   }
+}
+
+// Báo Chuông tác giả khi có thả tim/bình luận theo chương (#81).
+// Bỏ qua khi tác giả tự tương tác với chương của mình; gửi kèm chapter_id
+// để layout.js mở thẳng read.html?id={story_id}&chapter={chapter_id}.
+// type='comment' để tương thích CHECK constraint hiện có của notifications.
+export async function notifyStoryAuthorAboutChapter({
+  authorId, storyId, chapterId = null, actorId, actorName = '',
+  kind = 'comment', chapterNumber = null, chapterTitle = '',
+  storyTitle = '', content = '',
+}) {
+  if (!authorId || !actorId || actorId === authorId) return { error: null };
+  const actor = String(actorName || '').trim() || 'Một độc giả';
+  const titleText = String(chapterTitle || '').trim();
+  const chapterLabel = chapterNumber
+    ? `Chương ${chapterNumber}${titleText ? ` · ${titleText}` : ''}`
+    : 'chương này';
+  const storyLabel = String(storyTitle || '').trim() || 'truyện của bạn';
+  const isLike = kind === 'like';
+  const snippet = String(content || '').trim();
+  if (!isLike && !snippet) return { error: null };
+  const short = snippet.length > 100 ? `${snippet.slice(0, 100)}…` : snippet;
+  const title = isLike
+    ? 'Có lượt thả tim chương mới'
+    : `Có bình luận mới ở ${chapterLabel}`;
+  const message = isLike
+    ? `${actor} đã thả tim ${chapterLabel} trong "${storyLabel}".`
+    : `${actor} vừa bình luận ${chapterLabel} trong "${storyLabel}": "${short}"`;
+  return createNotification({
+    user_id: authorId,
+    story_id: storyId,
+    chapter_id: chapterId,
+    type: 'comment',
+    title,
+    message,
+  });
 }
 
 // Phát thông báo hệ thống (type='system') tới TOÀN BỘ thành viên — chỉ Admin dùng
@@ -1313,12 +1532,25 @@ function purgeStaleNotifications(userId) {
 // Tự lọc bỏ thông báo cũ hơn 48 giờ khỏi danh sách trả về + xóa ngầm
 // các bản ghi quá hạn đó (#75). Ngày giờ không hợp lệ -> giữ lại (chưa rõ tuổi).
 export async function fetchNotifications(userId, { limit = 20 } = {}) {
-  const { data, error } = await supabase
+  const pageLimit = Math.min(Math.max(limit, 1), 50);
+  // #81: thêm chapter_id để Chuông mở thẳng chương; DB cũ chưa có cột này
+  // thì thử lại bản legacy — hộp Chuông không bao giờ vỡ vì thiếu cột.
+  let result = await supabase
     .from('notifications')
-    .select('id, user_id, story_id, type, title, message, is_read, created_at')
+    .select('id, user_id, story_id, chapter_id, type, title, message, is_read, created_at')
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
-    .limit(Math.min(Math.max(limit, 1), 50));
+    .limit(pageLimit);
+  if (result.error) {
+    console.warn('[notifications] Tải thông báo kèm chapter_id lỗi, thử lại bản cũ:', result.error.message || result.error);
+    result = await supabase
+      .from('notifications')
+      .select('id, user_id, story_id, type, title, message, is_read, created_at')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false })
+      .limit(pageLimit);
+  }
+  const { data, error } = result;
   if (error) return { notifications: data ?? [], error };
   purgeStaleNotifications(userId);
   const cutoff = Date.now() - 2 * 24 * 60 * 60 * 1000;

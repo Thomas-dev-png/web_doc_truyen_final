@@ -388,11 +388,16 @@ function notifTypeIcon(n) {
   }
   // Tin nhắn riêng Admin -> thành viên (#78): cùng icon thư vàng kim
   if (title.startsWith('Tin nhắn từ Admin')) return svgIcon('mail', 'h-4 w-4 shrink-0 text-[#f59e0b]');
+  // Tương tác theo chương (#81): thả tim dùng icon tim nhấn #b85c48,
+  // bình luận chương dùng bong bóng message-circle.
+  if (title.startsWith('Có lượt thả tim')) return svgIcon('heart', 'h-4 w-4 shrink-0 text-[#b85c48]');
+  if (title.startsWith('Có bình luận mới ở')) return svgIcon('message-circle', 'h-4 w-4 shrink-0 text-[#b85c48]');
   return svgIcon('quote', 'h-4 w-4 shrink-0 text-[#b85c48]');
 }
 
-// Đích chuyển hướng được tính từ dữ liệu chuẩn (story_id / type / title),
-// tuyệt đối không phụ thuộc vào cột `link` không tồn tại trong public.notifications.
+// Đích chuyển hướng được tính từ dữ liệu chuẩn (story_id / chapter_id /
+// type / title), tuyệt đối không phụ thuộc vào cột `link` không tồn tại
+// trong public.notifications. chapter_id (tùy chọn, #81) mở thẳng chương.
 function notifHref(n) {
   // Thông báo hệ thống toàn trang: bấm vào (Chuông hay popup PWA) về trang chủ
   if (n?.type === 'system') return '/index.html';
@@ -401,6 +406,10 @@ function notifHref(n) {
   if (String(n?.title || '').startsWith('Tin nhắn từ Admin')) return 'profile.html?reply=admin#admin-messages';
   if (String(n?.title || '').startsWith('Tin nhắn mới từ tác giả:')) return 'admin.html';
   if (n?.type === 'author_approved') return 'profile.html';
+  // Thông báo thả tim/bình luận chương (#81): mở thẳng chương được nhắc tới
+  if (n?.story_id && n?.chapter_id) {
+    return `read.html?id=${encodeURIComponent(n.story_id)}&chapter=${encodeURIComponent(n.chapter_id)}`;
+  }
   return n?.story_id ? `story.html?id=${encodeURIComponent(n.story_id)}` : 'javascript:void(0)';
 }
 

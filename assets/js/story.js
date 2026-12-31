@@ -690,13 +690,22 @@ function renderComments() {
         const cardCls = isAdmin
           ? 'tvc-admin-card rounded-2xl p-4 shadow-sm'
           : 'rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]';
+        // #81: bình luận theo chương -> badge "Chương N" cạnh tên người
+        // bình luận, bấm vào mở thẳng chương đó. fetchComments() đã join
+        // chapters(id, chapter_number, title) vào c.chapter/c.chapters.
+        const chapterInfo = c.chapter || c.chapters;
+        const chapterId = c.chapter_id || chapterInfo?.id;
+        const chapterBadge = chapterId
+          ? `<a href="${readUrl(storyId, chapterId)}" title="Mở chương này" class="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#b85c48]/30 bg-[#b85c48]/10 px-2 py-0.5 text-[10px] font-bold text-[#b85c48] transition hover:bg-[#b85c48]/20 dark:border-[#b85c48]/40 dark:text-[#d1745f]">${svgIcon('message-circle', 'h-3 w-3')} Chương${chapterInfo?.chapter_number != null ? ` ${chapterInfo.chapter_number}` : ''}</a>`
+          : '';
         return `
           <li class="${cardCls}">
             <div class="flex items-center gap-3">
               ${avatarHtml(prof, c.email || '', { size: 'h-8 w-8', ringGold: isAdmin })}
               <div class="min-w-0 flex-1">
-                <p class="flex items-center gap-1.5 truncate text-sm font-medium ${isAdmin ? 'tvc-admin-name' : 'text-stone-700 dark:text-stone-200'}">
-                  ${escapeHtml(name)}
+                <p class="flex min-w-0 items-center gap-1.5 text-sm font-medium ${isAdmin ? 'tvc-admin-name' : 'text-stone-700 dark:text-stone-200'}">
+                  <span class="truncate">${escapeHtml(name)}</span>
+                  ${chapterBadge}
                   ${isAdmin ? `<span class="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-300/80 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">${svgIcon('crown', 'h-3 w-3')} ADMIN</span>` : ''}
                 </p>
                 <p class="text-xs text-stone-400">${timeAgo(c.created_at)}</p>
