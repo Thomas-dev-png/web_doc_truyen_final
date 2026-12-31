@@ -1994,7 +1994,10 @@ async function init() {
   els.app.classList.remove('hidden');
   renderScopeToggle();
 
-  setTab(state.isAdmin ? 'authors' : 'stories');
+  // Deep-link từ nút nổi "Nhắn Admin" (layout.js): admin.html?tab=messages
+  // mở thẳng tab "Hộp thư Tác giả" cho Admin; người thường luôn về "stories".
+  const requestedTab = new URLSearchParams(window.location.search).get('tab');
+  setTab(state.isAdmin && requestedTab === 'messages' ? 'messages' : state.isAdmin ? 'authors' : 'stories');
   if (state.isAdmin) {
     await loadMembers();   // cần trước loadStories để hiện email người đăng
     await loadLatestComments();

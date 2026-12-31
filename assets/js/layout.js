@@ -11,7 +11,11 @@
 // ============================================================
 
 import { getCurrentUser, onAuthStateChange, signOut } from './auth.js';
-import { fetchMyProfile, recordVisitLog, fetchSiteBanner, fetchNotifications, markNotificationRead, markAllNotificationsRead } from './api.js';
+import {
+  fetchMyProfile, recordVisitLog, fetchSiteBanner,
+  fetchNotifications, markNotificationRead, markAllNotificationsRead,
+  createAdminMessage, notifyAdminUsers, fetchAllAdminMessages,
+} from './api.js';
 import { escapeHtml, svgIcon, avatarHtml, formatUserIdentity, timeAgo } from './utils.js';
 import { toggleSiteTheme } from './theme.js';
 import { supabase } from './config.js';
@@ -520,6 +524,217 @@ export function wireNotifPopover() {
   });
 }
 
+// ============================================================
+// NÚT NỔI "NHẮN VỚI ADMIN" (Floating Support Button) — mọi trang
+// - Nút tròn gradient đồng/vàng kim #b85c48 → #f59e0b, góc dưới phải,
+//   icon svgIcon('mail'), tooltip "Nhắn Admin", không đụng bố cục 5 tầng
+// - Khách -> login.html | Thành viên/Tác giả -> Modal gửi tin tại chỗ
+// - Admin -> huy hiệu số tin 'open' + mở thẳng admin.html?tab=messages
+// ============================================================
+
+let supportWired = false;
+
+function ensureSupportFab() {
+  let wrap = document.getElementById('support-fab-wrap');
+  if (wrap) return wrap;
+  wrap = document.createElement('div');
+  wrap.id = 'support-fab-wrap';
+  wrap.className = 'fixed bottom-5 right-5 z-40';
+  wrap.innerHTML = `
+    <button type="button" id="support-fab" aria-label="Nhắn Admin" title="Nhắn Admin"
+            class="group relative flex h-14 w-14 items-center justify-center rounded-full
+                   bg-gradient-to-br from-[#b85c48] to-[#f59e0b] text-white
+                   shadow-[0_10px_30px_rgba(184,92,72,0.55)] ring-1 ring-white/30
+                   transition duration-200 hover:scale-105 hover:shadow-[0_14px_36px_rgba(245,158,11,0.55)]
+                   focus:outline-none focus:ring-2 focus:ring-[#f59e0b]">
+      ${svgIcon('mail', 'h-6 w-6')}
+      <span id="support-fab-badge"
+            class="absolute -right-1 -top-1 hidden min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1 text-[11px] font-bold leading-5 text-white ring-2 ring-white dark:ring-[#121212]"></span>
+      <span class="pointer-events-none absolute right-[calc(100%_+_0.5rem)] top-1/2 -translate-y-1/2 whitespace-nowrap
+                   rounded-full border border-stone-200 bg-white px-3 py-1 text-xs font-semibold text-stone-700 shadow-lg
+                   opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100
+                   dark:border-white/10 dark:bg-[#1c1c1c] dark:text-stone-100">Nhắn Admin</span>
+    </button>`;
+  document.body.appendChild(wrap);
+
+  const modal = document.createElement('div');
+  modal.id = 'support-modal';
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.setAttribute('aria-labelledby', 'support-modal-title');
+  modal.className = 'fixed inset-0 z-[70] hidden items-center justify-center bg-black/50 p-4';
+  modal.innerHTML = `
+    <div class="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-stone-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#1c1c1c]">
+      <div class="flex items-center justify-between border-b border-stone-200 px-5 py-3.5 dark:border-white/10">
+        <h2 id="support-modal-title" class="flex items-center gap-2 text-base font-semibold text-stone-900 dark:text-white">
+          <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#b85c48] to-[#f59e0b] text-white">${svgIcon('mail', 'h-4 w-4')}</span>
+          Nhắn với Admin
+        </h2>
+        <button type="button" id="support-modal-close" aria-label="Đóng" title="Đóng"
+                class="rounded-full p-1 text-stone-400 transition hover:bg-stone-100 hover:text-stone-700 dark:hover:bg-white/10 dark:hover:text-stone-100">
+          ${svgIcon('x', 'h-5 w-5')}
+        </button>
+      </div>
+      <form id="support-form" class="space-y-3 px-5 py-4">
+        <div>
+          <label for="support-subject" class="mb-1 block text-sm font-medium text-stone-600 dark:text-stone-300">Tiêu đề</label>
+          <input id="support-subject" type="text" maxlength="120" required
+                 placeholder="VD: Cần hỗ trợ đăng chương mới"
+                 class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100" />
+        </div>
+        <div>
+          <label for="support-content" class="mb-1 block text-sm font-medium text-stone-600 dark:text-stone-300">Nội dung</label>
+          <textarea id="support-content" rows="4" maxlength="2000" required
+                    placeholder="Mô tả chi tiết để Admin hỗ trợ nhanh hơn..."
+                    class="w-full resize-y rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100"></textarea>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <button id="support-submit" type="submit"
+                  class="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-br from-[#b85c48] to-[#f59e0b] px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60">
+            ${svgIcon('mail', 'h-4 w-4')} Gửi tin
+          </button>
+          <a href="profile.html#admin-messages"
+             class="text-xs font-medium text-[#b85c48] transition hover:underline dark:text-[#d1745f]">
+            Xem lịch sử phản hồi của Admin
+          </a>
+        </div>
+        <p id="support-status" class="hidden text-xs"></p>
+      </form>
+    </div>`;
+  document.body.appendChild(modal);
+  return wrap;
+}
+
+function openSupportModal() {
+  const modal = document.getElementById('support-modal');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  document.getElementById('support-subject')?.focus();
+}
+
+function closeSupportModal() {
+  const modal = document.getElementById('support-modal');
+  if (!modal || modal.classList.contains('hidden')) return;
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+}
+
+async function refreshSupportFab() {
+  const badge = document.getElementById('support-fab-badge');
+  const fab = document.getElementById('support-fab');
+  if (!badge || !fab) return;
+  if (!authCache.isAdmin) {
+    badge.classList.add('hidden');
+    badge.textContent = '';
+    fab.title = 'Nhắn Admin';
+    return;
+  }
+  fab.title = 'Hộp thư Tác giả — tin nhắn chờ phản hồi';
+  try {
+    const { messages, error } = await fetchAllAdminMessages();
+    if (error) throw error;
+    const open = (messages ?? []).filter((m) => m.status === 'open').length;
+    badge.textContent = open > 99 ? '99+' : String(open);
+    badge.classList.toggle('hidden', open === 0);
+    badge.classList.toggle('flex', open > 0);
+  } catch (e) {
+    console.warn('[support] Không tải được số tin chờ trả lời:', e);
+    badge.classList.add('hidden');
+  }
+}
+
+function wireSupportFab() {
+  if (supportWired) return;
+  supportWired = true;
+  ensureSupportFab();
+
+  // Trang đọc: khi mini-player nghe truyện hiện ở đáy màn hình, tạm nâng
+  // nút nổi lên trên player để không che cụm nút điều khiển phát nhạc.
+  const syncSupportFabOffset = () => {
+    const wrap = document.getElementById('support-fab-wrap');
+    const player = document.getElementById('mini-player');
+    if (!wrap || !player) return;
+    wrap.style.bottom = player.classList.contains('hidden') ? '' : '6rem';
+  };
+  syncSupportFabOffset();
+  const miniPlayer = document.getElementById('mini-player');
+  if (miniPlayer && typeof MutationObserver !== 'undefined') {
+    new MutationObserver(syncSupportFabOffset)
+      .observe(miniPlayer, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  document.getElementById('support-fab')?.addEventListener('click', () => {
+    if (!authCache.user) {
+      window.location.href = 'login.html';
+      return;
+    }
+    if (authCache.isAdmin) {
+      window.location.href = 'admin.html?tab=messages';
+      return;
+    }
+    openSupportModal();
+  });
+
+  document.getElementById('support-modal-close')?.addEventListener('click', closeSupportModal);
+  document.getElementById('support-modal')?.addEventListener('click', (e) => {
+    if (e.target?.id === 'support-modal') closeSupportModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeSupportModal();
+  });
+
+  document.getElementById('support-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!authCache.user) { window.location.href = 'login.html'; return; }
+    const subjectInput = document.getElementById('support-subject');
+    const contentInput = document.getElementById('support-content');
+    const submitBtn = document.getElementById('support-submit');
+    const statusEl = document.getElementById('support-status');
+    const subject = (subjectInput?.value || '').trim();
+    const content = (contentInput?.value || '').trim();
+    if (!subject || !content) return;
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Đang gửi…'; }
+
+    const senderName = authCache.name
+      || formatUserIdentity(authCache.profile, authCache.user.email || '').name
+      || '';
+    try {
+      const { message, error } = await createAdminMessage({
+        sender_id: authCache.user.id,
+        sender_name: senderName,
+        subject,
+        content,
+      });
+      if (error) throw error;
+      if (!message) throw new Error('Không lưu được tin nhắn.');
+      await notifyAdminUsers({
+        title: `Tin nhắn mới từ tác giả: ${senderName || 'Thành viên'}`,
+        message: subject,
+        story_id: null,
+        excludeUserId: authCache.user.id,
+      });
+      if (subjectInput) subjectInput.value = '';
+      if (contentInput) contentInput.value = '';
+      if (statusEl) {
+        statusEl.textContent = 'Đã gửi tin nhắn cho Admin. Xem phản hồi tại Trang cá nhân.';
+        statusEl.className = 'text-xs text-emerald-600 dark:text-emerald-400';
+      }
+    } catch (err) {
+      console.warn('[support] Gửi tin nhắn cho Admin thất bại:', err);
+      if (statusEl) {
+        statusEl.textContent = `Lỗi gửi tin nhắn: ${err?.message || err}`;
+        statusEl.className = 'text-xs text-red-600';
+      }
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = `${svgIcon('mail', 'h-4 w-4')} Gửi tin`;
+      }
+    }
+  });
+}
+
 export async function mountHeader(opts = {}) {
   const header = document.getElementById('site-header');
   if (!header) return;
@@ -596,6 +811,9 @@ export async function mountHeader(opts = {}) {
   // Chuông thông báo — bind + render theo trạng thái đăng nhập
   wireNotifPopover();
   renderNotifBell();
+  // Nút nổi "Nhắn với Admin" (portal ra body, không ảnh hưởng 5 tầng Trang chủ)
+  wireSupportFab();
+  refreshSupportFab();
 
   await renderAuthInto(document.getElementById('auth-area'));
   onAuthStateChange(() => renderAuthInto(document.getElementById('auth-area')));
@@ -742,6 +960,7 @@ async function renderAuthInto(container) {
       <a href="login.html" class="rounded-full px-2.5 py-1.5 font-medium text-stone-600 transition hover:text-[#b85c48] dark:text-stone-300">Đăng nhập</a>
       <a href="login.html?tab=register" class="rounded-full bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-[0_4px_16px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d] hover:shadow-[0_6px_22px_rgba(184,92,72,0.55)]">Đăng ký</a>`;
     renderNotifBell();
+    refreshSupportFab();
     if (mobileMenuOpen) renderMobileMenu();
     return;
   }
@@ -785,8 +1004,9 @@ async function renderAuthInto(container) {
     window.location.reload();
   });
 
-  // Cập nhật chuông thông báo theo trạng thái đăng nhập
+  // Cập nhật chuông thông báo + nút nổi hỗ trợ theo trạng thái đăng nhập
   renderNotifBell();
+  refreshSupportFab();
 
   if (mobileMenuOpen) renderMobileMenu();
 }
