@@ -17,11 +17,11 @@ import {
   fetchStoryById, fetchChapterList, fetchMyProfile,
   fetchComments, createComment, deleteComment,
   fetchStoryRatings, upsertStoryRating, summarizeRatings,
-  fetchProfilesByIds,
+  fetchProfilesByIds, fetchAuthorChapterTotal,
   createNotification, notifyAdminUsers,
 } from './api.js';
 import {
-  escapeHtml, readUrl, formatViews, timeAgo, progressInfo, toProgressValue, formatDate, svgIcon,
+  escapeHtml, readUrl, formatViews, timeAgo, progressInfo, toProgressValue, formatDate, svgIcon, getAuthorRank,
   isFollowed, toggleFollow, isNominated, toggleNominated, getProgressFor,
   avatarHtml, formatUserIdentity, updateSeoMeta, seoDescriptionText,
 } from './utils.js';
@@ -166,6 +166,23 @@ function progressTag(value) {
   return `<span class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${cls}"><span class="h-1.5 w-1.5 rounded-full ${dot}"></span>${escapeHtml(progressInfo(value).label)}</span>`;
 }
 
+// Danh hiệu Tác giả (#74): đếm tổng chương của tác giả -> huy hiệu cạnh tên
+async function fillAuthorRankBadge(authorId) {
+  const el = document.getElementById('story-author-rank');
+  if (!el || !authorId) return;
+  try {
+    const { total, error } = await fetchAuthorChapterTotal(authorId);
+    if (error) throw error;
+    const rank = getAuthorRank(total);
+    el.innerHTML = `${svgIcon('crown', 'h-3 w-3')} ${escapeHtml(rank.name)}`;
+    el.title = `Danh hiệu tác giả — ${total} chương đã đăng${rank.nextName ? ` · còn ${rank.remaining} chương để thăng “${rank.nextName}”` : ' · danh hiệu cao nhất'}`;
+    el.classList.remove('hidden');
+    el.classList.add('inline-flex');
+  } catch (e) {
+    console.warn('[story] Không tải được danh hiệu tác giả:', e);
+  }
+}
+
 function renderStory(story, chapters) {
   const statusBadge = story.status === 'pending'
     ? `<span class="rounded-full bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-700 dark:text-amber-400">Chưa công bố</span>`
@@ -222,7 +239,15 @@ function renderStory(story, chapters) {
       </div>
 
       <div class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        ${metaItem(svgIcon('pen', 'h-3.5 w-3.5'), 'Tác giả', authorName, 'text-[#b85c48] dark:text-[#d1745f]')}
+        <div class="min-w-0 rounded-xl border border-stone-200 bg-stone-50/70 px-3 py-2.5 dark:border-white/10 dark:bg-white/5">
+          <p class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-stone-400 dark:text-stone-500">
+            <span class="inline-flex shrink-0" aria-hidden="true">${svgIcon('pen', 'h-3.5 w-3.5')}</span>Tác giả
+          </p>
+          <p class="mt-1 flex flex-wrap items-center gap-1.5 text-sm font-semibold text-[#b85c48] dark:text-[#d1745f]">
+            <span class="truncate">${escapeHtml(authorName)}</span>
+            <span id="story-author-rank" title="Danh hiệu tác giả" class="hidden items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-300"></span>
+          </p>
+        </div>
         ${metaItem(svgIcon('calendar', 'h-3.5 w-3.5'), 'Ngày đăng', publishedDate)}
         ${metaItem(svgIcon('refresh', 'h-3.5 w-3.5'), 'Cập nhật', updatedDate)}
         ${metaItem(svgIcon('eye', 'h-3.5 w-3.5'), 'Lượt xem', story.views != null ? formatViews(story.views) : '0')}
@@ -574,6 +599,7 @@ function renderChapters(chapters) {
                 <span class="truncate font-medium text-stone-700 group-hover:text-[#b85c48] dark:text-stone-200">${escapeHtml(label)}</span>
               </span>
               <span class="flex shrink-0 items-center gap-2.5">
+                ${c.views != null ? `<span class="inline-flex items-center gap-1 text-xs text-stone-400 dark:text-stone-500" title="Lượt đọc chương này">${svgIcon('eye', 'h-3 w-3')} ${formatViews(Number(c.views) || 0)}</span>` : ''}
                 ${date ? `<span class="text-xs text-stone-400 dark:text-stone-500">${date}</span>` : ''}
                 <span class="text-stone-300 transition group-hover:translate-x-0.5 group-hover:text-[#b85c48] dark:text-stone-600" aria-hidden="true">→</span>
               </span>
@@ -897,6 +923,7 @@ async function loadChaptersSection() {
     storyData.chapters = chapters;
     storyData.firstChapterId = chapters[0]?.id || null;
     renderStory(storyData.story, chapters); // cập nhật metadata + nút Đọc ngay/Nghe
+    fillAuthorRankBadge(storyData.story.author_id);
     renderChapters(chapters);
   } catch (e) {
     console.error('[story] Lỗi tải danh sách chương:', e);
@@ -966,6 +993,7 @@ async function init() {
   storyData.firstChapterId = null;
   updateChapterSortButtons();
   renderStory(story, []); // khung truyện + skeleton hiện ngay
+  fillAuthorRankBadge(story.author_id);
 
   // Đánh giá / Chương / Bình luận chạy SONG SONG ngay sau khi có storyId
   const userPromise = loadCurrentUser();

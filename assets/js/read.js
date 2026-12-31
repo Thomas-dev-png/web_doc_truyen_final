@@ -7,8 +7,8 @@
 // ============================================================
 
 import { mountHeader, mountFooter } from './layout.js';
-import { fetchChapterById, fetchChapterList, fetchStoryById, incrementStoryViews, fetchStoryCharacters } from './api.js';
-import { escapeHtml, storyUrl, readUrl, saveProgress, svgIcon, richTextToHtml, stripRichMarkers, sceneBreakHtml, updateSeoMeta, seoDescriptionText, parseChatContent, chatMessagesToText } from './utils.js';
+import { fetchChapterById, fetchChapterList, fetchStoryById, incrementChapterViews, fetchStoryCharacters } from './api.js';
+import { escapeHtml, storyUrl, readUrl, saveProgress, svgIcon, formatViews, richTextToHtml, stripRichMarkers, sceneBreakHtml, updateSeoMeta, seoDescriptionText, parseChatContent, chatMessagesToText } from './utils.js';
 
 const params = new URLSearchParams(location.search);
 const storyId = params.get('story');
@@ -711,6 +711,9 @@ function renderTop() {
         </div>
       </div>
     </div>
+    <p class="mt-3 flex items-center gap-1.5 border-t border-stone-200/70 pt-3 text-xs text-stone-400 dark:border-white/10 dark:text-stone-500">
+      ${svgIcon('eye', 'h-3.5 w-3.5')} ${formatViews(Number(state.chapter?.views) || 0)} lượt đọc chương này
+    </p>
   `;
 
   document.getElementById('chapter-select')?.addEventListener('change', (e) => {
@@ -989,12 +992,14 @@ async function init() {
     });
   }
 
-  // Đếm lượt xem truyện: tối đa 1 lần mỗi truyện trong mỗi phiên đọc
-  // (sessionStorage chặn spam F5); gọi RPC fire & forget, không chặn trang.
-  const viewKey = `tvc_viewed_${storyId}`;
+  // Đếm lượt xem truyện + lượt đọc chương này (#74): tối đa 1 lần mỗi
+  // chương trong mỗi phiên đọc (sessionStorage chặn spam F5); RPC fire &
+  // forget. Cộng lạc quan +1 vào số hiển thị trên thanh đầu chương.
+  const viewKey = `tvc_viewed_ch_${chapterId}`;
   if (state.story && !sessionStorage.getItem(viewKey)) {
     sessionStorage.setItem(viewKey, '1');
-    incrementStoryViews(storyId);
+    state.chapter.views = (Number(state.chapter.views) || 0) + 1;
+    incrementChapterViews(storyId, chapterId);
   }
 
   // Lưu tiến độ đọc dở (Tủ sách: "Đọc tiếp Chương X")
