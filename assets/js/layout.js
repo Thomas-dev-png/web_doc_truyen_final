@@ -1017,10 +1017,9 @@ export async function mountHeader(opts = {}) {
 
         <button type="button" id="notif-bell" aria-label="Thông báo" title="Thông báo"
                 aria-expanded="false" aria-controls="notif-popover"
-                class="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-200 text-stone-600 shadow-sm transition hover:shadow-md hover:shadow-[#b85c48]/15
-                       hover:bg-stone-100 hover:text-[#b85c48] dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5 relative">
+                class="hidden relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 shadow-sm transition hover:bg-stone-100 hover:text-[#b85c48] hover:shadow-md hover:shadow-[#b85c48]/15 dark:border-white/10 dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white">
           ${ICON_BELL}
-          <span id="notif-badge" class="absolute -right-1 -top-1 hidden min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-4 text-white ring-2 ring-white dark:ring-[#121212]"></span>
+          <span id="notif-badge" class="absolute -top-1 -right-1 hidden inline-flex min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-4 text-white ring-2 ring-white dark:ring-[#121212]"></span>
         </button>
 
         <div id="auth-area" class="flex min-w-0 shrink-0 items-center gap-2 text-sm">Đang tải...</div>
