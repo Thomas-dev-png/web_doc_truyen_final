@@ -18,7 +18,7 @@ import {
   fetchComments, createComment, deleteComment,
   fetchStoryRatings, upsertStoryRating, summarizeRatings,
   fetchProfilesByIds,
-  createNotification,
+  createNotification, notifyAdminUsers,
 } from './api.js';
 import {
   escapeHtml, readUrl, formatViews, timeAgo, progressInfo, toProgressValue, formatDate, svgIcon,
@@ -37,6 +37,56 @@ const els = {
 
 // Dữ liệu truyện hiện tại (dùng cho các nút hành động)
 const storyData = { story: null, chapters: [], firstChapterId: null, chapterSort: 'asc' };
+
+// Từ khóa gửi Admin trong bình luận (nhờ hỗ trợ / báo lỗi / hỏi thể lệ)
+const ADMIN_KEYWORDS = /@admin|\badmin\b|hỗ trợ|ho\s*tro|báo lỗi|bao loi|nhờ admin|nho admin/i;
+
+// Đảm bảo luôn có author_id hợp lệ của bảng stories trước khi ghi thông báo.
+// Nếu cache bị thiếu (vd loadStoryById trả cột cũ) thì truy vấn lại 1 lần.
+async function resolveStoryAuthorId() {
+  const cached = storyData.story?.author_id;
+  if (cached) return cached;
+  try {
+    const { story, error } = await fetchStoryById(storyId);
+    if (!error && story?.author_id) {
+      if (storyData.story) storyData.story.author_id = story.author_id;
+      return story.author_id;
+    }
+  } catch (e) {
+    console.warn('[story] Không lấy lại được author_id của truyện:', e);
+  }
+  return null;
+}
+
+// Ghi thông báo cho tác giả khi có tương tác từ thành viên khác.
+async function notifyStoryAuthor({ type, title, message, actorId }) {
+  const authorId = await resolveStoryAuthorId();
+  if (!authorId || !actorId || actorId === authorId) return;
+  const { error } = await createNotification({
+    user_id: authorId,
+    story_id: storyData.story?.id || storyId,
+    type,
+    title,
+    message,
+  });
+  if (error) console.warn(`[story] Ghi thông báo ${type} thất bại:`, error);
+}
+
+// Bình luận có từ khóa gửi Admin từ thành viên khác -> thông báo Chuông cho Admin
+async function notifyAdminsForComment(content, actorId) {
+  if (!ADMIN_KEYWORDS.test(content || '')) return;
+  const authorId = await resolveStoryAuthorId();
+  // Chỉ thông báo Admin khi người bình luận là thành viên khác (không phải tác giả)
+  if (!actorId || actorId === authorId) return;
+  const snippet = content.length > 120 ? `${content.slice(0, 120)}…` : content;
+  const { error } = await notifyAdminUsers({
+    title: 'Bình luận cần hỗ trợ từ Admin',
+    message: snippet,
+    story_id: storyData.story?.id || storyId,
+    excludeUserId: actorId,
+  });
+  if (error) console.warn('[story] Ghi thông báo tới Admin thất bại:', error);
+}
 
 // Trạng thái đánh giá sao (bảng story_ratings) — khai báo ở đầu module,
 // TRƯỚC mọi hàm tham chiếu tới (renderRating/loadRatings/handleRateClick).
@@ -437,16 +487,12 @@ async function handleRateClick(value) {
     ratingState.noticeIsError = false;
 
     // Chuông thông báo: tác giả được thông báo điểm sao mới (tránh tự thông báo)
-    if (storyData.story && storyData.story.author_id && userId !== storyData.story.author_id) {
-      const { error: notifError } = await createNotification({
-        user_id: storyData.story.author_id,
-        story_id: storyData.story.id,
-        type: 'rating',
-        title: 'Truyện của bạn được đánh giá',
-        message: `Có người vừa đánh giá ${value} sao cho "${(storyData.story.title || 'truyện của bạn').slice(0, 40)}".`,
-      });
-      if (notifError) console.warn('[story] Ghi thông báo đánh giá sao thất bại:', notifError);
-    }
+    await notifyStoryAuthor({
+      type: 'rating',
+      title: 'Truyện của bạn được đánh giá',
+      message: `Có người vừa đánh giá ${value} sao cho "${(storyData.story?.title || 'truyện của bạn').slice(0, 40)}".`,
+      actorId: userId,
+    });
   }
   renderRating();
 }
@@ -686,16 +732,14 @@ els.comments?.addEventListener('submit', async (e) => {
 
   // Chuông thông báo: thông báo tác giả khi có bình luận mới
   // (tránh tự thông báo khi tác giả tự bình luận truyện của mình)
-  if (storyData.story && storyData.story.author_id && commentState.user.id !== storyData.story.author_id) {
-    const { error: notifError } = await createNotification({
-      user_id: storyData.story.author_id,
-      story_id: storyData.story.id,
-      type: 'comment',
-      title: 'Có bình luận mới',
-      message: content.length > 80 ? `${content.slice(0, 80)}…` : content,
-    });
-    if (notifError) console.warn('[story] Ghi thông báo bình luận thất bại:', notifError);
-  }
+  await notifyStoryAuthor({
+    type: 'comment',
+    title: 'Có bình luận mới',
+    message: content.length > 80 ? `${content.slice(0, 80)}…` : content,
+    actorId: commentState.user.id,
+  });
+  // Bình luận nhờ Admin (từ thành viên khác) -> gửi thông báo tới mọi Admin
+  await notifyAdminsForComment(content, commentState.user.id);
   await loadComments();
 });
 

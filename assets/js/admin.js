@@ -19,7 +19,9 @@ import {
   fetchSiteBanner, upsertSiteBanner,
   fetchAllStoriesForAdmin,
   banUser, unbanUser,
-  createNotification, fetchStoryFollowerIds, fetchActiveEvent, upsertActiveEvent,
+  createNotification, fetchStoryFollowerIds, notifyAdminUsers,
+  fetchActiveEvent, upsertActiveEvent,
+  fetchAllAdminMessages, replyAdminMessage, deleteAdminMessage,
 } from './api.js';
 import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, renderContentHtml } from './utils.js';
 
@@ -34,12 +36,16 @@ const els = {
   tabVisits: document.getElementById('tab-visits'),
   tabAllStories: document.getElementById('tab-all-stories'),
   tabEvents: document.getElementById('tab-events'),
+  tabMessages: document.getElementById('tab-messages'),
+  messageCount: document.getElementById('message-count'),
   panelAuthors: document.getElementById('panel-authors'),
   panelStories: document.getElementById('panel-stories'),
   panelComments: document.getElementById('panel-comments'),
   panelVisits: document.getElementById('panel-visits'),
   panelAllStories: document.getElementById('panel-all-stories'),
   panelEvents: document.getElementById('panel-events'),
+  panelMessages: document.getElementById('panel-messages'),
+  adminMessagesList: document.getElementById('admin-messages-list'),
   authorCount: document.getElementById('author-count'),
 
   // Lịch sử truy cập (chỉ admin)
@@ -609,17 +615,21 @@ export function setTab(name) {
   els.tabComments.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'comments' ? active : inactive}`;
   els.tabVisits.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'visits' ? active : inactive}`;
   els.tabAllStories.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'all-stories' ? active : inactive}`;
-  els.tabEvents?.classList.toggle('hidden', !state.isAdmin);
   els.tabEvents.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'events' ? active : inactive}`;
+  els.tabEvents?.classList.toggle('hidden', !state.isAdmin);
+  els.tabMessages.className = `border-b-2 px-4 py-2 text-sm font-medium ${name === 'messages' ? active : inactive}`;
+  els.tabMessages?.classList.toggle('hidden', !state.isAdmin);
   els.panelAuthors.classList.toggle('hidden', name !== 'authors');
   els.panelStories.classList.toggle('hidden', name !== 'stories');
   els.panelComments.classList.toggle('hidden', name !== 'comments');
   els.panelVisits.classList.toggle('hidden', name !== 'visits');
   els.panelAllStories.classList.toggle('hidden', name !== 'all-stories');
   els.panelEvents.classList.toggle('hidden', name !== 'events');
+  els.panelMessages?.classList.toggle('hidden', name !== 'messages');
   if (name === 'visits') loadVisits();
   if (name === 'all-stories') loadAllStories();
   if (name === 'events') loadEventForm();
+  if (name === 'messages') loadAdminMessages();
 }
 
 els.tabAuthors.addEventListener('click', () => setTab('authors'));
@@ -628,6 +638,7 @@ els.tabComments.addEventListener('click', () => setTab('comments'));
 els.tabVisits?.addEventListener('click', () => setTab('visits'));
 els.tabAllStories?.addEventListener('click', () => setTab('all-stories'));
 els.tabEvents?.addEventListener('click', () => setTab('events'));
+els.tabMessages?.addEventListener('click', () => setTab('messages'));
 
 els.eventSave?.addEventListener('click', saveEvent);
 els.eventReset?.addEventListener('click', loadEventForm);
@@ -1104,7 +1115,7 @@ els.storyForm.addEventListener('submit', async (e) => {
     fields.cover_url = cover.existingUrl;
   }
 
-  const { error, warning } = id ? await updateStory(id, fields) : await createStory(fields);
+  const { story: savedStory, error, warning } = id ? await updateStory(id, fields) : await createStory(fields);
   setStorySaving(false);
   if (error) {
     const hint = /stories_progress_status_check/i.test(error.message)
@@ -1118,6 +1129,16 @@ els.storyForm.addEventListener('submit', async (e) => {
   if (warning) toast(warning);
   closeModal('story-modal');
   toast(id ? 'Đã cập nhật truyện.' : 'Đã thêm truyện.');
+  // Truyện mới đăng: báo Chuông cho các Admin khác (không tự thông báo)
+  if (!id) {
+    const newTitle = savedStory?.title || fields.title;
+    await notifyAdminUsers({
+      title: `Truyện mới: ${newTitle}`,
+      message: `Tác giả ${fields.author_name || 'mới'} vừa đăng truyện "${newTitle}".`,
+      story_id: savedStory?.id || null,
+      excludeUserId: state.userId,
+    });
+  }
   await loadStories();
 });
 
@@ -1725,6 +1746,104 @@ els.chapterList.addEventListener('click', async (e) => {
   }
 });
 
+// ------------------------- Hộp thư Tác giả / Nhắn Admin -------------------------
+
+function renderAdminMessages(messages) {
+  state.adminMessages = messages;
+  const openCount = messages.filter((m) => m.status === 'open').length;
+  if (els.messageCount) {
+    els.messageCount.textContent = openCount > 99 ? '99+' : String(openCount);
+    els.messageCount.classList.toggle('hidden', openCount === 0);
+  }
+  if (!els.adminMessagesList) return;
+  if (!messages.length) {
+    els.adminMessagesList.innerHTML =
+      '<p class="rounded-xl border border-dashed border-stone-300 p-6 text-center text-sm dark:border-white/10">Chưa có tin nhắn nào từ tác giả / độc giả.</p>';
+    return;
+  }
+
+  els.adminMessagesList.innerHTML = `<ul class="space-y-3">${messages.map((m) => `
+    <li class="rounded-2xl border border-stone-200 bg-stone-50/60 p-4 dark:border-white/10 dark:bg-white/5">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="inline-flex items-center gap-1 text-xs font-semibold text-[#b85c48] dark:text-[#d1745f]">${svgIcon('user', 'h-3.5 w-3.5')} ${escapeHtml(m.sender_name || 'Thành viên')}</span>
+        <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold ${m.status === 'replied'
+          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+          : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'}">${m.status === 'replied' ? 'Đã trả lời' : 'Chưa trả lời'}</span>
+        <span class="ml-auto text-xs text-stone-400">${escapeHtml(timeAgo(m.created_at))}</span>
+      </div>
+      <p class="mt-2 text-sm font-semibold text-stone-900 dark:text-white">${escapeHtml(m.subject)}</p>
+      <p class="mt-1 whitespace-pre-line text-sm leading-relaxed text-stone-600 dark:text-stone-300">${escapeHtml(m.content)}</p>
+      <div class="mt-3 flex flex-wrap items-start gap-2">
+        <textarea id="reply-${escapeHtml(m.id)}" rows="2" maxlength="2000"
+                  placeholder="Nhập nội dung phản hồi..."
+                  class="min-w-[14rem] flex-1 resize-y rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100">${escapeHtml(m.admin_reply || '')}</textarea>
+        <button type="button" data-reply-msg="${escapeHtml(m.id)}"
+                class="inline-flex items-center gap-1.5 rounded-lg bg-[#b85c48] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#a04f3d]">
+          ${svgIcon('mail', 'h-3.5 w-3.5')} Gửi phản hồi
+        </button>
+        <button type="button" data-del-msg="${escapeHtml(m.id)}"
+                class="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-2 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950"
+                title="Xóa tin nhắn">${svgIcon('trash', 'h-3.5 w-3.5')}</button>
+      </div>
+    </li>`).join('')}</ul>`;
+}
+
+async function loadAdminMessages() {
+  if (!state.isAdmin) return;
+  try {
+    const { messages, error } = await fetchAllAdminMessages();
+    if (error) throw error;
+    renderAdminMessages(messages ?? []);
+  } catch (e) {
+    console.warn('[admin] Không tải được hộp thư tác giả:', e);
+    if (els.adminMessagesList) {
+      els.adminMessagesList.innerHTML = `<p class="text-red-600">Lỗi tải tin nhắn: ${escapeHtml(e?.message || e)}</p>`;
+    }
+  }
+}
+
+els.adminMessagesList?.addEventListener('click', async (e) => {
+  if (!state.isAdmin) return;
+  const replyBtn = e.target.closest('button[data-reply-msg]');
+  if (replyBtn) {
+    const id = replyBtn.dataset.replyMsg;
+    const input = document.getElementById(`reply-${id}`);
+    const reply = (input?.value || '').trim();
+    if (!reply) { toast('Vui lòng nhập nội dung phản hồi.', 'error'); return; }
+    const msg = (state.adminMessages || []).find((m) => m.id === id);
+    replyBtn.disabled = true;
+    try {
+      const { error } = await replyAdminMessage(id, reply);
+      if (error) throw error;
+      // Chuông thông báo: người gửi nhận phản hồi ngay trên Header
+      if (msg?.sender_id) {
+        const { error: notifError } = await createNotification({
+          user_id: msg.sender_id,
+          story_id: null,
+          type: 'comment',
+          title: 'Admin đã trả lời tin nhắn của bạn',
+          message: msg.subject,
+        });
+        if (notifError) console.warn('[admin] Ghi thông báo phản hồi thất bại:', notifError);
+      }
+      toast('Đã gửi phản hồi cho người gửi.');
+      await loadAdminMessages();
+    } catch (err) {
+      toast(`Lỗi gửi phản hồi: ${err?.message || err}`, 'error');
+      replyBtn.disabled = false;
+    }
+    return;
+  }
+  const delBtn = e.target.closest('button[data-del-msg]');
+  if (delBtn) {
+    if (!(await confirmAction('Xóa tin nhắn này? Hành động không hoàn tác được.'))) return;
+    const { error } = await deleteAdminMessage(delBtn.dataset.delMsg);
+    if (error) { toast(`Lỗi xóa tin nhắn: ${error.message}`, 'error'); return; }
+    toast('Đã xóa tin nhắn.');
+    await loadAdminMessages();
+  }
+});
+
 // ------------------------- Khởi động -------------------------
 
 // ----- Bind: Lịch sử truy cập + Thông báo toàn trang -----
@@ -1852,8 +1971,8 @@ async function init() {
     // KPI hệ thống, danh sách online, các tab quyền lực (Ủy quyền/Bình luận/
     // Lịch sử truy cập/Tất cả truyện) và thanh tab. Chỉ còn giao diện
     // "Tác phẩm của tôi" hiển thị trực tiếp — tuyệt đối không thấy tab Admin.
-    [els.tabAuthors, els.tabComments, els.tabVisits, els.tabAllStories, els.tabEvents,
-     els.panelAuthors, els.panelComments, els.panelVisits, els.panelAllStories,
+    [els.tabAuthors, els.tabComments, els.tabVisits, els.tabAllStories, els.tabEvents, els.tabMessages,
+     els.panelAuthors, els.panelComments, els.panelVisits, els.panelAllStories, els.panelMessages,
      els.adminStats, els.onlinePanel, els.bannerPanel,
      document.getElementById('admin-tabs')]
       .forEach((el) => el?.remove());
@@ -1864,7 +1983,12 @@ async function init() {
     loadStats();
     subscribeOnlineUsers(renderOnline);
     loadBanner();
+    loadAdminMessages(); // cập nhật số tin chưa trả lời trên tab Hộp thư Tác giả
   }
+
+  // Lối tắt "Nhắn Admin" trong Phòng Sáng Tác (icon vector svgIcon)
+  const supportIcon = document.getElementById('support-mail-icon');
+  if (supportIcon) supportIcon.innerHTML = svgIcon('mail', 'h-4 w-4');
 
   els.loading.classList.add('hidden');
   els.app.classList.remove('hidden');

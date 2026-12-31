@@ -11,14 +11,16 @@ import { getCurrentUser } from './auth.js';
 import { mountHeader, mountFooter, refreshHeaderAuth } from './layout.js';
 import {
   fetchMyProfile, requestAuthorRole, updateProfile, uploadAvatar,
+  createAdminMessage, fetchMyAdminMessages, notifyAdminUsers,
 } from './api.js';
 import {
-  escapeHtml, avatarHtml, formatUserIdentity, svgIcon,
+  escapeHtml, avatarHtml, formatUserIdentity, svgIcon, timeAgo,
   validateCoverFile, COVER_TYPES, COVER_MAX_BYTES,
 } from './utils.js';
 
 const els = {
   detail: document.getElementById('profile-detail'),
+  messages: document.getElementById('admin-messages-section'),
 };
 
 const AVATAR_MAX_DIM = 300; // ảnh đại diện vuông 300x300
@@ -268,6 +270,137 @@ async function bindProfileEvents(profile, user) {
   });
 }
 
+// ------------------------- Hộp thư Hỗ trợ / Nhắn Admin -------------------------
+
+function renderAdminMessagesList(messages) {
+  const list = document.getElementById('admin-msg-list');
+  if (!list) return;
+  if (!messages.length) {
+    list.innerHTML = '<p class="rounded-xl border border-dashed border-stone-300 p-4 text-center text-xs text-stone-500 dark:border-white/10 dark:text-stone-400">Bạn chưa gửi tin nhắn nào cho Admin.</p>';
+    return;
+  }
+  list.innerHTML = `<p class="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-400">Lịch sử tin nhắn (${messages.length})</p>
+    <ul class="space-y-2.5">${messages.map((m) => `
+      <li class="rounded-xl border border-stone-200 bg-stone-50/60 p-3 dark:border-white/10 dark:bg-white/5">
+        <div class="flex flex-wrap items-center gap-2">
+          <p class="min-w-0 flex-1 truncate text-sm font-semibold text-stone-800 dark:text-stone-100">${escapeHtml(m.subject)}</p>
+          <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold ${m.status === 'replied'
+            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+            : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'}">${m.status === 'replied' ? 'Đã trả lời' : 'Đang chờ'}</span>
+          <span class="text-[11px] text-stone-400">${escapeHtml(timeAgo(m.created_at))}</span>
+        </div>
+        <p class="mt-2 whitespace-pre-line text-sm leading-relaxed text-stone-600 dark:text-stone-300">${escapeHtml(m.content)}</p>
+        ${m.admin_reply ? `
+          <div class="mt-2.5 rounded-lg border border-[#b85c48]/30 bg-[#b85c48]/5 p-2.5">
+            <p class="flex items-center gap-1 text-xs font-semibold text-[#b85c48] dark:text-[#d1745f]">${svgIcon('crown', 'h-3 w-3')} Phản hồi từ Admin</p>
+            <p class="mt-1 whitespace-pre-line text-sm leading-relaxed text-stone-700 dark:text-stone-200">${escapeHtml(m.admin_reply)}</p>
+          </div>` : ''}
+      </li>`).join('')}</ul>`;
+}
+
+async function loadMyAdminMessages(userId) {
+  try {
+    const { messages, error } = await fetchMyAdminMessages(userId);
+    if (error) throw error;
+    renderAdminMessagesList(messages ?? []);
+  } catch (e) {
+    console.warn('[profile] Không tải được hộp thư hỗ trợ:', e);
+    const list = document.getElementById('admin-msg-list');
+    if (list) list.innerHTML = '<p class="text-xs text-red-600">Chưa tải được lịch sử tin nhắn. Vui lòng thử lại sau.</p>';
+  }
+}
+
+function renderAdminMailbox(profile, user) {
+  if (!els.messages) return;
+  const senderName = profile.display_name?.trim()
+    || formatUserIdentity(profile, user.email || '').name
+    || '';
+
+  els.messages.innerHTML = `
+    <div class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c] sm:p-6">
+      <h2 class="flex items-center gap-2 text-lg font-semibold text-stone-900 dark:text-white">
+        <span class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#b85c48]/15 text-[#b85c48] dark:text-[#d1745f]">${svgIcon('mail', 'h-4 w-4')}</span>
+        Hộp thư Hỗ trợ / Nhắn Admin
+      </h2>
+      <p class="mt-1 text-xs text-stone-500 dark:text-stone-400">
+        Cần hỗ trợ kỹ thuật, hỏi thể lệ sự kiện hoặc báo lỗi? Gửi tin cho Admin — câu trả lời sẽ hiện ngay bên dưới và trên Chuông thông báo.
+      </p>
+
+      <form id="admin-message-form" class="mt-4 space-y-3">
+        <div>
+          <label for="admin-msg-subject" class="mb-1 block text-sm font-medium text-stone-600 dark:text-stone-300">Tiêu đề</label>
+          <input id="admin-msg-subject" type="text" maxlength="120" required
+                 placeholder="VD: Cần hỗ trợ đăng chương mới"
+                 class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100" />
+        </div>
+        <div>
+          <label for="admin-msg-content" class="mb-1 block text-sm font-medium text-stone-600 dark:text-stone-300">Nội dung</label>
+          <textarea id="admin-msg-content" rows="3" maxlength="2000" required
+                    placeholder="Mô tả chi tiết để Admin hỗ trợ nhanh hơn..."
+                    class="w-full resize-y rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100"></textarea>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <button id="admin-msg-submit" type="submit"
+                  class="inline-flex items-center gap-1.5 rounded-lg bg-[#b85c48] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d] disabled:cursor-not-allowed disabled:opacity-60">
+            ${svgIcon('mail', 'h-4 w-4')} Gửi tin nhắn
+          </button>
+          <p id="admin-msg-status" class="hidden text-xs"></p>
+        </div>
+      </form>
+
+      <div id="admin-msg-list" class="mt-5 border-t border-stone-200 pt-4 dark:border-white/10">
+        <p class="text-xs text-stone-400">Đang tải lịch sử...</p>
+      </div>
+    </div>`;
+
+  document.getElementById('admin-message-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const subjectInput = document.getElementById('admin-msg-subject');
+    const contentInput = document.getElementById('admin-msg-content');
+    const submitBtn = document.getElementById('admin-msg-submit');
+    const subject = (subjectInput?.value || '').trim();
+    const content = (contentInput?.value || '').trim();
+    if (!subject || !content) {
+      setMsg('admin-msg-status', 'Vui lòng nhập đủ Tiêu đề và Nội dung.', true);
+      return;
+    }
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Đang gửi…'; }
+    try {
+      const { message, error } = await createAdminMessage({
+        sender_id: user.id,
+        sender_name: senderName,
+        subject,
+        content,
+      });
+      if (error) throw error;
+      if (!message) throw new Error('Không lưu được tin nhắn.');
+
+      // Chuông thông báo: báo cho mọi tài khoản Admin (role = 'admin')
+      await notifyAdminUsers({
+        title: `Tin nhắn mới từ tác giả: ${senderName || 'Thành viên'}`,
+        message: subject,
+        story_id: null,
+        excludeUserId: user.id,
+      });
+
+      if (subjectInput) subjectInput.value = '';
+      if (contentInput) contentInput.value = '';
+      setMsg('admin-msg-status', 'Đã gửi tin nhắn cho Admin.', false);
+      await loadMyAdminMessages(user.id);
+    } catch (err) {
+      console.warn('[profile] Gửi tin nhắn cho Admin thất bại:', err);
+      setMsg('admin-msg-status', `Lỗi gửi tin nhắn: ${err?.message || err}`, true);
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = `${svgIcon('mail', 'h-4 w-4')} Gửi tin nhắn`;
+      }
+    }
+  });
+
+  loadMyAdminMessages(user.id);
+}
+
 function renderMessage(message, isError = false) {
   els.detail.innerHTML =
     `<p class="py-16 text-center ${isError ? 'text-red-600' : 'text-stone-500 dark:text-stone-400'}">${escapeHtml(message)}</p>`;
@@ -294,6 +427,7 @@ async function init() {
   }
 
   render(profile, user);
+  renderAdminMailbox(profile, user);
 }
 
 init();
