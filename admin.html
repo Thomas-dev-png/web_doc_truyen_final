@@ -410,6 +410,16 @@
           </div>
         </div>
         <div>
+          <label for="story-type" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Định dạng truyện</label>
+          <select id="story-type"
+                  class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
+                         focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40
+                         dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100">
+            <option value="novel">Truyện chữ truyền thống (novel)</option>
+            <option value="chat">Truyện Chat hội thoại (chat)</option>
+          </select>
+        </div>
+        <div>
           <label for="story-tags" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Tags (tối đa 6)</label>
           <input id="story-tags" placeholder="Nhập tag, bấm Enter hoặc dấu phẩy để thêm"
                  class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
@@ -557,6 +567,60 @@
                            placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/30
                            dark:border-white/10 dark:bg-[#1c1c1c] dark:text-stone-100"></textarea>
           <div id="chapter-preview" class="hidden h-full min-h-[52vh] overflow-y-auto rounded-2xl border border-stone-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c] sm:p-8"></div>
+
+          <!-- Trình soạn thảo Chat Builder (chỉ hiện khi truyện có story_type = chat) -->
+          <div id="chat-builder" class="hidden w-full space-y-4">
+            <section class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+              <h4 class="text-sm font-semibold text-stone-900 dark:text-white">Quản lý nhân vật (Cast)</h4>
+              <div id="chat-cast-list" class="mt-2 space-y-1.5"></div>
+              <div class="mt-3 flex flex-wrap items-center gap-2">
+                <input id="chat-cast-name" type="text" maxlength="60" placeholder="Tên nhân vật mới"
+                       class="min-w-[10rem] flex-1 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100" />
+                <select id="chat-cast-side" aria-label="Vị trí bong bóng"
+                        class="rounded-lg border border-stone-300 bg-white px-2 py-2 text-sm text-stone-800 focus:border-[#b85c48] focus:outline-none dark:border-white/10 dark:bg-white/5 dark:text-stone-100">
+                  <option value="left">Trái</option>
+                  <option value="right">Phải</option>
+                </select>
+                <input id="chat-cast-color" type="color" value="#b85c48" aria-label="Màu nền bong bóng"
+                       class="h-9 w-12 cursor-pointer rounded-lg border border-stone-300 bg-white p-0.5 dark:border-white/10 dark:bg-white/5" />
+                <div id="chat-cast-palette" class="flex items-center gap-1">
+                  <button type="button" data-chat-color="#b85c48" title="Đồng trầm" aria-label="Màu đồng trầm" class="h-6 w-6 rounded-full ring-1 ring-black/10" style="background:#b85c48"></button>
+                  <button type="button" data-chat-color="#f59e0b" title="Vàng kim" aria-label="Màu vàng kim" class="h-6 w-6 rounded-full ring-1 ring-black/10" style="background:#f59e0b"></button>
+                  <button type="button" data-chat-color="#3b82f6" title="Xanh dương" aria-label="Màu xanh dương" class="h-6 w-6 rounded-full ring-1 ring-black/10" style="background:#3b82f6"></button>
+                  <button type="button" data-chat-color="#10b981" title="Xanh ngọc" aria-label="Màu xanh ngọc" class="h-6 w-6 rounded-full ring-1 ring-black/10" style="background:#10b981"></button>
+                  <button type="button" data-chat-color="#8b5cf6" title="Tím" aria-label="Màu tím" class="h-6 w-6 rounded-full ring-1 ring-black/10" style="background:#8b5cf6"></button>
+                  <button type="button" data-chat-color="#ec4899" title="Hồng" aria-label="Màu hồng" class="h-6 w-6 rounded-full ring-1 ring-black/10" style="background:#ec4899"></button>
+                  <button type="button" data-chat-color="#14b8a6" title="Ngọc lam" aria-label="Màu ngọc lam" class="h-6 w-6 rounded-full ring-1 ring-black/10" style="background:#14b8a6"></button>
+                  <button type="button" data-chat-color="#f43f5e" title="Đỏ hồng" aria-label="Màu đỏ hồng" class="h-6 w-6 rounded-full ring-1 ring-black/10" style="background:#f43f5e"></button>
+                </div>
+                <button type="button" id="chat-cast-add"
+                        class="rounded-lg bg-[#b85c48] px-3.5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d] disabled:cursor-not-allowed disabled:opacity-60">
+                  Thêm nhân vật
+                </button>
+              </div>
+            </section>
+
+            <section>
+              <h4 class="text-sm font-semibold text-stone-900 dark:text-white">Danh sách thoại</h4>
+              <p id="chat-empty" class="mt-2 hidden rounded-xl border border-dashed border-stone-300 p-4 text-center text-xs text-stone-400 dark:border-white/15">Chưa có tin nhắn nào. Chọn nhân vật phía dưới và nhập lời thoại đầu tiên.</p>
+              <div id="chat-messages-list" class="mt-2 space-y-2.5"></div>
+            </section>
+
+            <div class="rounded-2xl border border-stone-200 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+              <p class="text-xs font-semibold uppercase tracking-wide text-stone-400">Nhập thoại nhanh</p>
+              <div id="chat-speakers" class="mt-2 flex flex-wrap gap-1.5"></div>
+              <div class="mt-2.5 flex gap-2">
+                <input id="chat-draft-input" type="text" maxlength="500" placeholder="Nhập lời thoại... (Enter để thêm ngay)"
+                       autocomplete="off"
+                       class="min-w-0 flex-1 rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100" />
+                <button type="button" id="chat-add-msg"
+                        class="shrink-0 rounded-lg bg-[#b85c48] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">
+                  Thêm thoại
+                </button>
+              </div>
+              <p class="mt-1.5 text-[11px] text-stone-400">Nhấn Enter để thêm ngay vào danh sách phía trên.</p>
+            </div>
+          </div>
         </div>
       </div>
 

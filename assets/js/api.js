@@ -34,7 +34,7 @@ function withTimeout(promise, label = 'Truy vấn') {
 // chỉ ẩn huy hiệu số chương.
 // ============================================================
 const STORY_COLS =
-  'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags';
+  'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags, story_type';
 
 export async function fetchStories({ search = '', genre = '', progress = '', tag = '', sort = '', page = 1, pageSize = 12, all = false } = {}) {
   const limit = all ? 60 : pageSize;
@@ -157,7 +157,7 @@ export async function fetchFirstChapters(storyIds) {
 // Nếu DB thiếu cột mở rộng (tags/created_at/updated_at) thì fallback '*
 // (vẫn bao gồm author_id của bảng stories).
 const STORY_DETAIL_COLS =
-  'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags, created_at, updated_at';
+  'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags, story_type, created_at, updated_at';
 
 export async function fetchStoryById(id) {
   try {
@@ -181,7 +181,7 @@ export async function fetchStoryById(id) {
 export async function fetchStoriesForAdmin({ authorId = null } = {}) {
   let query = supabase
     .from('stories')
-    .select('id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags')
+    .select('id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags, story_type')
     .order('title', { ascending: true });
   // Cô lập dữ liệu: tác giả thường chỉ tải truyện của chính mình
   // (RLS đã chặn, thêm điều kiện để chặt chẽ ở phía client nữa).
@@ -226,7 +226,7 @@ function isProgressCheckError(error) {
 
 export async function createStory({
   title, description, cover_url, status = 'published',
-  author_name = '', genre = '', progress_status = '', tags = [],
+  author_name = '', genre = '', progress_status = '', tags = [], story_type = 'novel',
 }) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { story: null, error: new Error('Chưa đăng nhập.') };
@@ -240,6 +240,7 @@ export async function createStory({
     genre: normalizeUnicode(genre).trim(),
     progress_status: normalizeProgress(progress_status),
     tags: normalizeTags(tags),
+    story_type: story_type === 'chat' ? 'chat' : 'novel',
     author_id: user.id, // RLS insert yêu cầu author_id = auth.uid()
   };
   let { data, error } = await supabase.from('stories').insert(payload)
@@ -250,6 +251,15 @@ export async function createStory({
     const retry = await supabase.from('stories').insert({ ...payload, progress_status: null })
       .select().maybeSingle();
     if (!retry.error) return { story: retry.data, error: null, warning: PROGRESS_WARNING };
+    ({ data, error } = retry);
+  }
+  if (error && /story_type/.test(error.message || '')) {
+    // DB chưa chạy sql/chat_stories.sql (thiếu cột story_type) -> retry không gửi
+    // trường này để truyện vẫn được lưu (mặc định 'novel' ở DB mới).
+    const retryPayload = { ...payload };
+    delete retryPayload.story_type;
+    const retry = await supabase.from('stories').insert(retryPayload).select().maybeSingle();
+    if (!retry.error) return { story: retry.data, error: null };
     ({ data, error } = retry);
   }
   return { story: data, error };
@@ -265,6 +275,7 @@ export async function updateStory(id, fields) {
   if ('genre' in fields) payload.genre = normalizeUnicode(fields.genre).trim();
   if ('progress_status' in fields) payload.progress_status = normalizeProgress(fields.progress_status);
   if ('tags' in fields) payload.tags = normalizeTags(fields.tags);
+  if ('story_type' in fields) payload.story_type = fields.story_type === 'chat' ? 'chat' : 'novel';
 
   let { data, error } = await supabase
     .from('stories')
@@ -272,6 +283,14 @@ export async function updateStory(id, fields) {
     .eq('id', id)
     .select()
     .maybeSingle();
+  if (error && payload.story_type && /story_type/.test(error.message || '')) {
+    // DB chưa có cột story_type -> retry không gửi trường này
+    const retryPayload = { ...payload };
+    delete retryPayload.story_type;
+    const retry = await supabase.from('stories').update(retryPayload).eq('id', id).select().maybeSingle();
+    if (!retry.error) return { story: retry.data, error: null };
+    ({ data, error } = retry);
+  }
   if (payload.progress_status && isProgressCheckError(error)) {
     const retry = await supabase
       .from('stories')
@@ -365,6 +384,72 @@ export async function updateChapter(id, fields) {
 
 export async function deleteChapter(id) {
   const { error } = await supabase.from('chapters').delete().eq('id', id);
+  return { error };
+}
+
+// ============================================================
+// TRUYỆN CHAT — dàn nhân vật (public.story_characters, sql/chat_stories.sql)
+// ============================================================
+
+const CHARACTER_COLS = 'id, story_id, name, side, color, sort_order, created_at';
+
+function normalizeCharacterSide(side) {
+  return side === 'right' ? 'right' : 'left';
+}
+
+function normalizeCharacterColor(color) {
+  const value = String(color || '').trim();
+  return /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#b85c48';
+}
+
+// Dàn nhân vật của một truyện chat (theo thứ tự tạo).
+export async function fetchStoryCharacters(storyId) {
+  try {
+    const { data, error } = await withTimeout(
+      supabase.from('story_characters').select(CHARACTER_COLS)
+        .eq('story_id', storyId)
+        .order('sort_order', { ascending: true })
+        .order('created_at', { ascending: true }),
+      'Tải dàn nhân vật',
+    );
+    return { characters: data ?? [], error };
+  } catch (e) {
+    return { characters: [], error: e };
+  }
+}
+
+export async function createStoryCharacter({ story_id, name, side = 'left', color = '#b85c48', sort_order = 0 }) {
+  const { data, error } = await supabase
+    .from('story_characters')
+    .insert({
+      story_id,
+      name: normalizeUnicode(name).trim(),
+      side: normalizeCharacterSide(side),
+      color: normalizeCharacterColor(color),
+      sort_order: Number(sort_order) || 0,
+    })
+    .select()
+    .maybeSingle();
+  return { character: data, error };
+}
+
+export async function updateStoryCharacter(id, fields = {}) {
+  const payload = {};
+  if ('name' in fields) payload.name = normalizeUnicode(fields.name).trim();
+  if ('side' in fields) payload.side = normalizeCharacterSide(fields.side);
+  if ('color' in fields) payload.color = normalizeCharacterColor(fields.color);
+  if ('sort_order' in fields) payload.sort_order = Number(fields.sort_order) || 0;
+  const { data, error } = await supabase
+    .from('story_characters')
+    .update(payload)
+    .eq('id', id)
+    .select()
+    .maybeSingle();
+  return { character: data, error };
+}
+
+export async function deleteStoryCharacter(id) {
+  const { error } = await supabase.from('story_characters').delete().eq('id', id);
   return { error };
 }
 

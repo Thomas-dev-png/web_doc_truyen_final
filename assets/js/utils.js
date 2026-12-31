@@ -99,6 +99,9 @@ const ICON_PATHS = {
   history: '<path d="M21 12a9 9 0 1 1-9-9"/><path d="M3 3v5h5"/><path d="M12 7v5l3.5 2"/>',
   trash: '<path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/>',
   bell: '<path d="M18 8a6 6 0 1 0-12 0c0 6-3 7-3 7h18s-3-1-3-7"/><path d="M13.5 20a2 2 0 0 1-3 0"/>',
+  message: '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>',
+  arrowDown: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
   megaphone: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
   filter: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
   lock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/>',
@@ -291,6 +294,67 @@ export function updateSeoMeta({ title, description, image, url, type } = {}) {
       canonical.setAttribute('href', url);
     }
   } catch { /* SEO là phần tăng cường — không chặn trang chính */ }
+}
+
+// ============================================================
+// TRUYỆN CHAT — parse/serialize nội dung hội thoại (chapters.content JSON)
+// Định dạng: mảng [{ id, type:'dialogue'|'narrator'|'system', character_id, text }]
+// ============================================================
+
+export function makeChatMessageId() {
+  try {
+    if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  } catch { /* môi trường cũ */ }
+  return `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// Parse chapters.content: JSON array hợp lệ -> mảng message đã chuẩn hoá;
+// không phải JSON (chương văn xuôi) -> [].
+export function parseChatContent(content) {
+  try {
+    const parsed = typeof content === 'string' ? JSON.parse(content) : content;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((m) => m && typeof m === 'object' && typeof m.text === 'string')
+      .map((m) => ({
+        id: m.id || makeChatMessageId(),
+        type: ['dialogue', 'narrator', 'system'].includes(m.type) ? m.type : 'dialogue',
+        character_id: m.character_id || null,
+        text: m.text,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+// Serialize danh sách thoại -> chuỗi JSON lưu chapters.content (bỏ tin rỗng).
+export function serializeChatContent(messages) {
+  const list = (messages ?? [])
+    .map((m) => ({
+      id: m.id || makeChatMessageId(),
+      type: ['dialogue', 'narrator', 'system'].includes(m.type) ? m.type : 'dialogue',
+      character_id: m.type === 'dialogue' ? (m.character_id || null) : null,
+      text: String(m.text ?? '').trim(),
+    }))
+    .filter((m) => m.text.length > 0);
+  return JSON.stringify(list);
+}
+
+// Chuyển mảng thoại thành văn bản đọc tự nhiên cho Audio TTS:
+// thoại nhân vật -> "[Tên nhân vật]: [Lời thoại]", dẫn chuyện/hệ thống -> nguyên văn.
+export function chatMessagesToText(messages, charactersById) {
+  return (messages ?? [])
+    .map((m) => {
+      const text = String(m.text ?? '').trim();
+      if (!text) return '';
+      if (m.type === 'dialogue') {
+        const name = charactersById?.get?.(m.character_id)?.name || 'Nhân vật';
+        return `${name}: ${text}`;
+      }
+      return text;
+    })
+    .filter(Boolean)
+    .join('\n');
 }
 
 // ============================================================
