@@ -25,7 +25,7 @@ import {
 const PAGE_SIZE = 12;
 const SHELF_LIMIT = 4; // mỗi tab tủ sách hiển thị tối đa số thẻ để giữ gọn dọc
 
-const state = { search: '', genre: '', progress: '', sort: 'updated', page: 1, tag: '', ratings: {}, leaderboard: null, shelfTab: 'reading' };
+const state = { search: '', genre: '', progress: '', format: 'all', sort: 'updated', page: 1, tag: '', ratings: {}, leaderboard: null, shelfTab: 'reading' };
 
 // Chuẩn hóa tag: trim + chữ thường — so sánh không phân biệt hoa/thường (Cool-writer == cool-writer)
 function normTag(t) { return String(t ?? '').trim().toLowerCase(); }
@@ -42,6 +42,7 @@ function cacheEls() {
     meta: document.getElementById('result-meta'),
     genreFilter: document.getElementById('genre-filter'),
     statusFilter: document.getElementById('status-filter'),
+    formatFilter: document.getElementById('format-filter'),
     sortSelect: document.getElementById('sort-select'),
     clearFilters: document.getElementById('clear-filters'),
     leaderboardTabs: document.getElementById('leaderboard-tabs'),
@@ -57,7 +58,7 @@ function cacheEls() {
 
 // ------------------------- Render card ngang -------------------------
 
-function coverHtml(story) {
+function coverHtml(story, showBadge = true) {
   const initial = escapeHtml((story.title || 'T').trim().charAt(0).toUpperCase() || 'T');
   const fallback = `
     <div class="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-gradient-to-br from-stone-100 to-stone-200 text-stone-400 dark:from-white/10 dark:to-white/5">
@@ -69,7 +70,8 @@ function coverHtml(story) {
            class="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105"
            onerror="this.classList.add('hidden');" />`
     : '';
-  return `${fallback}${img}`;
+  const chatBadge = showBadge && story.story_type === 'chat' ? `<span class="absolute left-2 top-2 z-10 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide text-[#251300] shadow-md">${svgIcon('message', 'h-3 w-3')} Truyện Chat</span>` : '';
+  return `${fallback}${img}${chatBadge}`;
 }
 
 function progressPill(story) {
@@ -84,7 +86,7 @@ function cardActions(story, firstChapter) {
   const audioHref = hasChapter ? readUrl(story.id, firstChapter.id) + '&autoplay=1' : storyUrl(story.id);
   return `
     <a href="${primaryHref}"
-       class="inline-flex items-center gap-1.5 rounded-lg bg-[#b85c48] px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_4px_14px_rgba(184,92,72,0.45)] ring-1 ring-white/15 transition hover:bg-[#a04f3d]">${svgIcon('play', 'h-3 w-3 translate-x-[1px]')} ${hasChapter ? 'Đọc ngay' : 'Xem chi tiết'}</a>
+       class="inline-flex items-center gap-1.5 rounded-lg bg-[#b85c48] px-3.5 py-1.5 text-xs font-semibold text-white shadow-[0_4px_14px_rgba(184,92,72,0.45)] ring-1 ring-white/15 transition hover:bg-[#a04f3d]">${story.story_type === 'chat' && hasChapter ? svgIcon('message', 'h-3 w-3') : svgIcon('play', 'h-3 w-3 translate-x-[1px]')} ${hasChapter ? (story.story_type === 'chat' ? 'Đọc Chat ngay' : 'Đọc ngay') : 'Xem chi tiết'}</a>
     <a href="${audioHref}" title="Nghe Audio" aria-label="Nghe Audio"
        class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-300 text-stone-600 transition hover:bg-stone-100 hover:text-[#b85c48] dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5 dark:hover:text-[#f59e0b]">${svgIcon('headphones', 'h-3.5 w-3.5')}</a>`;
 }
@@ -94,7 +96,7 @@ function renderCard(story, firstChapter) {
     `<span class="inline-flex items-center gap-1">${svgIcon('pen', 'h-3.5 w-3.5')} ${escapeHtml(story.author_name || 'Đang cập nhật')}</span>`,
     story.genre ? `<span class="inline-flex items-center gap-1">${svgIcon('tag', 'h-3.5 w-3.5')} ${escapeHtml(story.genre)}</span>` : '',
     progressPill(story),
-    story.story_type === 'chat' ? `<span class="inline-flex items-center gap-1 rounded-full bg-[#b85c48]/10 px-2 py-0.5 text-[10px] font-semibold text-[#b85c48] dark:bg-[#b85c48]/15 dark:text-[#e08a73]">${svgIcon('message', 'h-3 w-3')} Chat</span>` : '',
+    story.story_type === 'chat' ? `<span class="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] text-amber-300 border border-amber-400/50 font-semibold">${svgIcon('message', 'h-3 w-3')} Truyện Chat</span>` : '',
   ].filter(Boolean).join('<span class="opacity-40">·</span>');
 
   const meta2 = [
@@ -165,7 +167,7 @@ function renderMeta(count, shown) {
 
 // Nút "Xóa bộ lọc" chỉ hiện khi có ít nhất 1 điều kiện lọc/sắp xếp đang bật
 function renderClearButton() {
-  const active = !!(state.search.trim() || state.genre || state.progress || state.tag || state.sort !== 'updated');
+  const active = !!(state.search.trim() || state.genre || state.progress || state.format !== 'all' || state.tag || state.sort !== 'updated');
   els.clearFilters?.classList.toggle('hidden', !active);
 }
 
@@ -466,6 +468,7 @@ async function loadStories() {
       search: state.search,
       genre: state.genre,
       progress: state.progress,
+      story_type: state.format && state.format !== 'all' ? state.format : '',
       sort: state.sort,
       tag: state.tag,
       page: state.page,
@@ -479,7 +482,7 @@ async function loadStories() {
   }
   if (seq !== requestSeq) return; // đã có request mới hơn
 
-  const { stories, count, error } = result;
+  let { stories, count, error } = result;
   if (error) {
     renderError(error.message);
     return;
@@ -490,6 +493,11 @@ async function loadStories() {
   if (state.tag) {
     const want = normTag(state.tag);
     stories = (stories || []).filter((st) => Array.isArray(st.tags) && st.tags.some((t) => normTag(t) === want));
+  }
+
+  // Lọc định dạng (#73), phủ thêm server-side: truyện thiếu story_type coi như 'novel'
+  if (state.format && state.format !== 'all') {
+    stories = (stories || []).filter((st) => (st.story_type === 'chat' ? 'chat' : 'novel') === state.format);
   }
 
   let sorted = mergeRatings(stories);
@@ -566,7 +574,7 @@ function leaderboardItemHtml(story, rank, metricHtml) {
   return `
     <a href="${storyUrl(story.id)}" class="flex items-center gap-3 rounded-2xl border border-stone-200 bg-white p-3 shadow-sm transition hover:border-[#b85c48]/40 hover:shadow-md dark:border-white/10 dark:bg-[#1c1c1c]">
       <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${leaderboardRankClass(rank)}">${rank}</span>
-      <span class="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">${coverHtml(story)}</span>
+      <span class="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">${coverHtml(story, false)}</span>
       <span class="min-w-0 flex-1">
         <span class="block truncate font-semibold text-stone-900 transition hover:text-[#b85c48] dark:text-white">${escapeHtml(story.title || 'Truyện')}</span>
         <span class="mt-0.5 block truncate text-xs text-stone-500 dark:text-stone-400">${escapeHtml(story.author_name || 'Đang cập nhật')}</span>
@@ -658,6 +666,28 @@ function renderStatusFilter() {
   });
 }
 
+// Bộ lọc định dạng (#73): Tất cả định dạng / Truyện chữ / Truyện Chat — nút bật dùng hổ phách
+function renderFormatFilter() {
+  if (!els.formatFilter) return;
+  els.formatFilter.querySelectorAll('button[data-format]').forEach((btn) => {
+    const on = (btn.dataset.format || 'all') === (state.format || 'all');
+    btn.classList.toggle('border-amber-400', on);
+    btn.classList.toggle('bg-amber-500', on);
+    btn.classList.toggle('text-white', on);
+    btn.classList.toggle('font-semibold', on);
+    btn.classList.toggle('text-stone-600', !on);
+    btn.classList.toggle('dark:text-stone-300', !on);
+  });
+}
+
+function setFormat(format) {
+  state.format = ['novel', 'chat'].includes(format) ? format : 'all';
+  state.page = 1;
+  syncUrl();
+  renderFormatFilter();
+  loadStories();
+}
+
 
 // Đồng bộ URL (search/genre/status/sort) để chia sẻ / F5 giữ đúng bộ lọc
 function syncUrl() {
@@ -666,6 +696,7 @@ function syncUrl() {
   if (state.genre) q.set('genre', state.genre); else q.delete('genre');
   if (state.tag) q.set('tag', state.tag); else q.delete('tag');
   if (state.progress) q.set('status', state.progress); else q.delete('status');
+  if (state.format && state.format !== 'all') q.set('format', state.format); else q.delete('format');
   if (state.sort && state.sort !== 'updated') q.set('sort', state.sort); else q.delete('sort');
   const qs = q.toString();
   history.replaceState(null, '', 'index.html' + (qs ? `?${qs}` : ''));
@@ -694,11 +725,13 @@ function clearFilters() {
   state.tag = '';
   state.genre = '';
   state.progress = '';
+  state.format = 'all';
   state.sort = 'updated';
   state.page = 1;
   syncUrl();
   renderGenreChips();
   renderStatusFilter();
+  renderFormatFilter();
   if (els.sortSelect) els.sortSelect.value = 'updated';
   loadStories();
 }
@@ -802,6 +835,13 @@ function bindEvents() {
     setStatus(btn.dataset.status || '');
   });
 
+  // Bộ lọc định dạng (#73): Tất cả định dạng / Truyện chữ / Truyện Chat
+  els.formatFilter?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-format]');
+    if (!btn) return;
+    setFormat(btn.dataset.format || 'all');
+  });
+
   els.sortSelect?.addEventListener('change', (e) => {
     setSort(e.target.value);
   });
@@ -842,6 +882,8 @@ async function init() {
   if (GENRES.includes(urlGenre)) state.genre = urlGenre;
   const urlStatus = urlParams.get('status') || '';
   if (['ongoing', 'completed', 'paused'].includes(urlStatus)) state.progress = urlStatus;
+  const urlFormat = urlParams.get('format') || '';
+  if (['novel', 'chat'].includes(urlFormat)) state.format = urlFormat;
   const urlSort = urlParams.get('sort') || '';
   if (['updated', 'views', 'rating', 'chapters'].includes(urlSort)) state.sort = urlSort;
   loadTagFromUrl();
@@ -868,6 +910,7 @@ async function init() {
   if (els.sortSelect) els.sortSelect.value = state.sort;
   renderGenreChips();
   renderStatusFilter();
+  renderFormatFilter();
   renderShelf();
 
   // Tết Đinh Mùi 2027: băng rôn chúc mừng

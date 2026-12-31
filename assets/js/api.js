@@ -36,12 +36,12 @@ function withTimeout(promise, label = 'Truy vấn') {
 const STORY_COLS =
   'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags, story_type';
 
-export async function fetchStories({ search = '', genre = '', progress = '', tag = '', sort = '', page = 1, pageSize = 12, all = false } = {}) {
+export async function fetchStories({ search = '', genre = '', progress = '', tag = '', story_type = '', sort = '', page = 1, pageSize = 12, all = false } = {}) {
   const limit = all ? 60 : pageSize;
   const from = (page - 1) * limit;
   const to = from + limit - 1;
 
-  const buildQuery = (cols) => {
+  const buildQuery = (cols, useType = true) => {
     let query = supabase.from('stories').select(cols, { count: 'exact' }).eq('status', 'published');
 
     const keyword = search.trim();
@@ -54,6 +54,9 @@ export async function fetchStories({ search = '', genre = '', progress = '', tag
 
     // Trạng thái tiến độ: ongoing / completed / paused (giá trị enum tiếng Anh)
     if (progress) query = query.in('progress_status', [progress]);
+
+    // Lọc theo định dạng truyện (#73): 'novel' (truyện chữ) / 'chat' (hội thoại)
+    if (useType && story_type) query = query.eq('story_type', story_type === 'chat' ? 'chat' : 'novel');
 
     // Lọc theo tag tự do (TEXT[]): PostgREST over — chỉ lọc khi có tag
     // hợp lệ (đã trim, loại ký tự đặc biệt nguy hiểm).
@@ -89,6 +92,15 @@ export async function fetchStories({ search = '', genre = '', progress = '', tag
   if (error) {
     try {
       ({ data, error, count } = await withTimeout(buildQuery(STORY_COLS), 'Tải danh sách truyện'));
+    } catch (e) {
+      return { stories: [], count: 0, error: e };
+    }
+  }
+  if (error && /story_type/.test(error.message || '')) {
+    // DB chưa có cột story_type (chưa chạy sql/chat_stories.sql) -> thử lại
+    // KHÔNG lọc định dạng để danh sách vẫn hoạt động (mọi truyện coi như 'novel').
+    try {
+      ({ data, error, count } = await withTimeout(buildQuery(STORY_COLS, false), 'Tải danh sách truyện'));
     } catch (e) {
       return { stories: [], count: 0, error: e };
     }
