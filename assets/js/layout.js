@@ -13,7 +13,7 @@
 import { getCurrentUser, onAuthStateChange, signOut } from './auth.js';
 import {
   fetchMyProfile, recordVisitLog, fetchSiteBanner,
-  fetchNotifications, markNotificationRead, markAllNotificationsRead,
+  fetchNotifications, markNotificationRead, markAllNotificationsRead, deleteNotification, deleteAllNotifications,
   createAdminMessage, notifyAdminUsers, fetchAllAdminMessages,
 } from './api.js';
 import { escapeHtml, svgIcon, avatarHtml, formatUserIdentity, timeAgo } from './utils.js';
@@ -350,6 +350,8 @@ function ensureNotifPopover() {
             ${svgIcon('bell', 'h-4 w-4 text-[#b85c48]')} Thông báo
           </p>
           <span class="flex items-center gap-1">
+            <button type="button" id="notif-delete-all" title="Xóa toàn bộ thông báo"
+                    class="text-xs font-medium text-red-500 transition hover:underline dark:text-red-400">Xóa tất cả</button>
             <button type="button" id="notif-mark-all"
                     class="text-xs font-medium text-[#b85c48] transition hover:underline dark:text-amber-400">Đánh dấu tất cả đã đọc</button>
             <button type="button" id="notif-close" aria-label="Đóng thông báo" title="Đóng thông báo"
@@ -438,16 +440,22 @@ function renderNotifList() {
     const unreadCls = n.is_read ? '' : 'bg-[#b85c48]/5';
     const unreadDot = n.is_read ? '' : '<span class="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#b85c48]"></span>';
     return `
-      <a href="${link}" data-notif-id="${escapeHtml(n.id)}" data-notif-story="${escapeHtml(n.story_id || '')}"
-         data-notif-href="${escapeHtml(link)}"
-         class="flex items-start gap-2.5 px-4 py-3 transition hover:bg-stone-50 dark:hover:bg-white/5 ${unreadCls}">
-        <span class="mt-0.5 inline-flex shrink-0">${notifTypeIcon(n)}</span>
-        <div class="min-w-0 flex-1">
-          <p class="flex items-center gap-1.5 text-sm font-medium text-stone-800 dark:text-stone-100">${unreadDot}${escapeHtml(n.title)}</p>
-          <p class="mt-0.5 line-clamp-2 text-xs text-stone-500 dark:text-stone-400">${escapeHtml(n.message)}</p>
-          <p class="mt-0.5 text-[10px] text-stone-400">${escapeHtml(timeAgo(n.created_at))}</p>
-        </div>
-      </a>`;
+      <div class="relative">
+        <a href="${link}" data-notif-id="${escapeHtml(n.id)}" data-notif-story="${escapeHtml(n.story_id || '')}"
+           data-notif-href="${escapeHtml(link)}"
+           class="flex items-start gap-2.5 py-3 pl-4 pr-11 transition hover:bg-stone-50 dark:hover:bg-white/5 ${unreadCls}">
+          <span class="mt-0.5 inline-flex shrink-0">${notifTypeIcon(n)}</span>
+          <div class="min-w-0 flex-1">
+            <p class="flex items-center gap-1.5 text-sm font-medium text-stone-800 dark:text-stone-100">${unreadDot}${escapeHtml(n.title)}</p>
+            <p class="mt-0.5 line-clamp-2 text-xs text-stone-500 dark:text-stone-400">${escapeHtml(n.message)}</p>
+            <p class="mt-0.5 text-[10px] text-stone-400">${escapeHtml(timeAgo(n.created_at))}</p>
+          </div>
+        </a>
+        <button type="button" data-notif-delete="${escapeHtml(n.id)}" aria-label="Xóa thông báo này" title="Xóa thông báo này"
+                class="absolute right-2 top-2 z-10 inline-flex h-7 w-7 items-center justify-center rounded-full text-stone-300 opacity-70 transition hover:bg-red-50 hover:text-red-500 dark:text-stone-500 dark:opacity-60 dark:hover:bg-red-950 dark:hover:text-red-400">
+          ${svgIcon('trash', 'h-3.5 w-3.5')}
+        </button>
+      </div>`;
   }).join('');
 }
 
@@ -524,6 +532,24 @@ export function wireNotifPopover() {
   });
 
   document.getElementById('notif-list')?.addEventListener('click', async (e) => {
+    // Nút thùng rác (#75): xóa lẻ thông báo ngay, không điều hướng
+    const delBtn = e.target.closest('button[data-notif-delete]');
+    if (delBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const delId = delBtn.dataset.notifDelete;
+      const { error } = await deleteNotification(delId, notifUserId);
+      if (error) {
+        console.warn('[notifications] Xóa thông báo lỗi:', error);
+        refreshNotifications();
+        return;
+      }
+      notifList = notifList.filter((n) => n.id !== delId);
+      notifUnread = notifList.filter((n) => n.is_read === false).length;
+      renderNotifBell();
+      renderNotifList();
+      return;
+    }
     const item = e.target.closest('a[data-notif-id]');
     if (!item) return;
     // Đánh dấu đã đọc trước khi chuyển trang
@@ -542,6 +568,22 @@ export function wireNotifPopover() {
     if (!notifUserId) return;
     await markAllNotificationsRead(notifUserId);
     await refreshNotifications();
+  });
+
+  // Nút "Xóa tất cả" (#75): xác nhận nhanh bằng confirm() rồi xóa sạch hộp Chuông
+  document.getElementById('notif-delete-all')?.addEventListener('click', async () => {
+    if (!notifUserId) return;
+    if (!window.confirm('Xóa toàn bộ thông báo? Thao tác không hoàn tác được.')) return;
+    const { error } = await deleteAllNotifications(notifUserId);
+    if (error) {
+      console.warn('[notifications] Xóa tất cả thông báo lỗi:', error);
+      refreshNotifications();
+      return;
+    }
+    notifList = [];
+    notifUnread = 0;
+    renderNotifBell();
+    renderNotifList();
   });
 }
 
