@@ -138,6 +138,37 @@ export async function fetchStoryRatingsSummary() {
   }
 }
 
+// Lấy chương MỚI NHẤT của mỗi truyện (dải "Mới Lên Sóng" + huy hiệu
+// CHƯƠNG MỚI trên Trang chủ, #80): 1 query các chương của cụm truyện,
+// mỗi story_id giữ chương có created_at lớn nhất (hòa thì số chương cao
+// hơn). Lỗi -> map rỗng, không chặn trang.
+export async function fetchLatestChaptersBatch(storyIds) {
+  const map = {};
+  if (!storyIds?.length) return { map, error: null };
+  try {
+    const { data, error } = await withTimeout(
+      supabase.from('chapters')
+        .select('story_id, id, chapter_number, title, created_at')
+        .in('story_id', storyIds)
+        .order('created_at', { ascending: false })
+        .limit(1000),
+      'Tải chương mới nhất',
+    );
+    if (error) return { map, error };
+    for (const ch of data ?? []) {
+      const cur = map[ch.story_id];
+      const t = new Date(ch.created_at || 0).getTime() || 0;
+      const ct = cur ? (new Date(cur.created_at || 0).getTime() || 0) : -1;
+      if (!cur || t > ct || (t === ct && (ch.chapter_number || 0) > (cur.chapter_number || 0))) {
+        map[ch.story_id] = ch;
+      }
+    }
+    return { map, error: null };
+  } catch (e) {
+    return { map, error: e };
+  }
+}
+
 // Lấy chương đầu tiên của mỗi truyện trong 1 trang chủ (để nút "Đọc ngay")
 export async function fetchFirstChapters(storyIds) {
   if (!storyIds?.length) return { map: {}, error: null };

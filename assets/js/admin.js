@@ -1366,11 +1366,12 @@ els.storyForm.addEventListener('submit', async (e) => {
   if (warning) toast(warning);
   closeModal('story-modal');
   toast(id ? 'Đã cập nhật truyện.' : 'Đã thêm truyện.');
-  // Truyện mới đăng: báo Chuông cho các Admin khác (không tự thông báo)
-  if (!id) {
+  // Truyện mới đăng: báo Chuông Admin khi tác giả thường tạo truyện (#80;
+  // Admin tự tạo thì bỏ qua, excludeUserId tránh tự thông báo chính mình)
+  if (!id && !state.isAdmin) {
     const newTitle = savedStory?.title || fields.title;
     await notifyAdminUsers({
-      title: `Truyện mới: ${newTitle}`,
+      title: 'Tác phẩm mới trên Tài Văn Các',
       message: `Tác giả ${fields.author_name || 'mới'} vừa đăng truyện "${newTitle}".`,
       story_id: savedStory?.id || null,
       excludeUserId: state.userId,
@@ -2394,6 +2395,17 @@ els.chapterForm.addEventListener('submit', async (e) => {
   // Chỉ gửi thông báo khi tạo chương MỚI (không tính lúc sửa chương cũ)
   if (!id) {
     await notifyFollowersNewChapter(state.currentStory, chapter, fields.chapter_number);
+    // Báo Chuông Admin khi tác giả thường đăng chương mới (#80): Admin bấm
+    // vào thông báo theo story_id sẽ mở trang truyện (nội dung nêu rõ
+    // số/tên chương mới)
+    if (!state.isAdmin) {
+      await notifyAdminUsers({
+        title: 'Chương mới vừa lên sóng',
+        message: `Tác giả ${state.currentStory?.author_name || 'mới'} vừa đăng Chương ${fields.chapter_number}${fields.title?.trim() ? ` · ${fields.title.trim()}` : ''} truyện "${state.currentStory?.title || ''}".`,
+        story_id: state.currentStory?.id || null,
+        excludeUserId: state.userId,
+      });
+    }
   }
   clearChapterDraft();
   closeModal('chapter-modal');
