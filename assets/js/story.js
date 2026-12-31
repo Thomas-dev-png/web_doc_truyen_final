@@ -23,7 +23,7 @@ import {
 import {
   escapeHtml, readUrl, formatViews, timeAgo, progressInfo, toProgressValue, formatDate, svgIcon,
   isFollowed, toggleFollow, isNominated, toggleNominated, getProgressFor,
-  avatarHtml, formatUserIdentity,
+  avatarHtml, formatUserIdentity, updateSeoMeta, seoDescriptionText,
 } from './utils.js';
 
 const params = new URLSearchParams(location.search);
@@ -949,6 +949,14 @@ async function init() {
   if (!story) { renderMessage('Không tìm thấy truyện.', true); return; }
 
   storyData.story = story;
+  // SEO động: title/meta/OG theo đúng truyện vừa tải (ảnh bìa thật)
+  updateSeoMeta({
+    title: `${story.title} — Tài Văn Các`,
+    description: seoDescriptionText(story.description, `Đọc "${story.title}" trên Tài Văn Các — truyện chữ trực tuyến miễn phí.`),
+    image: story.cover_url || '',
+    url: `https://taivancac.pages.dev/story.html?id=${encodeURIComponent(story.id || storyId)}`,
+    type: 'book',
+  });
   storyData.chapters = [];
   storyData.firstChapterId = null;
   updateChapterSortButtons();

@@ -8,7 +8,7 @@
 
 import { mountHeader, mountFooter } from './layout.js';
 import { fetchChapterById, fetchChapterList, fetchStoryById, incrementStoryViews } from './api.js';
-import { escapeHtml, storyUrl, readUrl, saveProgress, svgIcon, richTextToHtml, stripRichMarkers, sceneBreakHtml } from './utils.js';
+import { escapeHtml, storyUrl, readUrl, saveProgress, svgIcon, richTextToHtml, stripRichMarkers, sceneBreakHtml, updateSeoMeta, seoDescriptionText } from './utils.js';
 
 const params = new URLSearchParams(location.search);
 const storyId = params.get('story');
@@ -842,6 +842,22 @@ async function init() {
   state.chapters = listError ? [] : chapters;
   state.story = storyError ? null : story;
   state.index = state.chapters.findIndex((c) => c.id === chapter.id);
+
+  // SEO động: title/meta/OG theo truyện + chương vừa tải (ảnh bìa thật)
+  {
+    const chapterLabel = chapter.title?.trim() || `Chương ${chapter.chapter_number}`;
+    const storyTitle = state.story?.title || 'Tài Văn Các';
+    updateSeoMeta({
+      title: `${storyTitle}: ${chapterLabel} — Tài Văn Các`,
+      description: seoDescriptionText(
+        state.story?.description,
+        `Đọc ${chapterLabel} truyện "${storyTitle}" trên Tài Văn Các.`,
+      ),
+      image: state.story?.cover_url || '',
+      url: `https://taivancac.pages.dev/read.html?story=${encodeURIComponent(storyId)}&chapter=${encodeURIComponent(chapterId)}`,
+      type: 'book',
+    });
+  }
 
   // Đếm lượt xem truyện: tối đa 1 lần mỗi truyện trong mỗi phiên đọc
   // (sessionStorage chặn spam F5); gọi RPC fire & forget, không chặn trang.

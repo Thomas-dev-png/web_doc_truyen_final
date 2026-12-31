@@ -235,6 +235,65 @@ export function readUrl(storyId, chapterId) {
 }
 
 // ============================================================
+// SEO — cập nhật động <title> + meta description/OG/Twitter/canonical
+// theo truyện/chương vừa tải (story.js/read.js). Thẻ chưa có trong head
+// thì tự tạo; lỗi DOM bị bỏ qua để không chặn luồng đọc truyện chính.
+// ============================================================
+
+// Chuẩn hoá văn bản mô tả xuống <= max ký tự: gỡ marker rich-text, gộp
+// khoảng trắng, cắt bằng dấu …; rỗng thì dùng fallback.
+export function seoDescriptionText(value, fallback = '', max = 160) {
+  const text = String(value ?? '').replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
+  const source = text || String(fallback ?? '').replace(/\s+/g, ' ').trim();
+  if (source.length <= max) return source;
+  return `${source.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
+}
+
+export function updateSeoMeta({ title, description, image, url, type } = {}) {
+  try {
+    if (typeof document === 'undefined' || !document.head) return;
+    if (title) document.title = title;
+
+    let absoluteImage = image || '';
+    if (absoluteImage && !/^https?:\/\//i.test(absoluteImage) && !absoluteImage.startsWith('data:')) {
+      try { absoluteImage = new URL(absoluteImage, globalThis.location?.href || 'https://taivancac.pages.dev/').href; } catch { /* giữ nguyên */ }
+    }
+
+    const upsertMeta = (key, value, isProperty = false) => {
+      if (!value) return;
+      const attr = isProperty ? 'property' : 'name';
+      let el = document.head.querySelector(`meta[${attr}="${key}"]`);
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', value);
+    };
+
+    upsertMeta('description', description, false);
+    upsertMeta('og:title', title, true);
+    upsertMeta('og:description', description, true);
+    upsertMeta('og:image', absoluteImage, true);
+    if (type) upsertMeta('og:type', type, true);
+    upsertMeta('twitter:title', title, false);
+    upsertMeta('twitter:description', description, false);
+    upsertMeta('twitter:image', absoluteImage, false);
+
+    if (url) {
+      upsertMeta('og:url', url, true);
+      let canonical = document.head.querySelector('link[rel="canonical"]');
+      if (!canonical) {
+        canonical = document.createElement('link');
+        canonical.setAttribute('rel', 'canonical');
+        document.head.appendChild(canonical);
+      }
+      canonical.setAttribute('href', url);
+    }
+  } catch { /* SEO là phần tăng cường — không chặn trang chính */ }
+}
+
+// ============================================================
 // ẢNH BÌA — kiểm tra & nén ngay trên trình duyệt trước khi upload
 // Giới hạn đã chốt: JPG / PNG / WebP, tối đa 2MB, thu về ≤800px.
 // ============================================================
