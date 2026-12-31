@@ -241,6 +241,12 @@
           <button type="button" data-status="completed" class="rounded-full border px-3 py-1 text-xs font-medium transition text-stone-600 border-stone-300 hover:bg-stone-100 dark:text-stone-300 dark:border-white/10 dark:hover:bg-white/5">Hoàn thành</button>
           <button type="button" data-status="paused" class="rounded-full border px-3 py-1 text-xs font-medium transition text-stone-600 border-stone-300 hover:bg-stone-100 dark:text-stone-300 dark:border-white/10 dark:hover:bg-white/5">Tạm dừng</button>
         </div>
+        <!-- Lọc theo định dạng truyện (#73): Tất cả định dạng / Truyện chữ / Truyện Chat -->
+        <div class="flex flex-wrap items-center gap-1.5" id="format-filter" role="group" aria-label="Lọc theo định dạng truyện">
+          <button type="button" data-format="all" class="rounded-full border px-3 py-1 text-xs font-medium transition text-stone-600 border-stone-300 hover:bg-stone-100 dark:text-stone-300 dark:border-white/10 dark:hover:bg-white/5">Tất cả định dạng</button>
+          <button type="button" data-format="novel" class="rounded-full border px-3 py-1 text-xs font-medium transition text-stone-600 border-stone-300 hover:bg-stone-100 dark:text-stone-300 dark:border-white/10 dark:hover:bg-white/5">Truyện chữ</button>
+          <button type="button" data-format="chat" class="rounded-full border px-3 py-1 text-xs font-medium transition text-stone-600 border-stone-300 hover:bg-stone-100 dark:text-stone-300 dark:border-white/10 dark:hover:bg-white/5">Truyện Chat</button>
+        </div>
         <label class="flex items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400">
           Sắp xếp
           <select id="sort-select" aria-label="Sắp xếp danh sách"

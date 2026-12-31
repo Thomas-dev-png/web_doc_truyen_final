@@ -137,14 +137,18 @@ function coverHtml(story) {
       <span class="text-6xl font-serif font-bold opacity-70">${initial}</span>
       ${svgIcon('book', 'h-10 w-10 opacity-50')}
     </div>`;
-  if (!story.cover_url) return fallback;
+  // Huy hiệu TRUYỆN CHAT nổi góc trên-trái ảnh bìa (#73) — hiện cả khi dùng fallback
+  const chatBadge = story.story_type === 'chat'
+    ? `<span class="absolute left-2 top-2 z-10 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-[#251300] shadow-md">${svgIcon('message', 'h-3.5 w-3.5')} Truyện Chat</span>`
+    : '';
+  if (!story.cover_url) return `${fallback}${chatBadge}`;
   // Fallback TRƯỚC, ảnh SAU, cả hai absolute inset-0: ảnh luôn vẽ đè lên
   // placeholder (ảnh lỗi -> onerror ẩn ảnh để lộ fallback).
   return `
     ${fallback}
     <img src="${escapeHtml(story.cover_url)}" alt="${escapeHtml(story.title)}"
          class="absolute inset-0 h-full w-full object-cover"
-         onerror="this.classList.add('hidden');" />`;
+         onerror="this.classList.add('hidden');" />${chatBadge}`;
 }
 
 // Tag viên thuốc tình trạng kèm chấm trạng thái: hoàn thành = xanh lá trầm,
