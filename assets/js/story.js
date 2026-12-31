@@ -765,7 +765,8 @@ function mountScrollTop() {
   btn.innerHTML = svgIcon('arrowUp', 'h-4 w-4');
   btn.setAttribute('aria-label', 'Cuộn lên đầu trang');
   btn.className =
-    'fixed bottom-5 right-5 z-50 hidden h-10 w-10 items-center justify-center rounded-full bg-[#b85c48] text-lg font-bold text-white shadow-lg transition hover:bg-[#a04f3d]';
+    // Nhường góc dưới phải cho nút nổi "Nhắn với Admin" (layout.js)
+    'fixed bottom-20 right-5 z-50 hidden h-10 w-10 items-center justify-center rounded-full bg-[#b85c48] text-lg font-bold text-white shadow-lg transition hover:bg-[#a04f3d] sm:bottom-5 sm:right-[5.5rem]';
   btn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
   document.body.appendChild(btn);
 
