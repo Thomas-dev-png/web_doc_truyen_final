@@ -356,6 +356,28 @@ function maybeClaimLoginQuest() {
   claimDailyQuest('login', `login_${todayVN()}`, 10, 'Điểm danh hằng ngày');
 }
 
+// Đồng bộ pill số dư Linh Thạch trên Header (#89): api.js bắn sự kiện
+// 'tvc:stones-changed' kèm { delta } sau mỗi lần nhiệm vụ cộng thưởng hoặc
+// tặng thành công — cập nhật mọi pill (desktop + drawer) và authCache tại
+// chỗ, không tải lại trang. Đăng ký đúng 1 lần trong mountHeader.
+let spiritSyncWired = false;
+function wireSpiritBalanceSync() {
+  if (spiritSyncWired) return;
+  spiritSyncWired = true;
+  window.addEventListener('tvc:stones-changed', (e) => {
+    const delta = Number(e.detail?.delta) || 0;
+    if (!delta) return;
+    if (authCache.profile && 'spirit_stones' in authCache.profile) {
+      authCache.profile.spirit_stones = Math.max(0, (Number(authCache.profile.spirit_stones) || 0) + delta);
+    }
+    document.querySelectorAll('[data-stones-balance]').forEach((el) => {
+      const next = Math.max(0, (Number(el.dataset.stonesBalance) || 0) + delta);
+      el.dataset.stonesBalance = String(next);
+      el.textContent = next.toLocaleString('vi-VN');
+    });
+  });
+}
+
 // ============================================================
 // THANH THÔNG BÁO TOÀN TRANG (global_banner)
 // layout.js tự động đọc config site_settings và hiển thị thanh trên đầu
@@ -1161,6 +1183,7 @@ export async function mountHeader(opts = {}) {
   // Ghi nhận truy cập + thanh thông báo toàn trang (im lặng, không chặn render)
   mountGlobalBanner();
   trackPageVisit();
+  wireSpiritBalanceSync(); // Pill Linh Thạch trên Header luôn tươi số dư (#89)
 }
 
 // ============================================================
@@ -1325,6 +1348,8 @@ async function renderAuthInto(container) {
   authCache = { user, profile, isAdmin, canManage, name, emailMasked };
   authCacheResolved = true;
   maybeClaimLoginQuest(); // Linh Thạch điểm danh hôm nay (#88) — âm thầm, êm
+  const stonesBalance = Number(profile?.spirit_stones) || 0;
+  const stonesPill = `<a href="profile.html#spirit-wallet" title="Số dư Linh Thạch — mở Ví Linh Thạch & Cảnh Giới" class="hidden items-center gap-1 rounded-full border border-[#f59e0b]/50 bg-[#f59e0b]/10 px-2.5 py-1 text-xs font-bold text-amber-600 transition hover:bg-[#f59e0b]/20 dark:text-amber-300 sm:inline-flex"><span class="text-[#f59e0b]">${svgIcon('gem', 'h-3.5 w-3.5')}</span><span data-stones-balance="${stonesBalance}">${stonesBalance.toLocaleString('vi-VN')}</span></a>`;
 
   // Mobile (<768px): chỉ avatar thu gọn; desktop: badge + avatar + tên + đăng xuất
   container.innerHTML = `
@@ -1335,6 +1360,7 @@ async function renderAuthInto(container) {
       : canManage
         ? `<a href="admin.html" class="hidden items-center gap-1 rounded-full bg-[#b85c48] px-3 py-1.5 font-semibold text-white shadow-[0_4px_16px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d] lg:inline-flex">${svgIcon('pen', 'h-3.5 w-3.5')} Sáng tác</a>`
         : ''}
+    ${stonesPill}
     <a href="profile.html" aria-label="Tài khoản" title="Tài khoản (${emailMasked || name})"
        class="flex items-center rounded-full py-1 pl-0.5 pr-2 transition hover:bg-white/5 dark:hover:bg-white/5">
       ${avatarHtml(profile, user.email || '', { size: 'h-8 w-8', ringGold: isAdmin })}
@@ -1395,6 +1421,11 @@ export function renderMobileMenu() {
         <p class="truncate text-xs text-stone-400">${escapeHtml(emailMasked || '')}</p>
       </div>
     </div>
+    <a href="profile.html#spirit-wallet" class="mt-3 flex items-center gap-2 rounded-lg border border-[#f59e0b]/50 bg-[#f59e0b]/10 px-4 py-2.5 text-sm font-semibold text-amber-600 transition hover:bg-[#f59e0b]/20 dark:text-amber-300">
+      <span class="text-[#f59e0b]">${svgIcon('gem', 'h-4 w-4')}</span>
+      <span data-stones-balance="${Number(profile?.spirit_stones) || 0}">${(Number(profile?.spirit_stones) || 0).toLocaleString('vi-VN')}</span> Linh Thạch
+      <span class="ml-auto text-xs font-normal opacity-70">Xem ví</span>
+    </a>
     ${isAdmin || canManage
       ? `<a href="admin.html" class="mt-3 block rounded-lg bg-[#b85c48] px-4 py-2.5 text-center text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">${svgIcon('pen', 'h-4 w-4')} Vào trang quản lý</a>`
       : ''}

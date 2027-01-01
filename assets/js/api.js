@@ -977,6 +977,8 @@ export async function claimDailyQuest(kind, questKey, reward, label, { flagValue
   if (granted) {
     questFlagSet(kind, flagValue);
     showToast(`+${reward} Linh Thạch${label ? ` — ${label}` : ''} đã vào ví của bạn!`);
+    // Báo cho Header cập nhật pill số dư ngay, không tải lại trang (#89).
+    try { window.dispatchEvent(new CustomEvent('tvc:stones-changed', { detail: { delta: reward } })); } catch { /* bỏ qua */ }
   }
   return { granted, error };
 }
@@ -990,6 +992,10 @@ export async function giftSpiritStones(storyId, amount, message) {
       p_message: (message || '').trim() || null,
     });
     if (error) console.warn('[api] giftSpiritStones lỗi:', error.message || error);
+    else {
+      // Trừ số dư hiển thị trên Header ngay sau khi tặng thành công (#89).
+      try { window.dispatchEvent(new CustomEvent('tvc:stones-changed', { detail: { delta: -Math.max(1, Math.floor(Number(amount) || 0)) } })); } catch { /* bỏ qua */ }
+    }
     return { data, error };
   } catch (e) {
     console.warn('[api] giftSpiritStones thất bại:', e);
