@@ -794,7 +794,7 @@ function chatAvatarHtml(ch) {
   if (!ch?.avatar_url) {
     return `<span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white shadow-sm" style="background:${color}">${initial}</span>`;
   }
-  return `<span class="relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-bold text-white shadow-sm" style="background:${color}">${initial}<img src="${escapeHtml(ch.avatar_url)}" alt="${escapeHtml(name)}" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()" /></span>`;
+  return `<span class="relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-bold text-white shadow-sm" style="background:${color}">${initial}<img src="${escapeHtml(ch.avatar_url)}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()" /></span>`;
 }
 
 function chatBubbleHtml(m) {

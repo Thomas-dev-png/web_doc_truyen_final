@@ -1475,15 +1475,15 @@ function renderAuthorStats(stats) {
       <div class="mt-4 grid grid-cols-3 gap-2.5 text-center">
         <div class="rounded-xl bg-stone-50 px-2 py-3 dark:bg-white/5">
           <p class="flex items-center justify-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-stone-400">${svgIcon('layers', 'h-3.5 w-3.5')} Tổng chương</p>
-          <p class="mt-1 text-lg font-bold text-stone-900 dark:text-white">${stats.chapterCount}</p>
+          <p class="mt-1 text-base font-bold text-stone-900 dark:text-white sm:text-lg">${stats.chapterCount}</p>
         </div>
         <div class="rounded-xl bg-stone-50 px-2 py-3 dark:bg-white/5">
           <p class="flex items-center justify-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-stone-400">${svgIcon('pen', 'h-3.5 w-3.5')} Tổng chữ</p>
-          <p class="mt-1 text-lg font-bold text-stone-900 dark:text-white">${Number(stats.wordCount).toLocaleString('vi-VN')}</p>
+          <p class="mt-1 text-base font-bold text-stone-900 dark:text-white sm:text-lg">${Number(stats.wordCount).toLocaleString('vi-VN')}</p>
         </div>
         <div class="rounded-xl bg-stone-50 px-2 py-3 dark:bg-white/5">
           <p class="flex items-center justify-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-stone-400">${svgIcon('eye', 'h-3.5 w-3.5')} Lượt đọc</p>
-          <p class="mt-1 text-lg font-bold text-stone-900 dark:text-white">${formatViews(stats.totalViews)}</p>
+          <p class="mt-1 text-base font-bold text-stone-900 dark:text-white sm:text-lg">${formatViews(stats.totalViews)}</p>
         </div>
       </div>
       <p class="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400">${svgIcon('star', 'h-3.5 w-3.5 text-[#f59e0b]')}<span><strong class="text-stone-700 dark:text-stone-200">Chương nổi bật nhất:</strong> ${top}</p>
@@ -1515,7 +1515,7 @@ function renderAuthorAnalytics(el, a) {
       <a href="${storyUrl(s.story_id)}" class="flex items-center gap-3 rounded-xl border border-stone-200 px-3 py-2.5 transition hover:border-[#b85c48]/40 hover:bg-stone-50 dark:border-white/10 dark:hover:bg-white/5">
         <span class="relative h-12 w-9 shrink-0 overflow-hidden rounded-md border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">
           <span class="absolute inset-0 flex items-center justify-center font-serif text-sm font-bold text-stone-400">${escapeHtml((s.title || 'T').trim().charAt(0).toUpperCase() || 'T')}</span>
-          ${s.cover_url ? `<img src="${escapeHtml(s.cover_url)}" alt="" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()" />` : ''}
+          ${s.cover_url ? `<img src="${escapeHtml(s.cover_url)}" alt="" loading="lazy" decoding="async" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()" />` : ''}
         </span>
         <span class="min-w-0 flex-1">
           <span class="block truncate text-sm font-semibold text-stone-800 dark:text-stone-100">${escapeHtml(s.title)}</span>
@@ -1527,7 +1527,7 @@ function renderAuthorAnalytics(el, a) {
         </span>
         <span class="shrink-0 text-right">
           <span class="flex items-center justify-end gap-1 text-sm font-bold text-amber-600 dark:text-amber-300">${svgIcon('gem', 'h-3.5 w-3.5 text-[#f59e0b]')} +${formatViews(s.stones_received)}</span>
-          <span class="block text-[11px] text-stone-400">${formatViews(s.gifts_count)} lượt tặng</span>
+          <span class="block text-[11px] text-stone-500 dark:text-stone-400">${formatViews(s.gifts_count)} lượt tặng</span>
         </span>
       </a>`).join('')
     : `<p class="rounded-xl border border-dashed border-stone-300 p-3 text-center text-xs text-stone-400 dark:border-white/15">Chưa có truyện nào — hãy xuất bản bộ truyện đầu tiên để bắt đầu nhận Linh Thạch từ độc giả.</p>`;
@@ -1542,7 +1542,7 @@ function renderAuthorAnalytics(el, a) {
         <span class="text-stone-400">· ${escapeHtml(g.story_title || 'truyện của bạn')}</span>
         ${g.message ? `<span class="block truncate italic">“${escapeHtml(g.message)}”</span>` : ''}
       </p>
-      <span class="shrink-0 text-xs text-stone-400">${g.created_at ? escapeHtml(timeAgo(g.created_at)) : ''}</span>
+      <span class="shrink-0 text-xs text-stone-500 dark:text-stone-400">${g.created_at ? escapeHtml(timeAgo(g.created_at)) : ''}</span>
     </li>`).join('')
     : `<li class="rounded-xl border border-dashed border-stone-300 p-3 text-center text-xs text-stone-400 dark:border-white/15">Chưa có lượt tặng nào — khi độc giả tặng Linh Thạch cho truyện của bạn, lời tri ân sẽ xuất hiện tại đây.</li>`;
 
@@ -2644,7 +2644,7 @@ function chatAvatarHtml(c, sizeCls = 'h-9 w-9') {
   const initial = escapeHtml((ch.name || '?').trim().charAt(0).toUpperCase() || '?');
   const color = escapeHtml(ch.color || '#b85c48');
   if (ch.avatar_url) {
-    return `<span class="relative flex ${sizeCls} shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-bold text-white ring-1 ring-black/10" style="background:${color}">${initial}<img src="${escapeHtml(ch.avatar_url)}" alt="" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()" /></span>`;
+    return `<span class="relative flex ${sizeCls} shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-bold text-white ring-1 ring-black/10" style="background:${color}">${initial}<img src="${escapeHtml(ch.avatar_url)}" alt="" loading="lazy" decoding="async" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()" /></span>`;
   }
   return `<span class="flex ${sizeCls} shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ring-1 ring-black/10" style="background:${color}">${initial}</span>`;
 }
@@ -2872,7 +2872,7 @@ function updateNewAvatarPreview() {
   const el = els.chatCastAvatarPreview;
   if (!el) return;
   el.innerHTML = chatState.pendingAvatarUrl
-    ? `<img src="${chatState.pendingAvatarUrl}" alt="" class="h-full w-full object-cover" />`
+    ? `<img src="${chatState.pendingAvatarUrl}" alt="" decoding="async" class="h-full w-full object-cover" />`
     : svgIcon('image', 'h-4 w-4');
 }
 

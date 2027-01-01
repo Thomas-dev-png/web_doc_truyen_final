@@ -1139,20 +1139,20 @@ export async function mountHeader(opts = {}) {
 
         <button type="button" id="search-toggle" aria-label="Tìm truyện" title="Tìm truyện (phím /)"
                 aria-expanded="false" aria-controls="header-search-popover"
-                class="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-200 text-stone-600 shadow-sm transition hover:shadow-md hover:shadow-[#b85c48]/15
+                class="hidden h-10 w-10 shrink-0 items-center justify-center rounded-full border border-stone-200 text-stone-600 shadow-sm transition hover:shadow-md hover:shadow-[#b85c48]/15
                        hover:bg-stone-100 hover:text-[#b85c48] md:inline-flex dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">
           ${ICON_SEARCH_BUTTON}
         </button>
 
         <button type="button" id="theme-toggle" aria-label="Chuyển chế độ sáng/tối" title="Chuyển chế độ sáng/tối"
-                class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-200 text-stone-600 shadow-sm transition hover:shadow-md hover:shadow-[#b85c48]/15
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-stone-200 text-stone-600 shadow-sm transition hover:shadow-md hover:shadow-[#b85c48]/15
                        hover:bg-stone-100 hover:text-[#b85c48] dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">
           ${ICON_SUN}${ICON_MOON}
         </button>
 
         <button type="button" id="notif-bell" aria-label="Thông báo" title="Thông báo"
                 aria-expanded="false" aria-controls="notif-popover"
-                class="hidden relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 shadow-sm transition hover:bg-stone-100 hover:text-[#b85c48] hover:shadow-md hover:shadow-[#b85c48]/15 dark:border-white/10 dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white">
+                class="hidden relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 shadow-sm transition hover:bg-stone-100 hover:text-[#b85c48] hover:shadow-md hover:shadow-[#b85c48]/15 dark:border-white/10 dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white">
           ${ICON_BELL}
           <span id="notif-badge" class="absolute -top-1 -right-1 hidden inline-flex min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-4 text-white ring-2 ring-white dark:ring-[#121212]"></span>
         </button>
@@ -1160,7 +1160,7 @@ export async function mountHeader(opts = {}) {
         <div id="auth-area" class="flex min-w-0 shrink-0 items-center gap-2 text-sm">Đang tải...</div>
 
         <button type="button" id="menu-toggle" aria-label="Mở menu" aria-expanded="false" aria-controls="mobile-menu" title="Menu"
-                class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-200 text-stone-600 shadow-sm transition hover:shadow-md hover:text-[#b85c48] hover:bg-stone-100 md:hidden dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">
+                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-stone-200 text-stone-600 shadow-sm transition hover:shadow-md hover:text-[#b85c48] hover:bg-stone-100 md:hidden dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">
           ${ICON_MENU}
         </button>
       </div>
@@ -1368,7 +1368,7 @@ async function renderAuthInto(container) {
   authCacheResolved = true;
   maybeClaimLoginQuest(); // Linh Thạch điểm danh hôm nay (#88) — âm thầm, êm
   const stonesBalance = Number(profile?.spirit_stones) || 0;
-  const stonesPill = `<a href="profile.html#spirit-wallet" title="Số dư Linh Thạch — mở Ví Linh Thạch & Cảnh Giới" class="hidden items-center gap-1 rounded-full border border-[#f59e0b]/50 bg-[#f59e0b]/10 px-2.5 py-1 text-xs font-bold text-amber-600 transition hover:bg-[#f59e0b]/20 dark:text-amber-300 sm:inline-flex"><span class="text-[#f59e0b]">${svgIcon('gem', 'h-3.5 w-3.5')}</span><span data-stones-balance="${stonesBalance}">${stonesBalance.toLocaleString('vi-VN')}</span></a>`;
+  const stonesPill = `<a href="profile.html#spirit-wallet" title="Số dư Linh Thạch — mở Ví Linh Thạch & Cảnh Giới" class="hidden items-center gap-1 rounded-full border border-[#f59e0b]/50 bg-[#f59e0b]/10 px-2.5 py-1 text-xs font-bold text-amber-700 transition hover:bg-[#f59e0b]/20 dark:text-amber-300 sm:inline-flex"><span class="text-[#f59e0b]">${svgIcon('gem', 'h-3.5 w-3.5')}</span><span data-stones-balance="${stonesBalance}">${stonesBalance.toLocaleString('vi-VN')}</span></a>`;
 
   // Mobile (<768px): chỉ avatar thu gọn; desktop: badge + avatar + tên + đăng xuất
   container.innerHTML = `
