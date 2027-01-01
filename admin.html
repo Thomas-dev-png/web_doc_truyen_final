@@ -185,6 +185,13 @@
 
       <!-- Panel: Ủy quyền & Thành viên (chỉ admin) -->
       <section id="panel-authors">
+        <div id="grant-self-bar" class="mt-4 hidden flex-wrap items-center gap-3 rounded-2xl border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-4 py-3">
+          <p class="text-sm text-stone-600 dark:text-stone-300">Công cụ Ban Quản Trị — nạp thử Linh Thạch cho chính tài khoản Admin:</p>
+          <button id="btn-grant-self-test" type="button"
+                  class="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-4 py-2 text-sm font-bold text-[#251300] shadow-[0_4px_14px_rgba(245,158,11,0.35)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50">
+            <span id="grant-self-icon" class="inline-flex"></span> Tự nạp +500 Linh Thạch (Test)
+          </button>
+        </div>
         <div id="members-list" class="mt-4 text-sm text-stone-500 dark:text-stone-400">Đang tải...</div>
       </section>
 
@@ -759,6 +766,56 @@
         <button type="button" id="admin-dm-send"
                 class="inline-flex items-center gap-1.5 rounded-lg bg-[#b85c48] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d] disabled:cursor-not-allowed disabled:opacity-60">
           <span id="admin-dm-send-icon" class="inline-flex"></span> Gửi tin
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Modal: Cấp phát / điều chỉnh Linh Thạch (#103, chuẩn 3 tầng #71) ===== -->
+  <div id="grant-stones-modal" class="fixed inset-0 z-50 hidden items-center justify-center overflow-y-auto bg-black/40 p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="grant-stones-title">
+    <div class="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-lg dark:bg-[#1c1c1c]">
+      <div class="flex shrink-0 items-center justify-between border-b border-stone-200 px-5 py-3.5 dark:border-white/10">
+        <h3 id="grant-stones-title" class="flex items-center gap-2 text-base font-semibold text-stone-900 dark:text-white">
+          <span id="grant-icon" class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#f59e0b] to-[#d97706] text-white"></span>
+          Cấp phát Linh Thạch
+        </h3>
+        <button type="button" id="grant-close" aria-label="Đóng" title="Đóng"
+                class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-stone-400 transition hover:bg-stone-100 hover:text-[#b85c48] dark:hover:bg-white/10 dark:hover:text-stone-100">
+          <span id="grant-close-icon" class="inline-flex"></span>
+        </button>
+      </div>
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
+        <p class="text-sm text-stone-500 dark:text-stone-400">Người nhận</p>
+        <p id="grant-recipient" class="mt-0.5 truncate text-sm font-semibold text-stone-800 dark:text-stone-100">—</p>
+        <p id="grant-balance-line" class="mt-1 text-xs text-stone-400"></p>
+        <div class="mt-4">
+          <span class="block text-sm font-medium text-stone-600 dark:text-stone-300">Chọn nhanh</span>
+          <div id="grant-quick" class="mt-1.5 flex flex-wrap gap-2">
+            <button type="button" data-grant-chip="50" class="rounded-full border border-stone-300 px-3 py-1.5 text-xs font-bold text-stone-600 transition hover:border-[#f59e0b]/60 hover:bg-[#f59e0b]/10 dark:border-white/15 dark:text-stone-300">+50</button>
+            <button type="button" data-grant-chip="100" class="rounded-full border border-stone-300 px-3 py-1.5 text-xs font-bold text-stone-600 transition hover:border-[#f59e0b]/60 hover:bg-[#f59e0b]/10 dark:border-white/15 dark:text-stone-300">+100</button>
+            <button type="button" data-grant-chip="500" class="rounded-full border border-stone-300 px-3 py-1.5 text-xs font-bold text-stone-600 transition hover:border-[#f59e0b]/60 hover:bg-[#f59e0b]/10 dark:border-white/15 dark:text-stone-300">+500</button>
+            <button type="button" data-grant-chip="1000" class="rounded-full border border-stone-300 px-3 py-1.5 text-xs font-bold text-stone-600 transition hover:border-[#f59e0b]/60 hover:bg-[#f59e0b]/10 dark:border-white/15 dark:text-stone-300">+1000</button>
+          </div>
+        </div>
+        <div class="mt-4">
+          <label for="grant-amount" class="block text-sm font-medium text-stone-600 dark:text-stone-300">Số Linh Thạch điều chỉnh</label>
+          <input id="grant-amount" type="text" inputmode="numeric" autocomplete="off" placeholder="Ví dụ: 200 để cấp thêm, -100 để thu hồi"
+                 class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 placeholder:text-stone-400 focus:border-[#f59e0b] focus:outline-none focus:ring-2 focus:ring-[#f59e0b]/40 dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
+          <p class="mt-1 text-xs text-stone-400">Nhập số dương để cấp thêm, số âm để thu hồi nếu cấp nhầm (số dư không bao giờ âm).</p>
+        </div>
+        <div class="mt-4">
+          <label for="grant-reason" class="block text-sm font-medium text-stone-600 dark:text-stone-300">Lời nhắn / Lý do <span class="font-normal text-stone-400">(tùy chọn)</span></label>
+          <input id="grant-reason" type="text" maxlength="200" placeholder="Ví dụ: Thưởng sự kiện sáng tác, Hỗ trợ test tính năng..."
+                 class="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 placeholder:text-stone-400 focus:border-[#f59e0b] focus:outline-none focus:ring-2 focus:ring-[#f59e0b]/40 dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
+        </div>
+        <p id="grant-error" class="mt-3 hidden rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 dark:bg-red-950/40 dark:text-red-300"></p>
+      </div>
+      <div class="flex shrink-0 items-center justify-end gap-2 border-t border-stone-200 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-white/10">
+        <button type="button" id="grant-cancel"
+                class="rounded-lg border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 transition hover:bg-stone-100 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">Hủy</button>
+        <button type="button" id="grant-submit"
+                class="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-4 py-2 text-sm font-semibold text-[#251300] shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60">
+          <span id="grant-submit-icon" class="inline-flex"></span> Xác nhận cấp phát
         </button>
       </div>
     </div>

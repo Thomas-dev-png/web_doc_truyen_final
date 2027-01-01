@@ -25,7 +25,7 @@ import {
   fetchActiveEvent, upsertActiveEvent,
   fetchAllAdminMessages, replyAdminMessage, deleteAdminMessage,
   updateUserAdminTier, fetchTopAuthorRanks, fetchProfilesByIds,
-  claimDailyQuest,
+  claimDailyQuest, adminGrantSpiritStones, dispatchStonesChanged,
 } from './api.js';
 import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, splitDialogueParagraphs, renderContentHtml, parseChatContent, serializeChatContent, makeChatMessageId, getAuthorRank, adminTierOf, adminBadgeHtml, identityBadgesHtml, glowNameClass, todayVN, formatDate, authorSourceBadgeHtml } from './utils.js';
 
@@ -98,6 +98,21 @@ const els = {
   adminDmCancel: document.getElementById('admin-dm-cancel'),
   adminDmSend: document.getElementById('admin-dm-send'),
   adminDmSendIcon: document.getElementById('admin-dm-send-icon'),
+  grantSelfBar: document.getElementById('grant-self-bar'),
+  btnGrantSelfTest: document.getElementById('btn-grant-self-test'),
+  grantSelfIcon: document.getElementById('grant-self-icon'),
+  grantIcon: document.getElementById('grant-icon'),
+  grantClose: document.getElementById('grant-close'),
+  grantCloseIcon: document.getElementById('grant-close-icon'),
+  grantRecipient: document.getElementById('grant-recipient'),
+  grantBalanceLine: document.getElementById('grant-balance-line'),
+  grantQuick: document.getElementById('grant-quick'),
+  grantAmount: document.getElementById('grant-amount'),
+  grantReason: document.getElementById('grant-reason'),
+  grantError: document.getElementById('grant-error'),
+  grantCancel: document.getElementById('grant-cancel'),
+  grantSubmit: document.getElementById('grant-submit'),
+  grantSubmitIcon: document.getElementById('grant-submit-icon'),
   latestComments: document.getElementById('latest-comments'),
 
   // Nhận diện vai trò + phạm vi danh sách truyện
@@ -876,6 +891,20 @@ const btnSmall = (action, id, label, cls) =>
   `<button type="button" data-m-action="${action}" data-m-id="${escapeHtml(id)}"
      class="rounded-lg px-3 py-1.5 text-xs font-medium transition ${cls}">${label}</button>`;
 
+// Số dư Linh Thạch của một thành viên (#103): null khi DB chưa có cột/giá
+// trị rỗng -> thẻ hiện không có chip, modal hiện "chưa rõ số dư".
+function memberStonesBalance(m) {
+  if (!m || m.spirit_stones === null || m.spirit_stones === undefined || m.spirit_stones === '') return null;
+  const n = Number(m.spirit_stones);
+  return Number.isFinite(n) ? n : null;
+}
+
+function memberStonesChipHtml(m) {
+  const bal = memberStonesBalance(m);
+  if (bal === null) return '';
+  return `<p class="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-300">${svgIcon('gem', 'h-3.5 w-3.5')} ${bal.toLocaleString('vi-VN')} Linh Thạch</p>`;
+}
+
 // Khối "Hồ sơ Đăng ký" trên thẻ chờ duyệt (#97): phiếu 30 giây của thành
 // viên; tài khoản cũ chưa có phiếu -> nhãn nhẹ, không bao giờ lỗi giao diện.
 function authorApplicationHtml(m) {
@@ -897,6 +926,17 @@ function authorApplicationHtml(m) {
 }
 
 function renderMembers() {
+  // Công cụ Cấp Linh Thạch (#103): chỉ OWNER/PHÓ ADMIN thấy nút trên từng
+  // thẻ thành viên + thanh "Tự nạp +500 (Test)"; tác giả thường không thấy.
+  const canGrantStones = Boolean(adminTierOf(state.profile));
+  if (els.grantSelfBar) {
+    els.grantSelfBar.classList.toggle('hidden', !canGrantStones);
+    els.grantSelfBar.classList.toggle('flex', canGrantStones);
+  }
+  const grantBtn = (m) => (canGrantStones
+    ? btnSmall('grant', m.id, `${svgIcon('gem', 'h-3.5 w-3.5 inline-block align-[-2px]')} Cấp Linh Thạch`, 'border border-[#f59e0b]/50 text-amber-600 hover:bg-[#f59e0b]/10 dark:border-[#f59e0b]/40 dark:text-amber-300 dark:hover:bg-[#f59e0b]/15')
+    : '');
+
   const adminCount = state.members.filter((m) => m.role === 'admin').length;
 
   const pending = state.members.filter((m) => m.requested_author && !m.is_approved && m.role !== 'author');
@@ -916,9 +956,11 @@ function renderMembers() {
       <div class="min-w-0 flex-1">
         <p class="truncate font-medium">${escapeHtml(m.email)}</p>
         <p class="text-xs text-stone-400">${memberStatusLabel(m)}</p>
+        ${memberStonesChipHtml(m)}
         ${authorApplicationHtml(m)}
       </div>
       <div class="flex gap-2">
+        ${grantBtn(m)}
         ${btnSmall('dm', m.id, `${svgIcon('mail', 'h-3.5 w-3.5 inline-block align-[-2px]')} Nhắn tin`, 'border border-[#f59e0b]/50 text-amber-600 hover:bg-[#f59e0b]/10 dark:border-[#f59e0b]/40 dark:text-amber-300 dark:hover:bg-[#f59e0b]/15')}
         ${btnSmall('approve', m.id, 'Duyệt', 'bg-[#b85c48] text-white hover:bg-[#a04f3d]')}
         ${btnSmall('reject', m.id, 'Từ chối', 'border border-stone-300 text-stone-600 hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5')}
@@ -941,8 +983,10 @@ function renderMembers() {
       <div class="min-w-0 flex-1">
         <p class="truncate font-medium">${escapeHtml(m.email)}</p>
         <p class="text-xs text-stone-400">${memberStatusLabel(m)}</p>
+        ${memberStonesChipHtml(m)}
       </div>
       <div class="flex gap-2">
+        ${grantBtn(m)}
         ${btnSmall('dm', m.id, `${svgIcon('mail', 'h-3.5 w-3.5 inline-block align-[-2px]')} Nhắn tin`, 'border border-[#f59e0b]/50 text-amber-600 hover:bg-[#f59e0b]/10 dark:border-[#f59e0b]/40 dark:text-amber-300 dark:hover:bg-[#f59e0b]/15')}
         ${btnSmall('revoke', m.id, 'Thu hồi quyền', 'border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950')}
         ${m.is_banned
@@ -956,8 +1000,10 @@ function renderMembers() {
       <div class="min-w-0 flex-1">
         <p class="truncate font-medium">${escapeHtml(m.email)}</p>
         <p class="text-xs text-stone-400">${memberStatusLabel(m)}</p>
+        ${memberStonesChipHtml(m)}
       </div>
       <div class="flex gap-2">
+        ${grantBtn(m)}
         ${btnSmall('dm', m.id, `${svgIcon('mail', 'h-3.5 w-3.5 inline-block align-[-2px]')} Nhắn tin`, 'border border-[#f59e0b]/50 text-amber-600 hover:bg-[#f59e0b]/10 dark:border-[#f59e0b]/40 dark:text-amber-300 dark:hover:bg-[#f59e0b]/15')}
         ${btnSmall('approve', m.id, 'Cấp quyền Tác giả', 'border border-[#b85c48] text-[#b85c48] hover:bg-[#b85c48]/10')}
         ${m.is_banned
@@ -982,9 +1028,11 @@ function renderMembers() {
       <div class="min-w-0 flex-1">
         <p class="flex flex-wrap items-center gap-1.5 font-medium">${escapeHtml(m.email)} ${adminBadgeHtml(m)}</p>
         <p class="text-xs text-stone-400">${memberStatusLabel(m)}${isMe ? ' · Bạn' : ''}</p>
+        ${memberStonesChipHtml(m)}
       </div>
       <div class="flex gap-2">
         ${tierBtn}
+        ${grantBtn(m)}
         ${btnSmall('dm', m.id, `${svgIcon('mail', 'h-3.5 w-3.5 inline-block align-[-2px]')} Nhắn tin`, 'border border-[#f59e0b]/50 text-amber-600 hover:bg-[#f59e0b]/10 dark:border-[#f59e0b]/40 dark:text-amber-300 dark:hover:bg-[#f59e0b]/15')}
       </div>
     </li>`;
@@ -1087,6 +1135,117 @@ async function sendAdminDm() {
   }
 }
 
+// ------------------------- Cấp phát Linh Thạch (#103) -------------------------
+// Modal chuẩn 3 tầng (#71) trong admin.html: chip chọn nhanh +50/+100/+500/
+// +1000 hoặc nhập số tùy ý (dương = cấp thêm, âm = thu hồi), lý do tùy chọn
+// gửi kèm Chuông. Chỉ OWNER/PHÓ ADMIN thao tác được (gate ở renderMembers
+// + click handler + RPC phía DB là lớp chặn cuối).
+let grantTargetId = null;
+
+function syncGrantChips() {
+  const val = (els.grantAmount?.value || '').trim();
+  document.querySelectorAll('[data-grant-chip]').forEach((chip) => {
+    const active = chip.dataset.grantChip === val;
+    chip.style.borderColor = active ? '#f59e0b' : '';
+    chip.style.background = active ? 'rgba(245,158,11,0.15)' : '';
+    chip.style.color = active ? '#d97706' : '';
+    chip.setAttribute('aria-pressed', String(active));
+  });
+}
+
+function openGrantStonesModal(member) {
+  if (!member) return;
+  grantTargetId = member.id;
+  const label = member.display_name?.trim()
+    ? `${member.display_name.trim()} (${member.email || ''})`
+    : (member.email || member.id);
+  if (els.grantRecipient) els.grantRecipient.innerHTML = `${escapeHtml(label)} ${adminBadgeHtml(member)}`;
+  const bal = memberStonesBalance(member);
+  if (els.grantBalanceLine) {
+    els.grantBalanceLine.textContent = bal === null
+      ? 'Chưa rõ số dư Linh Thạch hiện tại.'
+      : `Số dư hiện tại: ${bal.toLocaleString('vi-VN')} Linh Thạch`;
+  }
+  if (els.grantAmount) els.grantAmount.value = '';
+  if (els.grantReason) els.grantReason.value = '';
+  els.grantError?.classList.add('hidden');
+  syncGrantChips();
+  openModal('grant-stones-modal');
+  els.grantAmount?.focus();
+}
+
+async function submitGrantStones() {
+  const member = state.members.find((m) => m.id === grantTargetId);
+  if (!member) {
+    showFormError(els.grantError, 'Chưa chọn được thành viên nhận Linh Thạch.');
+    return;
+  }
+  const rawAmt = (els.grantAmount?.value || '').trim();
+  if (!/^-?\d+$/.test(rawAmt)) {
+    showFormError(els.grantError, 'Hãy nhập số Linh Thạch nguyên khác 0 (dương để cấp thêm, âm để thu hồi).');
+    els.grantAmount?.focus();
+    return;
+  }
+  const amount = Number(rawAmt);
+  if (amount === 0) {
+    showFormError(els.grantError, 'Số Linh Thạch phải khác 0.');
+    els.grantAmount?.focus();
+    return;
+  }
+  const reason = (els.grantReason?.value || '').trim().slice(0, 200);
+  els.grantError?.classList.add('hidden');
+  if (els.grantSubmit) els.grantSubmit.disabled = true;
+  try {
+    const prevBalance = memberStonesBalance(member);
+    const { balance, error } = await adminGrantSpiritStones(member.id, amount, reason);
+    if (error) {
+      console.warn('[admin] cấp Linh Thạch lỗi:', error.message || error);
+      showFormError(els.grantError, `Cấp Linh Thạch thất bại: ${error.message || 'Lỗi máy chủ.'}`);
+      return;
+    }
+    const newBalance = balance !== null
+      ? balance
+      : (prevBalance !== null ? Math.max(prevBalance + amount, 0) : null);
+    if (newBalance !== null) member.spirit_stones = newBalance;
+    if (member.id === state.userId) {
+      if (state.profile && newBalance !== null) state.profile.spirit_stones = newBalance;
+      dispatchStonesChanged(newBalance !== null && prevBalance !== null ? newBalance - prevBalance : amount);
+    }
+    closeModal('grant-stones-modal');
+    grantTargetId = null;
+    renderMembers();
+    toast(`Đã ${amount > 0 ? `cấp +${amount.toLocaleString('vi-VN')}` : `thu hồi ${Math.abs(amount).toLocaleString('vi-VN')}`} Linh Thạch cho ${member.email}${newBalance !== null ? ` — số dư mới: ${newBalance.toLocaleString('vi-VN')}` : ''}.`);
+  } finally {
+    if (els.grantSubmit) els.grantSubmit.disabled = false;
+  }
+}
+
+// Tự nạp nhanh +500 cho chính Admin để test hệ thống (#103)
+async function grantSelfTest500() {
+  if (!adminTierOf(state.profile) || !state.userId) return;
+  if (els.btnGrantSelfTest) els.btnGrantSelfTest.disabled = true;
+  try {
+    const prevRaw = state.profile?.spirit_stones;
+    const prevBalance = prevRaw === null || prevRaw === undefined || prevRaw === ''
+      ? null
+      : (Number.isFinite(Number(prevRaw)) ? Number(prevRaw) : null);
+    const { balance, error } = await adminGrantSpiritStones(state.userId, 500, 'Admin test hệ thống');
+    if (error) {
+      console.warn('[admin] tự nạp Linh Thạch lỗi:', error.message || error);
+      toast(`Tự nạp +500 thất bại: ${error.message || 'Lỗi máy chủ.'}`, 'error');
+      return;
+    }
+    if (balance !== null && state.profile) state.profile.spirit_stones = balance;
+    const me = state.members.find((m) => m.id === state.userId);
+    if (me && balance !== null) me.spirit_stones = balance;
+    dispatchStonesChanged(balance !== null && prevBalance !== null ? balance - prevBalance : 500);
+    renderMembers();
+    toast(`Đã tự nạp +500 Linh Thạch (Test).${balance !== null ? ` Số dư mới: ${balance.toLocaleString('vi-VN')}.` : ''}`);
+  } finally {
+    if (els.btnGrantSelfTest) els.btnGrantSelfTest.disabled = false;
+  }
+}
+
 // Icon cho nút/modal Nhắn riêng (#78)
 if (els.btnAdminDmNewIcon) els.btnAdminDmNewIcon.innerHTML = svgIcon('mail', 'h-4 w-4');
 if (els.adminDmIcon) els.adminDmIcon.innerHTML = svgIcon('mail', 'h-4 w-4');
@@ -1097,6 +1256,23 @@ els.btnAdminDmNew?.addEventListener('click', () => openAdminDmModal(null));
 els.adminDmClose?.addEventListener('click', () => closeModal('admin-dm-modal'));
 els.adminDmCancel?.addEventListener('click', () => closeModal('admin-dm-modal'));
 els.adminDmSend?.addEventListener('click', sendAdminDm);
+
+// Icon + wiring Cấp Linh Thạch (#103)
+if (els.grantSelfIcon) els.grantSelfIcon.innerHTML = svgIcon('gem', 'h-4 w-4');
+if (els.grantIcon) els.grantIcon.innerHTML = svgIcon('gem', 'h-4 w-4');
+if (els.grantCloseIcon) els.grantCloseIcon.innerHTML = svgIcon('close', 'h-4 w-4');
+if (els.grantSubmitIcon) els.grantSubmitIcon.innerHTML = svgIcon('gem', 'h-4 w-4');
+els.btnGrantSelfTest?.addEventListener('click', grantSelfTest500);
+els.grantClose?.addEventListener('click', () => closeModal('grant-stones-modal'));
+els.grantCancel?.addEventListener('click', () => closeModal('grant-stones-modal'));
+els.grantSubmit?.addEventListener('click', submitGrantStones);
+els.grantQuick?.addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-grant-chip]');
+  if (!chip) return;
+  if (els.grantAmount) els.grantAmount.value = chip.dataset.grantChip;
+  syncGrantChips();
+});
+els.grantAmount?.addEventListener('input', syncGrantChips);
 els.adminDmSearch?.addEventListener('input', (e) => fillAdminDmMemberOptions(e.target.value));
 
 els.membersList.addEventListener('click', async (e) => {
@@ -1108,6 +1284,13 @@ els.membersList.addEventListener('click', async (e) => {
 
   // Nhắn tin riêng (#78): mở modal soạn tin vào Chuông của thành viên này
   if (action === 'dm') { openAdminDmModal(member); return; }
+
+  // Cấp / điều chỉnh Linh Thạch (#103): chỉ OWNER/PHÓ ADMIN, mở modal 3 tầng.
+  if (action === 'grant') {
+    if (!adminTierOf(state.profile)) { toast('Bạn không có quyền cấp phát Linh Thạch.', 'error'); return; }
+    openGrantStonesModal(member);
+    return;
+  }
 
   // Đổi cấp OWNER/PHÓ ADMIN (#85): chỉ OWNER thao tác được và không tự giáng
   // cấp chính mình (handler phía giao diện đã ẩn nút trong hai trường hợp này).

@@ -810,8 +810,11 @@ export async function revokeAuthor(userId) {
 // Toàn bộ thành viên (chỉ admin đọc được qua RLS profiles_select_own_or_admin).
 export async function fetchMembers() {
   // Kèm author_application (#97) để thẻ "Đang chờ duyệt" hiện phiếu đăng ký;
-  // DB cũ thiếu admin_tier/author_application -> thử bản thu hẹp dần.
+  // kèm spirit_stones (#103) để hiện số dư + nút Cấp Linh Thạch;
+  // DB cũ thiếu admin_tier/author_application/spirit_stones -> thu hẹp dần.
   const selectTries = [
+    'id, email, display_name, role, is_approved, requested_author, is_banned, admin_tier, author_application, spirit_stones',
+    'id, email, display_name, role, is_approved, requested_author, is_banned, author_application, spirit_stones',
     'id, email, role, is_approved, requested_author, is_banned, admin_tier, author_application',
     'id, email, role, is_approved, requested_author, is_banned, author_application',
     'id, email, role, is_approved, requested_author, is_banned, admin_tier',
@@ -848,6 +851,45 @@ export async function updateUserAdminTier(userId, tier) {
   } catch (e) {
     console.warn('[api] updateUserAdminTier thất bại:', e);
     return { profile: null, error: e };
+  }
+}
+
+// Cấp phát / điều chỉnh Linh Thạch cho thành viên (#103, chỉ Ban Quản Trị).
+// RPC admin_grant_spirit_stones cộng/trừ có kẹp tối thiểu 0, trả số dư mới
+// (integer) và tự gửi Chuông khi cấp cho người khác. amount âm = thu hồi.
+export async function adminGrantSpiritStones(targetUserId, amount, reason = '') {
+  const amt = Math.trunc(Number(amount));
+  if (!targetUserId) {
+    return { balance: null, error: new Error('Chưa chọn được thành viên nhận Linh Thạch.') };
+  }
+  if (!Number.isFinite(amt) || amt === 0) {
+    return { balance: null, error: new Error('Số Linh Thạch không hợp lệ (phải khác 0).') };
+  }
+  try {
+    const { data, error } = await withTimeout(
+      supabase.rpc('admin_grant_spirit_stones', {
+        p_target_user_id: targetUserId,
+        p_amount: amt,
+        p_reason: reason?.trim() ? reason.trim() : null,
+      }),
+      'Cấp phát Linh Thạch',
+    );
+    if (error) {
+      console.warn('[api] adminGrantSpiritStones lỗi:', error.message || error);
+      return { balance: null, error };
+    }
+    // RPC trả số dư mới dạng integer; chấp cả object {v_new_balance|balance}
+    // để tương thích nếu DB đổi shape.
+    const raw = typeof data === 'number'
+      ? data
+      : (data && typeof data === 'object' ? (data.v_new_balance ?? data.balance) : null);
+    const balance = raw === null || raw === undefined || raw === '' || Number.isNaN(Number(raw))
+      ? null
+      : Number(raw);
+    return { balance, error: null };
+  } catch (e) {
+    console.warn('[api] adminGrantSpiritStones thất bại:', e);
+    return { balance: null, error: e };
   }
 }
 
