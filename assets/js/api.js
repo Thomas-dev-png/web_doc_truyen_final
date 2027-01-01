@@ -994,7 +994,7 @@ export async function fetchProfilesByIds(ids) {
     // Kèm admin_tier (#85) + total_exp/spirit_stones (#88) cho huy hiệu cảnh
     // giới; thiếu cột nào trên DB cũ thì thử lại bản thu hẹp hơn bên dưới.
     const selectTries = [
-      'id, display_name, avatar_url, role, admin_tier, total_exp, spirit_stones, unlocked_items, equipped_title, equipped_frame, equipped_name_color, equipped_comment_skin',
+      'id, display_name, avatar_url, role, admin_tier, total_exp, spirit_stones, unlocked_items, equipped_title, equipped_frame, equipped_name_color, equipped_comment_skin, equipped_banner',
       'id, display_name, avatar_url, role, admin_tier, total_exp, spirit_stones, unlocked_items, equipped_title, equipped_frame',
       'id, display_name, avatar_url, role, total_exp, spirit_stones, unlocked_items, equipped_title, equipped_frame',
       'id, display_name, avatar_url, role',
@@ -1026,7 +1026,7 @@ export async function fetchPublicProfile(userId) {
   if (!userId) return { profile: null, error: null };
   try {
     const selectTries = [
-      'id, display_name, avatar_url, role, admin_tier, is_approved, total_exp, equipped_title, equipped_frame, equipped_name_color, equipped_comment_skin, created_at',
+      'id, display_name, avatar_url, role, admin_tier, is_approved, total_exp, equipped_title, equipped_frame, equipped_name_color, equipped_comment_skin, equipped_banner, created_at',
       'id, display_name, avatar_url, role, admin_tier, is_approved, total_exp, equipped_title, equipped_frame',
       'id, display_name, avatar_url, role, admin_tier, total_exp, equipped_title, equipped_frame',
       'id, display_name, avatar_url, role',

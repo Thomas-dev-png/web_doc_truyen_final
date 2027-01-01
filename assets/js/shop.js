@@ -21,7 +21,7 @@ import {
 } from './api.js';
 import {
   escapeHtml, svgIcon, avatarHtml,
-  TITLE_ITEMS, FRAME_ITEMS, NAME_COLOR_ITEMS, COMMENT_SKIN_ITEMS, BOOST_COST, spiritItemOf, equippedTitleBadgeHtml, formatDate, skinOverlayHtmlForItem,
+  TITLE_ITEMS, FRAME_ITEMS, NAME_COLOR_ITEMS, COMMENT_SKIN_ITEMS, BANNER_ITEMS, bannerLayersHtml, BOOST_COST, spiritItemOf, equippedTitleBadgeHtml, formatDate, skinOverlayHtmlForItem,
 } from './utils.js';
 
 const CHEST_COST = 30; // Linh Thạch mỗi lượt mở Rương Báu (#100)
@@ -163,6 +163,22 @@ function shopSectionsHtml(profile) {
       <div class="mt-2.5">${shopItemButton(item, owned.has(item.id), profile?.equipped_comment_skin === item.id, balance)}</div>
     </div>`).join('');
 
+  const bannerCards = BANNER_ITEMS.map((item) => `
+    <div class="rounded-2xl border border-stone-200 p-3.5 dark:border-white/10">
+      <div class="relative h-24 overflow-hidden rounded-xl border border-stone-200 dark:border-white/10">${bannerLayersHtml(item)}
+        <div class="tvc-banner-content flex h-full items-center gap-3 px-4">
+          ${avatarHtml(profile, '', { size: 'h-11 w-11' })}
+          <div class="min-w-0">
+            <p class="truncate text-sm font-bold text-stone-800 dark:text-white">${escapeHtml(profile?.display_name || 'Tên của bạn')}</p>
+            <p class="truncate text-xs text-stone-500 dark:text-stone-300">Thẻ đầu trang hồ sơ</p>
+          </div>
+        </div>
+      </div>
+      <p class="mt-2.5 flex flex-wrap items-center gap-1.5 text-sm font-semibold text-stone-800 dark:text-stone-100"><span class="truncate">${escapeHtml(item.name)}</span>${profile?.equipped_banner === item.id ? '<span class="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-600 dark:text-emerald-300">' + svgIcon('check', 'h-3 w-3') + 'Đang dùng</span>' : ''}</p>
+      <p class="mt-0.5 flex items-center gap-1 text-xs text-stone-400">${svgIcon('gem', 'h-3 w-3 text-[#f59e0b]')} ${item.cost.toLocaleString('vi-VN')} Linh Thạch</p>
+      <div class="mt-2.5">${shopItemButton(item, owned.has(item.id), profile?.equipped_banner === item.id, balance)}</div>
+    </div>`).join('');
+
   const boostInner = guest
     ? `<div class="flex flex-wrap items-center gap-2">
         <p class="text-sm text-stone-500 dark:text-stone-400">Đăng nhập để chọn truyện và Đề Cử 24 giờ bằng Linh Thạch.</p>
@@ -181,6 +197,7 @@ function shopSectionsHtml(profile) {
     ${sectionShell('gem', 'Khung viền Avatar', 'Xem trước trên avatar của bạn. Viền OWNER, PHÓ ADMIN và Top Tác giả luôn được ưu tiên hơn khung đã mua.', `<div class="grid gap-2.5 sm:grid-cols-2">${frameCards}</div>`)}
     ${sectionShell('sparkles', 'Màu Tên Hiển Thị', 'Đổi màu tên của bạn ở bình luận, đánh giá sao và thẻ hồ sơ — áp dụng tự động khắp trang.', `<div class="grid gap-2.5 sm:grid-cols-2">${nameColorCards}</div>`)}
     ${sectionShell('layers', 'Khung Thẻ Bình Luận', 'Khoác lớp nền và viền nghệ thuật lên mọi hộp bình luận của bạn trên Trang truyện & Trang đọc.', `<div class="grid gap-2.5 sm:grid-cols-2">${skinCards}</div>`)}
+    <div id="shop-banners" class="scroll-mt-24">${sectionShell('image', 'Ảnh Bìa Hồ Sơ', 'Biến thẻ đầu trang cá nhân và hồ sơ công khai thành bức tranh nghệ thuật — xem trước sống động ngay bên dưới.', `<div class="grid gap-2.5 sm:grid-cols-2">${bannerCards}</div>`)}</div>
     ${sectionShell('megaphone', 'Thẻ Đề Cử Truyện 24h', 'Đẩy một truyện đã duyệt lên dải Truyện Đề Cử trên Trang chủ trong 24 giờ (cộng dồn thời gian nếu đang được đề cử).', boostInner)}`;
 }
 
@@ -321,6 +338,7 @@ function chestEquipField(slot) {
   return slot === 'title' ? 'equipped_title'
     : slot === 'frame' ? 'equipped_frame'
     : slot === 'name_color' ? 'equipped_name_color'
+    : slot === 'banner' ? 'equipped_banner'
     : 'equipped_comment_skin';
 }
 
@@ -630,6 +648,7 @@ function wireShopEvents() {
       const field = slot === 'title' ? 'equipped_title'
         : slot === 'frame' ? 'equipped_frame'
         : slot === 'name_color' ? 'equipped_name_color'
+        : slot === 'banner' ? 'equipped_banner'
         : 'equipped_comment_skin';
       const next = liveProfile[field] === itemId ? null : itemId;
       equipBtn.disabled = true;
