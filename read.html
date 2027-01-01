@@ -28,7 +28,7 @@
     (function () {
       try {
         var t = localStorage.getItem('truyen_site_theme');
-        if (t === 'dark' || (!t && matchMedia('(prefers-color-scheme: dark)').matches)) {
+        if (t === 'dark' || !t) { // chưa lưu lựa chọn -> mặc định Dark-first (#87)
           document.documentElement.classList.add('dark');
         }
       } catch (e) { /* bỏ qua */ }
@@ -48,6 +48,42 @@
       box-shadow: inset 3px 0 0 #b85c48;
     }
     #mp-progress, #v-progress { accent-color: #b85c48; }
+
+    /* Bảng Aa + điều khiển đầu trang đọc theo NỀN ĐỌC (#87): tự thích ứng
+       với cả 3 nền Trắng / Vàng giấy / Tối bất kể chế độ Sáng/Tối của hệ
+       thống — chấm dứt lỗi nền đen chữ tối chìm mất. read.js đặt biến qua
+       body[data-paper] trong applyTheme(); chưa có data-paper (trước JS)
+       thì dùng bộ Tối theo mặc định Dark-first. */
+    body { --reader-line: #2e2e2e; --reader-hover: rgba(244, 244, 245, .09); }
+    body[data-paper="light"] { --reader-line: #e5e7eb; --reader-hover: rgba(24, 24, 27, .06); }
+    body[data-paper="sepia"] { --reader-line: #dfd3b8; --reader-hover: rgba(44, 34, 22, .07); }
+    body[data-paper="dark"] { --reader-line: #2e2e2e; --reader-hover: rgba(244, 244, 245, .09); }
+    .tvc-paper-line { border-color: var(--reader-line); }
+    .tvc-paper-hover { transition: background-color .15s ease; }
+    .tvc-paper-hover:hover { background-color: var(--reader-hover); }
+
+    .tvc-aa-panel {
+      --aa-bg: #1c1c1c; --aa-border: #2e2e2e; --aa-text: #f4f4f5;
+      --aa-label: #a1a1aa; --aa-hover: rgba(244, 244, 245, .09); --aa-box: #2e2e2e;
+      background-color: var(--aa-bg); border-color: var(--aa-border); color: var(--aa-text);
+    }
+    body[data-paper="light"] .tvc-aa-panel {
+      --aa-bg: #ffffff; --aa-border: #e5e7eb; --aa-text: #18181b;
+      --aa-label: #52525b; --aa-hover: rgba(24, 24, 27, .06); --aa-box: #e5e7eb;
+    }
+    body[data-paper="sepia"] .tvc-aa-panel {
+      --aa-bg: #f5efe0; --aa-border: #dfd3b8; --aa-text: #2c2216;
+      --aa-label: #6b5c43; --aa-hover: rgba(44, 34, 22, .07); --aa-box: #dfd3b8;
+    }
+    body[data-paper="dark"] .tvc-aa-panel {
+      --aa-bg: #1c1c1c; --aa-border: #2e2e2e; --aa-text: #f4f4f5;
+      --aa-label: #a1a1aa; --aa-hover: rgba(244, 244, 245, .09); --aa-box: #2e2e2e;
+    }
+    .tvc-aa-panel .tvc-aa-label { color: var(--aa-label); }
+    .tvc-aa-panel .tvc-aa-fontbox { border-color: var(--aa-box); }
+    .tvc-aa-panel .tvc-aa-btn { color: var(--aa-text); transition: background-color .15s ease; }
+    .tvc-aa-panel .tvc-aa-btn:hover { background-color: var(--aa-hover); }
+    .tvc-aa-panel .tvc-aa-btn.tvc-aa-active { background-color: #b85c48; color: #ffffff; }
 
     /* Đĩa than: vân đĩa chân thực + vệt ánh sáng xoay theo */
     .vinyl-disc {
@@ -97,11 +133,11 @@
       <!-- Thanh công cụ truyện chat (chỉ hiện khi truyện có story_type = chat) -->
       <div id="chat-toolbar" class="mt-6 hidden flex-wrap items-center gap-2">
         <button type="button" id="btn-chat-all"
-                class="inline-flex items-center gap-1.5 rounded-full border border-stone-300 px-3 py-1.5 text-xs font-semibold text-stone-600 transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:text-stone-300">
+                class="tvc-paper-line inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:border-[#b85c48] hover:text-[#b85c48]">
           Hiện toàn bộ chương
         </button>
         <button type="button" id="btn-chat-reset"
-                class="inline-flex items-center gap-1.5 rounded-full border border-stone-300 px-3 py-1.5 text-xs font-semibold text-stone-600 transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:text-stone-300">
+                class="tvc-paper-line inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:border-[#b85c48] hover:text-[#b85c48]">
           Đọc lại từ đầu
         </button>
         <span id="chat-progress" class="ml-auto text-[11px] text-stone-400"></span>
