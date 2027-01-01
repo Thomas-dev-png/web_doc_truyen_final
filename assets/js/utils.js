@@ -900,6 +900,7 @@ const ICON_PATHS = {
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
   sparkles: '<path d="M12 3l1.8 4.6L18.4 9l-4.6 1.4L12 15l-1.8-4.6L5.6 9l4.6-1.4z"/><path d="M19 14l.9 2.2L22 17l-2.1.8L19 20l-.9-2.2L16 17l2.1-.8z"/>',
   gem: '<path d="M7 3h10l4 6-9 12L3 9z"/><path d="M3 9h18"/><path d="M12 21 8.5 9 10.5 3h3L15.5 9z"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98"/><path d="m15.41 6.51-6.82 3.98"/>',
   gift: '<polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.56" y1="14.56" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/>',
 };
@@ -1123,6 +1124,33 @@ export function updateSeoMeta({ title, description, image, url, type } = {}) {
       canonical.setAttribute('href', url);
     }
   } catch { /* SEO là phần tăng cường — không chặn trang chính */ }
+}
+
+// Chia sẻ nhanh trang hiện tại (#109): ưu tiên Web Share API của hệ điều
+// hành (điện thoại), không có thì sao chép URL vào clipboard + toast.
+// Trả 'shared' | 'copied' | 'cancelled' | 'failed'; lỗi êm, không chặn trang.
+export async function sharePageLink({ title = '', text = '', url = '', copiedMessage = 'Đã sao chép liên kết — sẵn sàng dán lên Facebook hoặc Zalo!' } = {}) {
+  const shareUrl = url || globalThis.location?.href || 'https://taivancac.pages.dev/';
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: title || undefined, text: text || undefined, url: shareUrl });
+        return 'shared';
+      } catch (e) {
+        if (e?.name === 'AbortError') return 'cancelled'; // người dùng tự đóng hộp thoại
+        console.warn('[utils] navigator.share lỗi, chuyển sang sao chép liên kết:', e);
+      }
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast(copiedMessage, { icon: 'share' });
+      return 'copied';
+    }
+  } catch (e) {
+    console.warn('[utils] sharePageLink lỗi:', e);
+  }
+  showToast('Không chia sẻ tự động được trên thiết bị này — hãy sao chép thủ công đường dẫn trên thanh địa chỉ.', { icon: 'share' });
+  return 'failed';
 }
 
 // ============================================================

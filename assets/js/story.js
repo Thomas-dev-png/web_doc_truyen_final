@@ -28,7 +28,7 @@ import {
   avatarHtml, formatUserIdentity, updateSeoMeta, seoDescriptionText,
   adminTierOf, identityBadgesHtml, glowNameClass, topAuthorStyle, equippedNameColorClass, commentSkinClass, commentSkinOverlayHtml,
   topStoryBadgeHtml, topStoryRankOf,
-  todayVN, GIFT_PACKAGES, showToast, featuredBadgeHtml,
+  todayVN, GIFT_PACKAGES, showToast, featuredBadgeHtml, sharePageLink,
 } from './utils.js';
 
 const params = new URLSearchParams(location.search);
@@ -353,13 +353,19 @@ function renderActions() {
       ${nominated ? `${svgIcon('check', 'h-4 w-4')} Đã đề cử` : `${svgIcon('thumbsUp', 'h-4 w-4')} Đề cử`}
     </button>`;
 
+  const shareBtn = `
+    <button type="button" data-action="share" aria-label="Chia sẻ truyện này"
+      class="inline-flex items-center gap-2 rounded-full border border-stone-300 px-5 py-2.5 text-sm font-medium text-stone-600 transition hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">
+      ${svgIcon('share', 'h-4 w-4')} Chia sẻ
+    </button>`;
+
   const giftBtn = `
     <button type="button" data-action="gift"
       class="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-5 py-2.5 text-sm font-semibold text-[#251300] shadow-[0_6px_20px_rgba(245,158,11,0.35)] ring-1 ring-amber-200/60 transition hover:brightness-105">
       ${svgIcon('gem', 'h-4 w-4')} Tặng Linh Thạch
     </button>`;
 
-  container.innerHTML = primary + followBtn + nominateBtn + giftBtn;
+  container.innerHTML = primary + followBtn + nominateBtn + shareBtn + giftBtn;
 }
 
 // Theo dõi / Đề cử / sao đánh giá (nút render động -> dùng delegation)
@@ -374,6 +380,15 @@ els.detail?.addEventListener('click', (e) => {
   if (btn.dataset.action === 'follow') toggleFollow(storyData.story);
   else if (btn.dataset.action === 'nominate') toggleNominated(storyData.story.id);
   else if (btn.dataset.action === 'gift') { openStoryGiftModal(); return; }
+  else if (btn.dataset.action === 'share') {
+    sharePageLink({
+      title: `${storyData.story.title} — Tài Văn Các`,
+      text: seoDescriptionText(storyData.story.description, ''),
+      url: `https://taivancac.pages.dev/story.html?id=${encodeURIComponent(storyData.story.id)}`,
+      copiedMessage: 'Đã sao chép liên kết truyện — sẵn sàng dán lên Facebook hoặc Zalo!',
+    });
+    return;
+  }
   renderActions();
 });
 
@@ -1208,7 +1223,7 @@ async function init() {
     description: seoDescriptionText(story.description, `Đọc "${story.title}" trên Tài Văn Các — truyện chữ trực tuyến miễn phí.`),
     image: story.cover_url || '',
     url: `https://taivancac.pages.dev/story.html?id=${encodeURIComponent(story.id || storyId)}`,
-    type: 'book',
+    type: 'article',
   });
   storyData.chapters = [];
   storyData.firstChapterId = null;
