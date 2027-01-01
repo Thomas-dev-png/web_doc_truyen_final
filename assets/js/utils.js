@@ -44,41 +44,128 @@ export function formatUserIdentity(profile, fallbackEmail = '') {
 // OWNER khung vàng đế vương 2 lớp, PHÓ ADMIN khung bạc-trời, tác giả Top 1-3
 // theo opts.topRank (1|2|3 từ fetchTopAuthorRanks ở api.js). ringGold cũ giữ
 // làm fallback khi profile không đủ role. Toàn bộ đầu ra đã escape an toàn.
-// Lớp phủ họa tiết SVG cho khung avatar Tàng Bảo Các (#100): đặt trong
-// wrapper `relative` của avatarHtml, pointer-events-none nên không cản
-// tương tác; họa tiết ôm sát mép để khuôn mặt/chữ cái giữa luôn rõ ràng
-// ở mọi cỡ avatar (w-8 bình luận tới w-20 hồ sơ).
+// Lớp phủ họa tiết SVG cho khung avatar Tàng Bảo Các (#100, thiết kế lại
+// chi tiết tràn viền #101): SVG đặt trong wrapper `relative` của avatarHtml,
+// pointer-events-none nên không cản tương tác. Lớp phủ mở rộng ra ngoài vành
+// avatar qua .tvc-frame-overlay (inset -10% -> vòng tròn avatar chuẩn là tâm
+// (50,50) bán kính r=42 trong viewBox 100x100, đúng ở mọi cỡ avatar từ w-8
+// bình luận tới w-20 hồ sơ); họa tiết vươn từ r=42 ra tới ~r=60 tràn viền
+// nghệ thuật mà không che mặt ở giữa; svg overflow visible nên chi tiết
+// ngoài viewBox vẫn hiển thị. Góc độ đo theo chiều kim đồng hồ kiểu SVG:
+// 0° = 3h, 90° = 6h (đáy), 180° = 9h, -90° = 12h (đỉnh).
 function frameOverlayHtml(frameId) {
+  const P = (deg, r) => {
+    const a = (deg * Math.PI) / 180;
+    return [Number((50 + r * Math.cos(a)).toFixed(1)), Number((50 + r * Math.sin(a)).toFixed(1))];
+  };
   const star = (cx, cy, r, fill, cls = '') =>
     `<path d="M${cx} ${cy - r}l${(r * 0.22).toFixed(1)} ${(r * 0.78).toFixed(1)}l${(r * 0.78).toFixed(1)} ${(r * 0.22).toFixed(1)}l${(-r * 0.78).toFixed(1)} ${(r * 0.22).toFixed(1)}l${(-r * 0.22).toFixed(1)} ${(r * 0.78).toFixed(1)}l${(-r * 0.22).toFixed(1)} ${(-r * 0.78).toFixed(1)}l${(-r * 0.78).toFixed(1)} ${(-r * 0.22).toFixed(1)}l${(r * 0.78).toFixed(1)} ${(-r * 0.22).toFixed(1)}z" fill="${fill}" class="${cls}"/>`;
+  const dot = (deg, r, rad, fill, cls = '', op = '') => {
+    const [x, y] = P(deg, r);
+    return `<circle cx="${x}" cy="${y}" r="${rad}" fill="${fill}"${cls ? ` class="${cls}"` : ''}${op ? ` opacity="${op}"` : ''}/>`;
+  };
+  const spark = (deg, r, size, fill, cls = '') => {
+    const [x, y] = P(deg, r);
+    return star(x, y, size, fill, cls);
+  };
+  // Chiếc lá ngọc vẽ hướng lên (-y), xoay chĩa ra ngoài tại góc deg
+  // (tilt: nghiêng thêm theo vòng nguyệt quế ôm vành).
+  const leaf = (deg, r, len, wid, fill, tilt = 0) => {
+    const [x, y] = P(deg, r);
+    return `<g transform="translate(${x} ${y}) rotate(${deg + 90 + tilt})">`
+      + `<path d="M0 0Q${wid} ${(-len * 0.45).toFixed(1)} 0 ${-len}Q${-wid} ${(-len * 0.45).toFixed(1)} 0 0Z" fill="${fill}"/>`
+      + `<path d="M0 -1.5L0 ${-len + 2}" stroke="#064e3b" stroke-width="0.7" opacity=".45"/></g>`;
+  };
+  // Vân mây xoắn cổ phong tại góc deg, bán kính r.
+  const cloudCurl = (deg, r, tilt = 0) => {
+    const [x, y] = P(deg, r);
+    return `<g transform="translate(${x} ${y}) rotate(${deg + 90 + tilt})"><path d="M0 0a5 5 0 1 1 5 5 3 3 0 1 0-3-3 1.6 1.6 0 1 1 1.6 1.6" fill="none" stroke="#34d399" stroke-width="1.3" stroke-linecap="round"/></g>`;
+  };
+  // Tinh thể băng đa cạnh chĩa ra ngoài tại góc deg (fan: xòe độ).
+  const crystal = (deg, r0, len, wid, fill, fan = 0) => {
+    const [x, y] = P(deg, r0);
+    const w2 = wid / 2;
+    return `<g transform="translate(${x} ${y}) rotate(${deg + 90 + fan})">`
+      + `<path d="M${-w2} 1.5L${(-w2 * 0.55).toFixed(1)} ${(-len * 0.55).toFixed(1)}L0 ${-len}L${(w2 * 0.55).toFixed(1)} ${(-len * 0.55).toFixed(1)}L${w2} 1.5L${(w2 * 0.4).toFixed(1)} 3.4L${(-w2 * 0.4).toFixed(1)} 3.4Z" fill="${fill}" stroke="#e0f2fe" stroke-width="0.7" stroke-opacity=".85"/>`
+      + `<path d="M0 ${-len + 1.6}L0 -1" stroke="#f0f9ff" stroke-width="0.8" opacity=".65"/></g>`;
+  };
+  // Mảnh băng tinh hình thoi tại góc deg, bán kính r.
+  const iceDiamond = (deg, r, s, fill, cls = '') => {
+    const [x, y] = P(deg, r);
+    return `<polygon points="${x},${(y - s).toFixed(1)} ${(x + s * 0.55).toFixed(1)},${y} ${x},${(y + s).toFixed(1)} ${((Number(x)) - s * 0.55).toFixed(1)},${y}" fill="${fill}"${cls ? ` class="${cls}"` : ''}/>`;
+  };
+  // Ngọn lửa chu sa 3 lớp (ngoài #b85c48, giữa #ef4444, lõi #f59e0b)
+  // bốc ra ngoài tại góc deg.
+  const flame = (deg, r0, len, wid, fan = 0) => {
+    const [x, y] = P(deg, r0);
+    const layer = (s) => `M0 0C${(wid * s).toFixed(1)} ${(-len * 0.32 * s).toFixed(1)} ${(wid * 0.72 * s).toFixed(1)} ${(-len * 0.72 * s).toFixed(1)} 0 ${(-len * s).toFixed(1)}C${(-wid * 0.85 * s).toFixed(1)} ${(-len * 0.66 * s).toFixed(1)} ${(-wid * s).toFixed(1)} ${(-len * 0.34 * s).toFixed(1)} 0 0Z`;
+    return `<g transform="translate(${x} ${y}) rotate(${deg + 90 + fan})">`
+      + `<path d="${layer(1)}" fill="#b85c48"/>`
+      + `<path d="${layer(0.66)}" transform="translate(0 1.2)" fill="#ef4444"/>`
+      + `<path d="${layer(0.38)}" transform="translate(0 2)" fill="#f59e0b"/></g>`;
+  };
+
+  const [cox1, coy1] = P(-95, 55);
+  const [cox2, coy2] = P(-8, 55);
+  const [cix1, ciy1] = P(-95, 48);
+
   const motifs = {
-    // Ngọc Bích Lưu Ly: lá ngọc ôm hai góc dưới.
+    // Ngọc Bích Lưu Ly (#101): vòng kép phát sáng + vành lá ngọc & vân mây
+    // cổ phong ôm trọn nửa dưới (7h qua 6h tới 5h), đáy đính viên ngọc bích
+    // giọt nước đa diện có phản quang trắng.
     frame_ngoc_bich:
-      `<path d="M16 86c-7-2-11-8-11-15 7 0 12 4 14 11z" fill="#10b981" opacity=".9"/>`
-      + `<path d="M84 86c7-2 11-8 11-15-7 0-12 4-14 11z" fill="#34d399" opacity=".9"/>`
-      + `<circle cx="50" cy="92" r="2.4" fill="#6ee7b7"/>`,
-    // Lam Bảo Huyền Băng: tinh thể băng hai bên viền.
+      `<circle cx="50" cy="50" r="44.5" fill="none" stroke="#10b981" stroke-width="1.4" opacity=".85"/>`
+      + `<circle cx="50" cy="50" r="47.5" fill="none" stroke="#34d399" stroke-width="1" stroke-dasharray="0.1 4.5" stroke-linecap="round" opacity=".55"/>`
+      + [152, 134, 116].map((a) => leaf(a, 46, 10, 3.4, '#10b981', -18)).join('')
+      + [28, 46, 64].map((a) => leaf(a, 46, 10, 3.4, '#34d399', 18)).join('')
+      + [143, 107].map((a) => leaf(a, 47.5, 6.5, 2.4, '#6ee7b7', -8)).join('')
+      + [37, 73].map((a) => leaf(a, 47.5, 6.5, 2.4, '#6ee7b7', 8)).join('')
+      + cloudCurl(168, 45, 10) + cloudCurl(12, 45, -10)
+      + `<polygon points="50,87.5 43.5,94.5 50,103.5 56.5,94.5" fill="#10b981" stroke="#a7f3d0" stroke-width="0.8" stroke-opacity=".9"/>`
+      + `<polygon points="50,90.5 54.8,94.5 50,100 45.2,94.5" fill="#34d399" opacity=".85"/>`
+      + `<polygon points="48.2,90.8 50,88.6 51.4,91 49.4,92.6" fill="#ffffff" opacity=".85"/>`
+      + `<circle cx="40.5" cy="96.5" r="1.3" fill="#6ee7b7"/><circle cx="59.5" cy="96.5" r="1.3" fill="#6ee7b7"/>`
+      + spark(215, 50, 2.4, '#6ee7b7', 'tvc-star-twinkle') + spark(-35, 50, 2.4, '#6ee7b7', 'tvc-star-twinkle tvc-star-twinkle-d1'),
+    // Lam Bảo Huyền Băng (#101): 4 cụm tinh thể băng đa cạnh chĩa ra 4
+    // hướng chính + mảnh băng tinh, sao tuyết lấp lánh quanh viền.
     frame_lam_bao:
-      `<path d="M10 30l6 9-6 9-6-9z" fill="#7dd3fc" opacity=".95"/>`
-      + `<path d="M90 30l6 9-6 9-6-9z" fill="#38bdf8" opacity=".95"/>`
-      + `<path d="M10 30l6 9-6 9-6-9z" fill="none" stroke="#e0f2fe" stroke-width="1"/>`
-      + `<path d="M90 30l6 9-6 9-6-9z" fill="none" stroke="#e0f2fe" stroke-width="1"/>`,
-    // Huyết Nguyệt Chu Sa: trăng khuyết đỉnh khung +Spark lửa hai bên.
+      `<circle cx="50" cy="50" r="45.5" fill="none" stroke="#7dd3fc" stroke-width="1" stroke-dasharray="0.1 5" stroke-linecap="round" opacity=".4"/>`
+      + crystal(-90, 43, 17, 6, '#38bdf8') + crystal(-90, 44, 11, 4.4, '#e0f2fe', -26) + crystal(-90, 44, 11, 4.4, '#818cf8', 26)
+      + crystal(90, 43, 17, 6, '#38bdf8') + crystal(90, 44, 11, 4.4, '#818cf8', -26) + crystal(90, 44, 11, 4.4, '#e0f2fe', 26)
+      + crystal(180, 43, 17, 6, '#38bdf8') + crystal(180, 44, 11, 4.4, '#7dd3fc', -26) + crystal(180, 44, 11, 4.4, '#818cf8', 26)
+      + crystal(0, 43, 17, 6, '#38bdf8') + crystal(0, 44, 11, 4.4, '#818cf8', -26) + crystal(0, 44, 11, 4.4, '#7dd3fc', 26)
+      + iceDiamond(45, 50, 3, '#bae6fd') + iceDiamond(135, 52, 2.4, '#7dd3fc', 'tvc-star-twinkle')
+      + iceDiamond(225, 50, 3, '#818cf8') + iceDiamond(315, 52, 2.4, '#e0f2fe', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + spark(22, 51, 2.6, '#bae6fd', 'tvc-star-twinkle') + spark(158, 51, 2.4, '#e0f2fe', 'tvc-star-twinkle tvc-star-twinkle-d2')
+      + spark(202, 51, 2.6, '#7dd3fc', 'tvc-star-twinkle tvc-star-twinkle-d1') + spark(338, 51, 2.4, '#bae6fd', 'tvc-star-twinkle')
+      + dot(68, 54, 1.1, '#ffffff', '', '.8') + dot(112, 54, 1.1, '#ffffff', '', '.8')
+      + dot(-68, 54, 1.1, '#ffffff', '', '.8') + dot(-112, 54, 1.1, '#ffffff', '', '.8'),
+    // Huyết Nguyệt Chu Sa (#101): trăng huyết lưỡi liềm lớn ôm cong viền
+    // trên bên phải + dải lửa chu sa uốn lượn hai bên dưới + tàn lửa bay.
     frame_huyet_nguyet:
-      `<path d="M56 3a9 9 0 1 0 8 13A11 11 0 0 1 56 3z" fill="#fda4af"/>`
-      + `<path d="M14 22c2 4 1 7-2 9 5 0 7-3 6-7-1 2-2 3-3 3 .4-2 0-4-1-5z" fill="#f59e0b"/>`
-      + `<path d="M86 22c-2 4-1 7 2 9-5 0-7-3-6-7 1 2 2 3 3 3-.4-2 0-4 1-5z" fill="#fb923c"/>`,
-    // Tinh Tú Ngân Hà: sao lấp lánh bao quanh.
+      `<circle cx="50" cy="50" r="44.5" fill="none" stroke="#b85c48" stroke-width="1" opacity=".35"/>`
+      + `<path d="M${cox1} ${coy1}A55 55 0 0 1 ${cox2} ${coy2}A48 48 0 0 0 ${cix1} ${ciy1}Z" fill="#b85c48" stroke="#f59e0b" stroke-width="0.9" stroke-opacity=".85"/>`
+      + dot(-70, 51.5, 1.5, '#7f1d1d', '', '.55') + dot(-35, 51.5, 1.1, '#7f1d1d', '', '.55')
+      + spark(-128, 52, 2.6, '#fcd34d', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + dot(180, 52, 1.3, '#fcd34d', 'tvc-star-twinkle')
+      + [126, 142, 158].map((a, i) => flame(a, 44, [12, 16.5, 11][i], 4.6, [-14, 0, 14][i])).join('')
+      + [22, 38, 54].map((a, i) => flame(a, 44, [11, 16.5, 12][i], 4.6, [14, 0, -14][i])).join('')
+      + dot(118, 52, 1.3, '#fb923c', 'tvc-star-twinkle') + dot(152, 54, 1, '#f59e0b')
+      + dot(62, 52, 1.3, '#f59e0b', 'tvc-star-twinkle tvc-star-twinkle-d1') + dot(28, 54, 1, '#fb923c', 'tvc-star-twinkle tvc-star-twinkle-d2'),
+    // Tinh Tú Ngân Hà (#100, chỉnh lại vị trí theo lưới r=42 của #101):
+    // sao lấp lánh ôm quanh ngoài viền.
     frame_tinh_tu:
-      star(18, 16, 7, '#fde68a', 'tvc-star-twinkle')
-      + star(84, 22, 5.5, '#c4b5fd', 'tvc-star-twinkle tvc-star-twinkle-d1')
-      + star(78, 80, 6.5, '#fcd34d', 'tvc-star-twinkle tvc-star-twinkle-d2')
-      + star(20, 78, 5, '#93c5fd', 'tvc-star-twinkle tvc-star-twinkle-d1')
-      + `<circle cx="50" cy="6" r="1.8" fill="#fff" class="tvc-star-twinkle tvc-star-twinkle-d2"/>`,
+      spark(-140, 52, 6, '#fde68a', 'tvc-star-twinkle')
+      + spark(-38, 54, 5, '#c4b5fd', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + spark(140, 52, 5, '#93c5fd', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + spark(42, 54, 6, '#fcd34d', 'tvc-star-twinkle tvc-star-twinkle-d2')
+      + spark(-90, 53, 3.2, '#ffffff', 'tvc-star-twinkle tvc-star-twinkle-d2')
+      + dot(-105, 48, 1.4, '#ffffff', 'tvc-star-twinkle') + dot(105, 49, 1.3, '#fde68a', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + dot(180, 50, 1.3, '#c4b5fd') + dot(0, 50, 1.3, '#ffffff', 'tvc-star-twinkle tvc-star-twinkle-d2'),
   };
   const body = motifs[frameId];
   if (!body) return '';
-  return `<svg class="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" fill="none" aria-hidden="true">${body}</svg>`;
+  return `<span class="tvc-frame-overlay pointer-events-none absolute" aria-hidden="true"><svg class="h-full w-full" viewBox="0 0 100 100" fill="none" aria-hidden="true">${body}</svg></span>`;
 }
 
 // Khung shop đang trang bị thật sự áp dụng (chỉ khi không có viền cấp cao
