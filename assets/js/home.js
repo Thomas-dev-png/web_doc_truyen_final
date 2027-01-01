@@ -760,9 +760,9 @@ async function loadStories() {
 // Tầng 2 — Danh sách hạng 04-09: 2 cột trên desktop (04-06 trái, 07-09
 // phải), 1 cột trên mobile.
 
-// Huy hiệu TOP nổi giữa mép trên của thẻ bục vinh danh (#85).
+// Huy hiệu TOP nổi giữa mép trên của ảnh bìa (#85, neo theo bìa #94).
 function podiumBadgeHtml(rank) {
-  return `<span class="absolute -top-3 left-1/2 z-10 -translate-x-1/2">${topStoryBadgeHtml(rank)}</span>`;
+  return `<span class="absolute -top-2.5 left-1/2 z-10 -translate-x-1/2">${topStoryBadgeHtml(rank)}</span>`;
 }
 
 function podiumStatsHtml(tab, story) {
@@ -783,17 +783,23 @@ function podiumCardHtml(story, rank, tab) {
   const aStyle = topAuthorStyle(aRank);
   const frame = topAuthorStyle(rank)?.frame || '';
   const orderCls = rank === 2 ? 'order-2 md:order-1' : rank === 1 ? 'order-1 md:order-2' : 'order-3';
+  // Mobile (#94): thẻ ngang gọn (bìa trái + cột thông tin phải) chống phình
+  // chiều cao & lệch phải; desktop (md:) trở lại thẻ dọc căn giữa như cũ.
   return `
-    <a href="${storyUrl(story.id)}" class="group relative flex w-full flex-col items-center rounded-3xl border bg-white p-5 pt-6 text-center shadow-sm transition hover:shadow-lg dark:bg-[#1c1c1c] ${orderCls} ${isFirst ? 'border-amber-400/70 shadow-[0_0_22px_rgba(245,158,11,0.20)] dark:border-amber-400/50 md:p-6 md:pt-7' : 'border-stone-200 dark:border-white/10'}">
-      ${podiumBadgeHtml(rank)}
-      <span class="relative ${isFirst ? 'h-28 w-20' : 'h-24 w-16'} shrink-0 overflow-hidden rounded-xl bg-stone-100 dark:bg-white/5 ${frame}">${coverHtml(story, false)}</span>
-      <span class="mt-3 w-full text-center line-clamp-2 ${isFirst ? 'text-base' : 'text-sm'} font-bold leading-snug text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(story.title || 'Truyện')}</span>
-      <span class="mt-1.5 flex max-w-full flex-wrap items-center justify-center gap-1.5 text-xs">
-        <span class="min-w-0 truncate ${aStyle ? `${aStyle.name} font-bold` : 'text-stone-500 dark:text-stone-400'}">${escapeHtml(story.author_name || 'Đang cập nhật')}</span>
-        ${topAuthorBadgeHtml(aRank, { size: 'sm' })}
+    <a href="${storyUrl(story.id)}" class="group relative flex w-full flex-row items-center gap-3.5 rounded-3xl border bg-white p-3.5 text-left shadow-sm transition hover:shadow-lg dark:bg-[#1c1c1c] md:flex-col md:items-center md:gap-0 md:p-5 md:pt-6 md:text-center ${orderCls} ${isFirst ? 'border-amber-400/70 shadow-[0_0_22px_rgba(245,158,11,0.20)] dark:border-amber-400/50 md:p-6 md:pt-7' : 'border-stone-200 dark:border-white/10'}">
+      <span class="relative shrink-0">
+        ${podiumBadgeHtml(rank)}
+        <span class="block ${isFirst ? 'h-24 w-16 md:h-28 md:w-20' : 'h-24 w-16 md:h-24 md:w-16'} overflow-hidden rounded-xl bg-stone-100 dark:bg-white/5 ${frame}">${coverHtml(story, false)}</span>
       </span>
-      ${story.genre ? `<span class="mt-2 max-w-full rounded-full border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">${escapeHtml(story.genre)}</span>` : ''}
-      <span class="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs font-semibold text-stone-500 dark:text-stone-400">${podiumStatsHtml(tab, story)}</span>
+      <span class="min-w-0 flex-1 md:w-full">
+        <span class="block w-full line-clamp-2 text-sm font-bold leading-snug text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f] md:mt-3 ${isFirst ? 'md:text-base' : ''}">${escapeHtml(story.title || 'Truyện')}</span>
+        <span class="mt-1.5 flex max-w-full flex-wrap items-center gap-1.5 text-xs md:justify-center">
+          <span class="min-w-0 truncate ${aStyle ? `${aStyle.name} font-bold` : 'text-stone-500 dark:text-stone-400'}">${escapeHtml(story.author_name || 'Đang cập nhật')}</span>
+          ${topAuthorBadgeHtml(aRank, { size: 'sm' })}
+        </span>
+        ${story.genre ? `<span class="mt-2 inline-block max-w-full truncate rounded-full border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-2 py-0.5 align-middle text-[10px] font-medium text-amber-600 dark:text-amber-400 md:inline-flex">${escapeHtml(story.genre)}</span>` : ''}
+        <span class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-stone-500 dark:text-stone-400 md:mt-3 md:justify-center">${podiumStatsHtml(tab, story)}</span>
+      </span>
     </a>`;
 }
 
