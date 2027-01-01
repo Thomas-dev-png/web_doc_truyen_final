@@ -28,7 +28,7 @@ import {
   avatarHtml, formatUserIdentity, updateSeoMeta, seoDescriptionText,
   adminTierOf, identityBadgesHtml, glowNameClass, topAuthorStyle,
   topStoryBadgeHtml, topStoryRankOf,
-  todayVN, GIFT_PACKAGES, showToast,
+  todayVN, GIFT_PACKAGES, showToast, featuredBadgeHtml,
 } from './utils.js';
 
 const params = new URLSearchParams(location.search);
@@ -163,8 +163,9 @@ function coverHtml(story) {
     ? `<span class="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-[#251300] shadow-md">${svgIcon('message', 'h-3.5 w-3.5')} Truyện Chat</span>`
     : '';
   const topBadge = topStoryBadgeHtml(storyTopRank);
-  const badgesHtml = (topBadge || chatBadge)
-    ? `<div class="absolute left-2 top-2 z-10 flex flex-col items-start gap-1">${topBadge}${chatBadge}</div>` : '';
+  const featuredBadge = featuredBadgeHtml(story); // ĐỀ CỬ 24h bằng Linh Thạch (#90)
+  const badgesHtml = (topBadge || featuredBadge || chatBadge)
+    ? `<div class="absolute left-2 top-2 z-10 flex flex-col items-start gap-1">${topBadge}${featuredBadge}${chatBadge}</div>` : '';
   if (!story.cover_url) return `${fallback}${badgesHtml}`;
   // Fallback TRƯỚC, ảnh SAU, cả hai absolute inset-0: ảnh luôn vẽ đè lên
   // placeholder (ảnh lỗi -> onerror ẩn ảnh để lộ fallback).

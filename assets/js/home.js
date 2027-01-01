@@ -16,11 +16,12 @@
 
 import { mountHeader, mountFooter } from './layout.js';
 import { getCurrentUser } from './auth.js';
-import { fetchStories, fetchFirstChapters, fetchLatestChaptersBatch, fetchMyProfile, fetchStoryRatingsSummary, fetchActiveEvent, fetchTopStoriesByLikes, fetchTopAuthorRanks, fetchTopStoryIdsByViews } from './api.js';
+import { fetchStories, fetchFirstChapters, fetchLatestChaptersBatch, fetchMyProfile, fetchStoryRatingsSummary, fetchActiveEvent, fetchTopStoriesByLikes, fetchTopAuthorRanks, fetchTopStoryIdsByViews, fetchFeaturedStories } from './api.js';
 import {
   escapeHtml, storyUrl, readUrl, formatViews, formatDate, GENRES,
   getFollows, removeFollow, getReadingProgress, progressInfo, svgIcon, timeAgo,
   topStoryBadgeHtml, topStoryRankOf, topAuthorStyle, topAuthorBadgeHtml,
+  featuredBadgeHtml,
 } from './utils.js';
 
 const PAGE_SIZE = 12;
@@ -43,6 +44,7 @@ function cacheEls() {
     pagination: document.getElementById('pagination'),
     headerPagination: document.getElementById('header-pagination'),
     newStrip: document.getElementById('new-strip'),
+    featuredStrip: document.getElementById('featured-strip'),
     meta: document.getElementById('result-meta'),
     genreFilter: document.getElementById('genre-filter'),
     statusFilter: document.getElementById('status-filter'),
@@ -103,6 +105,9 @@ function coverHtml(story, showBadge = true) {
   if (showBadge) {
     const topBadge = topStoryBadgeHtml(topStoryRankOf(topStoryIds, story.id));
     if (topBadge) badges.push(topBadge);
+    // Huy hiệu ĐỀ CỬ 24h bằng Linh Thạch (#90) — ngay dưới TOP, trên TRUYỆN CHAT/MỚI.
+    const featuredBadge = featuredBadgeHtml(story);
+    if (featuredBadge) badges.push(featuredBadge);
   }
   if (showBadge && story.story_type === 'chat') {
     badges.push(`<span class="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide text-[#251300] shadow-md">${svgIcon('message', 'h-3 w-3')} Truyện Chat</span>`);
@@ -545,6 +550,67 @@ async function loadNewStrip() {
     renderNewStrip([]);
   }
 }
+// Dải Truyện Đề Cử 24h (#90): truyện có featured_until còn hạn, do độc giả
+// đẩy lên bằng Linh Thạch ở Tàng Bảo Các; tự ẩn khi không có truyện nào.
+function featuredRemainingLabel(untilIso) {
+  const ms = new Date(untilIso).getTime() - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  const hours = ms / 3600000;
+  if (hours >= 48) return `Còn ~${Math.floor(hours / 24)} ngày`;
+  return `Còn ~${Math.max(1, Math.ceil(hours))} giờ`;
+}
+
+function renderFeaturedStrip(items) {
+  const el = els.featuredStrip;
+  const section = document.getElementById('featured-section');
+  if (!el) return;
+  if (!items?.length) {
+    section?.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  section?.classList.remove('hidden');
+  el.innerHTML = `
+    <div class="rounded-2xl border border-[#f59e0b]/40 bg-gradient-to-br from-[#f59e0b]/10 to-transparent p-4 shadow-sm dark:border-[#f59e0b]/25 dark:from-[#f59e0b]/10 sm:p-5">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#f59e0b] text-[#251300] shadow-sm">${svgIcon('sparkles', 'h-4 w-4')}</span>
+        <h2 class="text-base font-bold text-stone-900 dark:text-white sm:text-lg">Truyện Đề Cử</h2>
+        <span class="text-xs text-stone-400">được độc giả đẩy lên nổi bật bằng Linh Thạch trong 24 giờ</span>
+      </div>
+      <div class="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        ${items.map((s) => {
+          const initial = escapeHtml((s.title || 'T').trim().charAt(0).toUpperCase() || 'T');
+          const miniCover = `
+            <span class="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-stone-100 to-stone-200 font-serif text-lg font-bold text-stone-400 dark:from-white/10 dark:to-white/5">${initial}</span>
+            ${s.cover_url ? `<img src="${escapeHtml(s.cover_url)}" alt="" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.classList.add('hidden')" />` : ''}`;
+          return `
+          <a href="${storyUrl(s.id)}" class="group flex items-center gap-3 rounded-xl border border-stone-200 bg-white p-2.5 shadow-sm transition hover:shadow-md dark:border-white/10 dark:bg-[#1c1c1c]">
+            <span class="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">${miniCover}</span>
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-sm font-bold text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(s.title)}</span>
+              <span class="block truncate text-xs text-stone-400">${svgIcon('pen', 'h-3 w-3 inline-block align-[-1px]')} ${escapeHtml(s.author_name || 'Đang cập nhật')}</span>
+              <span class="mt-1 flex flex-wrap items-center gap-1.5">
+                ${featuredBadgeHtml(s)}
+                <span class="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-300">${svgIcon('clock', 'h-3 w-3')} ${escapeHtml(featuredRemainingLabel(s.featured_until))}</span>
+              </span>
+            </span>
+          </a>`;
+        }).join('')}
+      </div>
+    </div>`;
+}
+
+async function loadFeaturedStrip() {
+  try {
+    const { stories, error } = await fetchFeaturedStories(6);
+    if (error || !stories?.length) { renderFeaturedStrip([]); return; }
+    renderFeaturedStrip(stories);
+  } catch (e) {
+    console.warn('[home] Tải dải Truyện Đề Cử lỗi:', e);
+    renderFeaturedStrip([]);
+  }
+}
+
 
 export async function loadActiveEventSection() {
   const section = document.getElementById('event-section');
@@ -1106,6 +1172,7 @@ async function init() {
   // Khó Sự kiện đang diễn ra (chỉ hiển thị khi admin bật)
   loadActiveEventSection();
   loadNewStrip(); // Dải Mới Lên Sóng (#80) — tự ẩn khi không có truyện
+  loadFeaturedStrip(); // Dải Truyện Đề Cử 24h (#90) — tự ẩn khi không có truyện đang đề cử
 
   // Bảng Xếp Hạng + điểm đánh giá: chạy song song với lượt tải danh sách.
   // Khi điểm đánh giá về sau, merge vào grid (badge sao) và refresh leaderboard.

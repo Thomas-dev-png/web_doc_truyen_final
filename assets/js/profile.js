@@ -13,12 +13,14 @@ import {
   fetchMyProfile, requestAuthorRole, updateProfile, uploadAvatar,
   createAdminMessage, fetchMyAdminMessages, notifyAdminUsers, fetchAuthorChapterTotal,
   fetchTopAuthorRanks,
+  buySpiritItem, equipSpiritItem, boostStoryWithStones, fetchBoostableStories,
 } from './api.js';
 import {
   escapeHtml, avatarHtml, formatUserIdentity, svgIcon, timeAgo, getAuthorRank, getReaderRank, getReadingProgress,
   validateCoverFile, COVER_TYPES, COVER_MAX_BYTES,
   adminBadgeHtml, glowNameClass, identityBadgesHtml, topAuthorBadgeHtml,
   readerLevelOf, levelBadgeHtml, questFlagGet,
+  TITLE_ITEMS, FRAME_ITEMS, BOOST_COST, spiritItemOf, equippedTitleBadgeHtml, formatDate,
 } from './utils.js';
 
 const els = {
@@ -28,6 +30,20 @@ const els = {
 
 // Hạng Top tác giả của chính chủ hồ sơ (#85) — nạp ở init() trước render đầu.
 let myTopAuthorRank = null;
+
+// Hồ sơ đang hiển thị (#90): các luồng mua/trang bị cập nhật tại chỗ rồi vẽ
+// lại từng khối, listener bên dưới giữ số dư khớp với Header (#89).
+let liveProfile = null;
+let liveUser = null;
+let boostable = { own: [], popular: [] };
+let boostArmedUntil = 0;
+
+window.addEventListener('tvc:stones-changed', (e) => {
+  const delta = Number(e.detail?.delta) || 0;
+  if (liveProfile && delta) {
+    liveProfile.spirit_stones = Math.max(0, (Number(liveProfile.spirit_stones) || 0) + delta);
+  }
+});
 
 const AVATAR_MAX_DIM = 300; // ảnh đại diện vuông 300x300
 
@@ -123,9 +139,10 @@ function walletSectionHtml(profile, role) {
           Ví Linh Thạch & Cảnh Giới
         </h2>
         <p class="ml-auto flex items-baseline gap-1.5">
-          <span class="text-2xl font-extrabold text-[#f59e0b]">${stones.toLocaleString('vi-VN')}</span>
+          <span class="text-2xl font-extrabold text-[#f59e0b]" data-stones-balance="${stones}">${stones.toLocaleString('vi-VN')}</span>
           <span class="text-xs font-medium text-stone-400">Linh Thạch</span>
         </p>
+        <a href="#spirit-shop" class="inline-flex items-center gap-1 rounded-full border border-[#f59e0b]/50 bg-[#f59e0b]/10 px-2.5 py-1 text-xs font-bold text-amber-600 transition hover:bg-[#f59e0b]/20 dark:text-amber-300">${svgIcon('sparkles', 'h-3.5 w-3.5')} Mở Tàng Bảo Các</a>
       </div>
       <div class="px-6 py-5">
         <div class="flex flex-wrap items-center gap-2">
@@ -147,12 +164,236 @@ function walletSectionHtml(profile, role) {
     </section>`;
 }
 
+// ============================================================
+// TÀNG BẢO CÁC (#90) — Đổi Linh Thạch lấy Danh hiệu / Khung viền /
+// Thẻ Đề Cử Truyện 24h. Mua + trang bị + đề cử qua RPC ở api.js;
+// số dư đồng bộ khắp trang qua sự kiện tvc:stones-changed (#89).
+// ============================================================
+
+function shopItemButton(item, owned, equipped, balance) {
+  const base = 'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50';
+  if (!owned) {
+    return `<button type="button" data-shop-buy="${item.id}" ${balance < item.cost ? 'disabled title="Chưa đủ Linh Thạch"' : ''} class="${base} bg-gradient-to-r from-[#f59e0b] to-[#d97706] text-[#251300] shadow-[0_4px_14px_rgba(245,158,11,0.35)] hover:brightness-105">${svgIcon('gem', 'h-3.5 w-3.5')} Đổi ngay · ${item.cost.toLocaleString('vi-VN')}</button>`;
+  }
+  if (equipped) {
+    return `<button type="button" data-shop-equip="${item.slot}:${item.id}" class="${base} border border-emerald-400/60 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300">${svgIcon('check', 'h-3.5 w-3.5')} Đang dùng — bấm để tháo</button>`;
+  }
+  return `<button type="button" data-shop-equip="${item.slot}:${item.id}" class="${base} border border-[#b85c48]/50 text-[#b85c48] hover:bg-[#b85c48]/10 dark:text-[#e08a73]">${svgIcon('sparkles', 'h-3.5 w-3.5')} Trang bị</button>`;
+}
+
+function shopSectionHtml(profile) {
+  const owned = new Set(profile.unlocked_items || []);
+  const balance = Number(profile.spirit_stones) || 0;
+
+  const titleCards = TITLE_ITEMS.map((item) => `
+    <div class="rounded-2xl border border-stone-200 p-3.5 dark:border-white/10">
+      <div class="flex flex-wrap items-center gap-1.5">${equippedTitleBadgeHtml({ equipped_title: item.id })}${owned.has(item.id) ? '' : '<span class="text-xs text-stone-400">chưa sở hữu</span>'}</div>
+      <p class="mt-2 text-sm font-semibold text-stone-800 dark:text-stone-100">${escapeHtml(item.name)}</p>
+      <p class="mt-0.5 flex items-center gap-1 text-xs text-stone-400">${svgIcon('gem', 'h-3 w-3 text-[#f59e0b]')} ${item.cost.toLocaleString('vi-VN')} Linh Thạch</p>
+      <div class="mt-2.5">${shopItemButton(item, owned.has(item.id), profile.equipped_title === item.id, balance)}</div>
+    </div>`).join('');
+
+  const framePreview = (item) => profile.avatar_url
+    ? `<span class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-stone-100 dark:bg-white/5 ${item.ring}"><img src="${escapeHtml(profile.avatar_url)}" alt="" class="h-full w-full object-cover" onerror="this.remove()" /></span>`
+    : `<span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#b85c48] to-[#f59e0b] font-semibold text-white ${item.ring}">${escapeHtml((profile.display_name || 'B').trim().charAt(0).toUpperCase() || 'B')}</span>`;
+
+  const frameCards = FRAME_ITEMS.map((item) => `
+    <div class="flex items-center gap-3 rounded-2xl border border-stone-200 p-3.5 dark:border-white/10">
+      ${framePreview(item)}
+      <div class="min-w-0 flex-1">
+        <p class="truncate text-sm font-semibold text-stone-800 dark:text-stone-100">${escapeHtml(item.name)}</p>
+        <p class="mt-0.5 flex items-center gap-1 text-xs text-stone-400">${svgIcon('gem', 'h-3 w-3 text-[#f59e0b]')} ${item.cost.toLocaleString('vi-VN')} Linh Thạch</p>
+        <div class="mt-2">${shopItemButton(item, owned.has(item.id), profile.equipped_frame === item.id, balance)}</div>
+      </div>
+    </div>`).join('');
+
+  return `
+  <section id="spirit-shop" class="mt-4 scroll-mt-24 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+    <div class="flex flex-wrap items-center gap-3 border-b border-stone-200 bg-stone-50 px-6 py-4 dark:border-white/10 dark:bg-white/5">
+      <h2 class="flex items-center gap-2 text-sm font-semibold text-stone-800 dark:text-stone-100">
+        <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#b85c48] text-white shadow-sm">${svgIcon('gem', 'h-4 w-4')}</span>
+        Tàng Bảo Các <span class="font-normal text-stone-400">— Đổi Linh Thạch lấy danh hiệu & khung viền</span>
+      </h2>
+      <p class="ml-auto flex items-baseline gap-1.5">
+        <span class="text-xl font-extrabold text-[#f59e0b]" data-stones-balance="${balance}">${balance.toLocaleString('vi-VN')}</span>
+        <span class="text-xs font-medium text-stone-400">Linh Thạch</span>
+      </p>
+    </div>
+    <div class="space-y-6 px-6 py-5">
+      <div>
+        <h3 class="text-sm font-bold text-stone-800 dark:text-stone-100">Danh hiệu Bình luận</h3>
+        <p class="mt-0.5 text-xs text-stone-400">Hiển thị cạnh tên của bạn ở bình luận và đánh giá sao.</p>
+        <div class="mt-3 grid gap-2.5 sm:grid-cols-2">${titleCards}</div>
+      </div>
+      <div>
+        <h3 class="text-sm font-bold text-stone-800 dark:text-stone-100">Khung viền Avatar</h3>
+        <p class="mt-0.5 text-xs text-stone-400">Xem trước trên avatar của bạn. Viền OWNER, PHÓ ADMIN và Top Tác giả luôn được ưu tiên hơn khung đã mua.</p>
+        <div class="mt-3 grid gap-2.5 sm:grid-cols-2">${frameCards}</div>
+      </div>
+      <div>
+        <h3 class="text-sm font-bold text-stone-800 dark:text-stone-100">Thẻ Đề Cử Truyện 24h</h3>
+        <p class="mt-0.5 text-xs text-stone-400">Đẩy một truyện đã duyệt lên dải Truyện Đề Cử trên Trang chủ trong 24 giờ (cộng dồn thời gian nếu đang được đề cử).</p>
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          <select id="boost-story-select" aria-label="Chọn truyện để Đề Cử 24h" class="min-w-[12rem] flex-1 rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm text-stone-800 focus:border-[#f59e0b] focus:outline-none focus:ring-2 focus:ring-[#f59e0b]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100">
+            <option value="">Đang tải danh sách truyện…</option>
+          </select>
+          <button type="button" id="btn-boost-story" ${balance < BOOST_COST ? 'disabled title="Chưa đủ 200 Linh Thạch"' : ''} class="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-4 py-2.5 text-sm font-bold text-[#251300] shadow-[0_6px_20px_rgba(245,158,11,0.35)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50">${svgIcon('sparkles', 'h-4 w-4')} Đề cử 24h · ${BOOST_COST} Linh Thạch</button>
+        </div>
+        <p id="boost-selected-note" class="mt-2 text-xs text-stone-400"></p>
+      </div>
+    </div>
+  </section>`;
+}
+
+function rerenderShop() {
+  const old = document.getElementById('spirit-shop');
+  if (old && liveProfile) old.outerHTML = shopSectionHtml(liveProfile);
+  fillBoostSelect();
+}
+
+function boostStoryById(id) {
+  return [...boostable.own, ...boostable.popular].find((s) => s.id === id) || null;
+}
+
+function updateBoostNote() {
+  const sel = document.getElementById('boost-story-select');
+  const note = document.getElementById('boost-selected-note');
+  if (!sel || !note) return;
+  const story = boostStoryById(sel.value);
+  if (!story) {
+    note.textContent = '';
+    return;
+  }
+  note.innerHTML = story.featured_until && new Date(story.featured_until).getTime() > Date.now()
+    ? `Đang được Đề Cử tới ${escapeHtml(formatDate(story.featured_until))} — đề cử tiếp sẽ cộng dồn thời gian.`
+    : 'Truyện chưa được Đề Cử — bấm nút để nổi bật trong 24 giờ.';
+}
+
+function fillBoostSelect() {
+  const sel = document.getElementById('boost-story-select');
+  if (!sel) return;
+  const opt = (s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.title || 'Truyện không tên')}</option>`;
+  const parts = [];
+  if (boostable.own.length) parts.push(`<optgroup label="Truyện của tôi">${boostable.own.map(opt).join('')}</optgroup>`);
+  if (boostable.popular.length) parts.push(`<optgroup label="Truyện nổi bật">${boostable.popular.map(opt).join('')}</optgroup>`);
+  sel.innerHTML = parts.length ? parts.join('') : '<option value="">Chưa có truyện đã duyệt nào</option>';
+  updateBoostNote();
+}
+
+async function loadBoostOptions(userId) {
+  try {
+    boostable = await fetchBoostableStories(userId);
+  } catch (e) {
+    console.warn('[profile] Tải danh sách truyện Đề Cử lỗi:', e);
+  }
+  fillBoostSelect();
+}
+
+async function handleBoostStory() {
+  if (!liveProfile) return;
+  const sel = document.getElementById('boost-story-select');
+  const btn = document.getElementById('btn-boost-story');
+  const storyId = sel?.value;
+  if (!storyId) {
+    setMsg('request-message', 'Hãy chọn một truyện để đề cử.', true);
+    return;
+  }
+  if ((Number(liveProfile.spirit_stones) || 0) < BOOST_COST) {
+    setMsg('request-message', `Chưa đủ ${BOOST_COST} Linh Thạch để Đề Cử 24h.`, true);
+    return;
+  }
+  // Xác nhận 2 nhịp trong 4 giây tránh bấm nhầm trừ một lúc 200 Linh Thạch.
+  if (Date.now() > boostArmedUntil) {
+    boostArmedUntil = Date.now() + 4000;
+    if (btn) {
+      btn.dataset.armed = '1';
+      btn.innerHTML = `${svgIcon('sparkles', 'h-4 w-4')} Bấm lại để xác nhận −${BOOST_COST} Linh Thạch`;
+    }
+    setTimeout(() => {
+      boostArmedUntil = 0;
+      if (btn?.dataset.armed) {
+        delete btn.dataset.armed;
+        btn.innerHTML = `${svgIcon('sparkles', 'h-4 w-4')} Đề cử 24h · ${BOOST_COST} Linh Thạch`;
+      }
+    }, 4100);
+    return;
+  }
+  boostArmedUntil = 0;
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = 'Đang đề cử…';
+  }
+  const { error } = await boostStoryWithStones(storyId, BOOST_COST);
+  if (error) {
+    setMsg('request-message', `Chưa đề cử được: ${error.message || 'Lỗi máy chủ.'}`, true);
+    rerenderShop();
+    return;
+  }
+  const entry = boostStoryById(storyId);
+  if (entry) entry.featured_until = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+  setMsg('request-message', 'Đã Đề Cử truyện trong 24 giờ! Truyện sẽ nổi bật ở dải Truyện Đề Cử trên Trang chủ.');
+  rerenderShop();
+}
+
+function wireShopEvents() {
+  if (!els.detail || els.detail.dataset.shopWired) return;
+  els.detail.dataset.shopWired = '1';
+  els.detail.addEventListener('click', async (e) => {
+    const buyBtn = e.target.closest('[data-shop-buy]');
+    if (buyBtn && liveProfile) {
+      const item = spiritItemOf(buyBtn.dataset.shopBuy);
+      if (!item) return;
+      buyBtn.disabled = true;
+      const prevHtml = buyBtn.innerHTML;
+      buyBtn.innerHTML = 'Đang đổi…';
+      const { error } = await buySpiritItem(item.id, item.cost);
+      if (error) {
+        setMsg('request-message', `Chưa đổi được ${item.name}: ${error.message || 'Lỗi máy chủ.'}`, true);
+        buyBtn.disabled = false;
+        buyBtn.innerHTML = prevHtml;
+        return;
+      }
+      liveProfile.unlocked_items = [...new Set([...(liveProfile.unlocked_items || []), item.id])];
+      setMsg('request-message', `Đã sở hữu ${item.name}! Bấm "Trang bị" để dùng ngay.`);
+      rerenderShop();
+      return;
+    }
+
+    const equipBtn = e.target.closest('[data-shop-equip]');
+    if (equipBtn && liveProfile) {
+      const [slot, itemId] = equipBtn.dataset.shopEquip.split(':');
+      const field = slot === 'title' ? 'equipped_title' : 'equipped_frame';
+      const next = liveProfile[field] === itemId ? null : itemId;
+      equipBtn.disabled = true;
+      const { error } = await equipSpiritItem(slot, next);
+      if (error) {
+        setMsg('request-message', `Chưa trang bị được: ${error.message || 'Lỗi máy chủ.'}`, true);
+        equipBtn.disabled = false;
+        return;
+      }
+      liveProfile[field] = next;
+      if (liveUser) {
+        render(liveProfile, liveUser);
+        fillBoostSelect();
+      }
+      return;
+    }
+
+    if (e.target.closest('#btn-boost-story')) await handleBoostStory();
+  });
+  els.detail.addEventListener('change', (e) => {
+    if (e.target.id === 'boost-story-select') updateBoostNote();
+  });
+}
+
 function render(profile, user) {
   const role = profile.role ?? 'reader';
   const approved = profile.is_approved === true;
   const requested = profile.requested_author === true;
   const { name, email } = formatUserIdentity(profile, user.email || '');
   const isAdmin = role === 'admin';
+  liveProfile = profile;
+  liveUser = user;
 
   let statusBadge;
   if (role === 'admin') {
@@ -195,6 +436,8 @@ function render(profile, user) {
     </div>
 
     ${walletSectionHtml(profile, role)}
+
+    ${shopSectionHtml(profile)}
 
     <div class="mt-4 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
       <div class="px-6 py-5">
@@ -260,6 +503,7 @@ function render(profile, user) {
   `;
 
   bindProfileEvents(profile, user);
+  wireShopEvents();
 }
 
 function setMsg(elId, message, isError = false) {
@@ -559,6 +803,7 @@ async function init() {
   catch { /* không gắn hạng Top */ }
 
   render(profile, user);
+  loadBoostOptions(user.id); // Danh sách truyện chọn Đề Cử 24h (#90)
   renderAdminMailbox(profile, user);
   fillProfileRanks(profile, user); // Danh hiệu Cấp bậc (#74) — tự xử lý lỗi bên trong
 }
