@@ -14,7 +14,7 @@
 import { getCurrentUser } from './auth.js';
 import { mountHeader, mountFooter, refreshHeaderAuth } from './layout.js';
 import {
-  fetchMyProfile, requestAuthorRole, updateProfile, uploadAvatar,
+  fetchMyProfile, submitAuthorApplication, updateProfile, uploadAvatar,
   createAdminMessage, fetchMyAdminMessages, notifyAdminUsers, fetchAuthorChapterTotal,
   fetchTopAuthorRanks, fetchPublicProfile, fetchStoriesByAuthorId,
 } from './api.js';
@@ -23,6 +23,7 @@ import {
   validateCoverFile, COVER_TYPES, COVER_MAX_BYTES,
   adminBadgeHtml, glowNameClass, identityBadgesHtml, topAuthorBadgeHtml,
   readerLevelOf, levelBadgeHtml, questFlagGet, formatDate, storyUrl,
+  AUTHOR_GENRES, AUTHOR_SOURCE_META, authorSourceBadgeHtml,
 } from './utils.js';
 
 const els = {
@@ -185,11 +186,12 @@ function render(profile, user) {
     statusBadge = `<span class="rounded-full bg-stone-200 px-2.5 py-0.5 text-xs font-medium text-stone-600 dark:bg-stone-700 dark:text-stone-300">Độc giả</span>`;
   }
 
-  // Nút yêu cầu chỉ hiện cho độc giả chưa được duyệt
+  // Nút mở Phiếu Đăng Ký Tác Giả 30 giây (#97) — chỉ hiện cho độc giả chưa
+  // được duyệt; đã gửi hồ sơ thì nút thành "Cập nhật hồ sơ đăng ký".
   const requestBtn = (role === 'reader' && !approved)
-    ? `<button id="request-btn" ${requested ? 'disabled' : ''}
-         class="rounded-lg bg-[#b85c48] px-4 py-2 text-sm font-medium text-white hover:bg-[#a04f3d] disabled:cursor-not-allowed disabled:opacity-60">
-         ${requested ? 'Đã gửi yêu cầu' : 'Gửi yêu cầu làm Tác giả'}
+    ? `<button id="request-btn" type="button"
+         class="inline-flex items-center gap-1.5 rounded-lg bg-[#b85c48] px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-[#a04f3d]">
+         ${svgIcon('pen', 'h-4 w-4')} ${requested ? 'Cập nhật hồ sơ đăng ký' : 'Đăng ký làm Tác giả'}
        </button>`
     : '';
 
@@ -213,6 +215,8 @@ function render(profile, user) {
     </div>
 
     ${walletSectionHtml(profile, role)}
+
+    ${authorApplicationSectionHtml(profile, role)}
 
     <div class="mt-4 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
       <div class="px-6 py-5">
@@ -346,24 +350,215 @@ async function bindProfileEvents(profile, user) {
     }
   });
 
-  // --- Gửi yêu cầu làm tác giả ---
-  document.getElementById('request-btn')?.addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    const { error } = await requestAuthorRole(user.id);
-    if (error) {
-      setMsg('request-message', `Lỗi: ${error.message}`, true);
-      btn.disabled = false;
-      return;
-    }
-    const { profile: fresh } = await fetchMyProfile(user.id);
-    if (!fresh) {
-      setMsg('request-message', 'Không tải lại được hồ sơ. Vui lòng tải lại trang.', true);
-      btn.disabled = false;
-      return;
-    }
-    render(fresh, user);
+  // --- Phiếu đăng ký Tác giả 30 giây (#97): nút ở thẻ tài khoản + nút sửa
+  // trong mục tóm tắt chờ duyệt đều mở cùng một modal. ---
+  document.getElementById('request-btn')?.addEventListener('click', () => openAuthorAppModal());
+  document.getElementById('author-app-edit-btn')?.addEventListener('click', () => openAuthorAppModal());
+}
+
+// ============================================================
+// PHIẾU ĐĂNG KÝ QUYỀN TÁC GIẢ 30 GIÂY (#97) — modal chuẩn 3 tầng
+// Decision #71 (backdrop / sheet cuộn 90dvh / đệm dưới), dựng bằng JS
+// để dùng 100% svgIcon(). Lưu author_application (jsonb) qua
+// submitAuthorApplication ở api.js; chờ duyệt thì mục dưới thẻ Ví
+// tóm tắt lại phiếu đã gửi và cho sửa lại bất cứ lúc nào.
+// ============================================================
+
+function authorApplicationSectionHtml(profile, role) {
+  if (role !== 'reader' || profile.is_approved === true || profile.requested_author !== true) return '';
+  const app = (profile.author_application && typeof profile.author_application === 'object')
+    ? profile.author_application : null;
+  const submitted = app?.submitted_at ? formatDate(app.submitted_at) : '';
+  const body = app
+    ? `
+      <dl class="space-y-1.5 text-sm">
+        <div class="flex flex-wrap items-center gap-1.5"><dt class="font-semibold text-stone-500 dark:text-stone-400">Bút danh:</dt><dd class="font-semibold">${escapeHtml(app.pen_name || '—')}</dd>${authorSourceBadgeHtml(app.source_type)}</div>
+        <div><dt class="inline font-semibold text-stone-500 dark:text-stone-400">Thể loại sở trường:</dt> <dd class="inline">${escapeHtml(app.primary_genre || '—')}</dd></div>
+        <div><dt class="inline font-semibold text-stone-500 dark:text-stone-400">Hình thức tác phẩm:</dt> <dd class="inline">${escapeHtml(AUTHOR_SOURCE_META[app.source_type]?.desc || app.source_type || '—')}</dd></div>
+        <div><dt class="font-semibold text-stone-500 dark:text-stone-400">Giới thiệu / Ý tưởng truyện đầu tay:</dt><dd class="mt-0.5 whitespace-pre-line text-stone-600 dark:text-stone-300">${escapeHtml(app.pitch || '—')}</dd></div>
+        ${app.social_link ? `<div><dt class="inline font-semibold text-stone-500 dark:text-stone-400">Liên kết tham khảo:</dt> <dd class="inline"><a href="${escapeHtml(app.social_link)}" target="_blank" rel="noopener noreferrer" class="break-all font-medium text-[#b85c48] hover:underline dark:text-[#d1745f]">${escapeHtml(app.social_link)}</a></dd></div>` : ''}
+        ${submitted ? `<p class="pt-1 text-xs text-stone-400">Đã gửi lúc ${escapeHtml(submitted)} — Admin sẽ xét duyệt và báo kết quả qua Chuông thông báo.</p>` : ''}
+      </dl>`
+    : `<p class="text-sm text-stone-500 dark:text-stone-400">Yêu cầu cũ (chưa có phiếu thông tin) — bấm <strong class="text-stone-700 dark:text-stone-200">Cập nhật hồ sơ đăng ký</strong> ở thẻ tài khoản phía trên để bổ sung phiếu 30 giây, giúp Admin duyệt nhanh hơn.</p>`;
+  return `
+    <section id="author-application" class="mt-4 scroll-mt-24 overflow-hidden rounded-2xl border border-amber-300/70 bg-white shadow-sm dark:border-amber-400/30 dark:bg-[#1c1c1c]">
+      <div class="flex flex-wrap items-center gap-3 border-b border-stone-200 bg-stone-50 px-6 py-4 dark:border-white/10 dark:bg-white/5">
+        <h2 class="flex items-center gap-2 text-sm font-semibold text-stone-800 dark:text-stone-100">
+          <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-300">${svgIcon('clock', 'h-4 w-4')}</span>
+          Hồ sơ đăng ký Tác giả — đang chờ duyệt
+        </h2>
+        <button type="button" id="author-app-edit-btn" class="ml-auto inline-flex items-center gap-1.5 rounded-full border border-[#b85c48]/50 px-3 py-1.5 text-xs font-semibold text-[#b85c48] transition hover:bg-[#b85c48]/10 dark:text-[#d1745f]">${svgIcon('pen', 'h-3.5 w-3.5')} Cập nhật lại hồ sơ</button>
+      </div>
+      <div class="px-6 py-5">${body}</div>
+    </section>`;
+}
+
+let authorAppScrollPrev = '';
+
+function buildAuthorAppModal() {
+  if (document.getElementById('author-app-modal')) return;
+  const inputCls = 'mt-1.5 w-full rounded-xl border border-stone-300 bg-white px-3 py-2.5 text-sm text-stone-800 transition focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100';
+  const labelCls = 'mt-4 block text-sm font-medium text-stone-700 dark:text-stone-200';
+  const host = document.createElement('div');
+  host.innerHTML = `
+  <div id="author-app-modal" class="fixed inset-0 z-[70] hidden items-center justify-center overflow-y-auto bg-black/40 p-3 backdrop-blur-[2px] sm:p-6" role="dialog" aria-modal="true" aria-labelledby="author-app-title">
+    <div class="max-h-[90dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-3xl bg-white p-5 shadow-2xl dark:bg-[#1c1c1c]">
+      <div class="flex items-start justify-between gap-3">
+        <h3 id="author-app-title" class="flex items-center gap-2 text-base font-bold text-stone-900 dark:text-white">
+          <span class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#b85c48] text-white shadow-sm">${svgIcon('pen', 'h-4 w-4')}</span>
+          Phiếu Đăng Ký Tác Giả <span class="text-sm font-medium text-stone-400">— 30 giây</span>
+        </h3>
+        <button type="button" data-author-app-close aria-label="Đóng" class="rounded-full p-1.5 text-stone-400 transition hover:bg-stone-100 hover:text-stone-600 dark:hover:bg-white/10 dark:hover:text-stone-200">${svgIcon('x', 'h-4 w-4')}</button>
+      </div>
+      <p class="mt-2 text-sm text-stone-500 dark:text-stone-400">Điền nhanh vài thông tin để Admin duyệt quyền sáng tác cho bạn. Hồ sơ chỉ dùng để xét duyệt, không hiển thị công khai.</p>
+
+      <label for="author-app-pen" class="${labelCls}">Bút danh dự kiến <span class="text-red-500">*</span></label>
+      <input id="author-app-pen" type="text" maxlength="60" placeholder="Ví dụ: Hàn Mặc Hương" class="${inputCls}" />
+
+      <label for="author-app-genre" class="${labelCls}">Thể loại sở trường <span class="text-red-500">*</span></label>
+      <select id="author-app-genre" class="${inputCls}">
+        <option value="">— Chọn thể loại sở trường —</option>
+        ${AUTHOR_GENRES.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('')}
+      </select>
+
+      <p class="${labelCls}">Hình thức tác phẩm chính <span class="text-red-500">*</span></p>
+      <div class="mt-1.5 grid gap-2" role="radiogroup" aria-label="Hình thức tác phẩm chính">
+        ${Object.entries(AUTHOR_SOURCE_META).map(([value, meta]) => `
+        <label class="cursor-pointer">
+          <input type="radio" name="author-app-source" value="${value}" class="peer sr-only" />
+          <span class="flex items-center gap-2.5 rounded-xl border border-stone-300 px-3.5 py-2.5 text-sm font-medium text-stone-700 transition peer-checked:border-[#b85c48] peer-checked:bg-[#b85c48]/10 peer-checked:text-[#b85c48] dark:border-white/10 dark:text-stone-200 dark:peer-checked:border-[#d1745f] dark:peer-checked:text-[#d1745f]">
+            <span class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-stone-100 text-stone-500 dark:bg-white/10 dark:text-stone-300">${svgIcon(meta.icon, 'h-4 w-4')}</span>
+            ${escapeHtml(meta.desc)}
+          </span>
+        </label>`).join('')}
+      </div>
+
+      <label for="author-app-pitch" class="${labelCls}">Đôi lời giới thiệu / Ý tưởng bộ truyện đầu tay <span class="text-red-500">*</span></label>
+      <textarea id="author-app-pitch" rows="3" maxlength="500" placeholder="Ví dụ: Mình viết tiên hiệp hệ thống, truyện đầu tay kể về..." class="${inputCls} resize-y"></textarea>
+      <p class="mt-1 text-right text-[11px] text-stone-400"><span id="author-app-pitch-count">0</span>/500 · tối thiểu 15 ký tự</p>
+
+      <label for="author-app-social" class="${labelCls}">Liên kết mạng xã hội / Trang cá nhân (tùy chọn)</label>
+      <input id="author-app-social" type="text" inputmode="url" maxlength="300" placeholder="facebook.com/tenban, wattpad.com/@tenban..." class="${inputCls}" />
+      <p class="mt-1 text-xs text-stone-400">Facebook, Wattpad, blog cá nhân... để Admin tham khảo thêm độ uy tín (để trống nếu không có).</p>
+
+      <label class="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-3 text-sm text-stone-700 dark:border-white/10 dark:bg-white/5 dark:text-stone-200">
+        <input id="author-app-commit" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-[#b85c48]" />
+        <span>Tôi cam kết không đăng tải nội dung vi phạm pháp luật, nội dung 18+ thô tục hoặc đạo văn, vi phạm bản quyền. <span class="text-red-500">*</span></span>
+      </label>
+
+      <p id="author-app-error" class="mt-3 hidden text-sm text-red-600 dark:text-red-400"></p>
+      <div class="mt-4 flex gap-2 pb-1">
+        <button type="button" data-author-app-close class="rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-medium text-stone-700 transition hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">Hủy</button>
+        <button type="button" id="author-app-submit" class="flex-1 rounded-xl bg-[#b85c48] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#a04f3d] disabled:cursor-not-allowed disabled:opacity-60">Gửi hồ sơ xét duyệt</button>
+      </div>
+    </div>
+  </div>`;
+  document.body.appendChild(host);
+  const modal = host.querySelector('#author-app-modal');
+  modal.addEventListener('click', (e) => { if (e.target === modal) closeAuthorAppModal(); });
+  modal.querySelectorAll('[data-author-app-close]').forEach((b) => b.addEventListener('click', closeAuthorAppModal));
+  document.getElementById('author-app-submit')?.addEventListener('click', submitAuthorAppForm);
+  document.getElementById('author-app-pitch')?.addEventListener('input', (e) => {
+    const c = document.getElementById('author-app-pitch-count');
+    if (c) c.textContent = String(e.target.value.length);
   });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !document.getElementById('author-app-modal')?.classList.contains('hidden')) {
+      closeAuthorAppModal();
+    }
+  });
+}
+
+function authorAppError(message) {
+  const el = document.getElementById('author-app-error');
+  if (!el) return;
+  el.textContent = message || '';
+  el.classList.toggle('hidden', !message);
+}
+
+function openAuthorAppModal() {
+  if (!liveProfile) return;
+  buildAuthorAppModal();
+  const modal = document.getElementById('author-app-modal');
+  if (!modal) return;
+  const app = (liveProfile.author_application && typeof liveProfile.author_application === 'object')
+    ? liveProfile.author_application : {};
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+  setVal('author-app-pen', app.pen_name || liveProfile.display_name || '');
+  setVal('author-app-genre', app.primary_genre || '');
+  setVal('author-app-pitch', app.pitch || '');
+  setVal('author-app-social', app.social_link || '');
+  document.querySelectorAll('input[name="author-app-source"]').forEach((r) => {
+    r.checked = r.value === (app.source_type || '');
+  });
+  const commit = document.getElementById('author-app-commit');
+  if (commit) commit.checked = app.committed === true;
+  const pitchCount = document.getElementById('author-app-pitch-count');
+  if (pitchCount) pitchCount.textContent = String((app.pitch || '').length);
+  authorAppError('');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  authorAppScrollPrev = document.documentElement.style.overflow;
+  document.documentElement.style.overflow = 'hidden';
+  document.getElementById('author-app-pen')?.focus();
+}
+
+function closeAuthorAppModal() {
+  const modal = document.getElementById('author-app-modal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+  document.documentElement.style.overflow = authorAppScrollPrev;
+}
+
+async function submitAuthorAppForm() {
+  if (!liveProfile || !liveUser) return;
+  const val = (id) => (document.getElementById(id)?.value || '').trim();
+  const pen = val('author-app-pen');
+  const genre = val('author-app-genre');
+  const source = document.querySelector('input[name="author-app-source"]:checked')?.value || '';
+  const pitch = val('author-app-pitch');
+  let social = val('author-app-social');
+  const committed = document.getElementById('author-app-commit')?.checked === true;
+
+  if (!pen) return authorAppError('Vui lòng nhập bút danh dự kiến.');
+  if (!genre) return authorAppError('Vui lòng chọn thể loại sở trường.');
+  if (!source) return authorAppError('Vui lòng chọn hình thức tác phẩm chính trong 3 lựa chọn.');
+  if (pitch.length < 15) return authorAppError('Đôi lời giới thiệu cần tối thiểu 15 ký tự để Admin dễ xét duyệt (hiện mới có ' + pitch.length + ').');
+  if (social.length > 300) return authorAppError('Liên kết tối đa 300 ký tự.');
+  if (social && !/^https?:\/\//i.test(social)) {
+    if (/^[\w-]+(\.[\w-]+)+([/?#]\S*)?$/.test(social)) social = 'https://' + social;
+    else return authorAppError('Liên kết chưa đúng định dạng (ví dụ: facebook.com/tenban).');
+  }
+  if (!committed) return authorAppError('Bạn cần tích chọn ô cam kết bắt buộc để gửi hồ sơ.');
+
+  const btn = document.getElementById('author-app-submit');
+  if (btn) { btn.disabled = true; btn.textContent = 'Đang gửi hồ sơ…'; }
+  const application = {
+    pen_name: pen,
+    primary_genre: genre,
+    source_type: source,
+    pitch,
+    social_link: social || null,
+    committed: true,
+    submitted_at: new Date().toISOString(),
+  };
+  const { profile: fresh, error } = await submitAuthorApplication(liveUser.id, application);
+  if (btn) { btn.disabled = false; btn.textContent = 'Gửi hồ sơ xét duyệt'; }
+  if (error) {
+    authorAppError(`Chưa gửi được hồ sơ: ${error.message || 'Lỗi máy chủ.'}`);
+    return;
+  }
+  closeAuthorAppModal();
+  if (fresh) {
+    render(fresh, liveUser);
+  } else {
+    liveProfile.author_application = application;
+    liveProfile.requested_author = true;
+    liveProfile.display_name = pen;
+    render(liveProfile, liveUser);
+  }
+  setMsg('request-message', 'Đã gửi hồ sơ đăng ký Tác giả — Admin sẽ xét duyệt và báo kết quả qua Chuông thông báo.');
 }
 
 // ------------------------- Hộp thư Hỗ trợ / Nhắn Admin -------------------------
