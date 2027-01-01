@@ -20,7 +20,7 @@ import {
   stripRichMarkers, sceneBreakHtml, updateSeoMeta, seoDescriptionText, parseChatContent,
   chatMessagesToText, avatarHtml, formatUserIdentity, timeAgo,
   adminTierOf, identityBadgesHtml, glowNameClass, topAuthorStyle, commentSkinClass, commentSkinOverlayHtml,
-  todayVN, questFlagGet, GIFT_PACKAGES, showToast,
+  todayVN, questFlagGet, GIFT_PACKAGES, showToast, sharePageLink,
 } from './utils.js';
 
 const params = new URLSearchParams(location.search);
@@ -1491,6 +1491,14 @@ async function handleChapterLikeClick() {
 }
 
 els.bottom?.addEventListener('click', async (e) => {
+  if (e.target.closest('#btn-chapter-share')) {
+    sharePageLink({
+      title: document.title,
+      url: `https://taivancac.pages.dev/read.html?story=${encodeURIComponent(storyId)}&chapter=${encodeURIComponent(chapterId)}`,
+      copiedMessage: 'Đã sao chép liên kết chương — sẵn sàng dán lên Facebook hoặc Zalo!',
+    });
+    return;
+  }
   if (e.target.closest('#btn-chapter-gift')) {
     openGiftModal();
     return;
@@ -1634,6 +1642,10 @@ function renderBottom() {
               class="inline-flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-3.5 py-2 text-sm font-semibold text-stone-700 shadow-sm transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:bg-white/5 dark:text-stone-200 dark:hover:border-[#b85c48]/60">
         ${svgIcon('message-circle', 'h-4 w-4')}<span>Bình luận · 0</span>
       </button>
+      <button type="button" id="btn-chapter-share" aria-label="Chia sẻ chương này"
+              class="inline-flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-3.5 py-2 text-sm font-semibold text-stone-700 shadow-sm transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:bg-white/5 dark:text-stone-200 dark:hover:border-[#b85c48]/60">
+        ${svgIcon('share', 'h-4 w-4')}<span>Chia sẻ</span>
+      </button>
       <button type="button" id="btn-chapter-gift"
               class="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-3.5 py-2 text-sm font-semibold text-[#251300] shadow-sm transition hover:brightness-105">
         ${svgIcon('gem', 'h-4 w-4')}<span>Tặng Linh Thạch</span>
@@ -1717,7 +1729,7 @@ async function init() {
       ),
       image: state.story?.cover_url || '',
       url: `https://taivancac.pages.dev/read.html?story=${encodeURIComponent(storyId)}&chapter=${encodeURIComponent(chapterId)}`,
-      type: 'book',
+      type: 'article',
     });
   }
 
