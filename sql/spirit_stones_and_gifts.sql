@@ -99,6 +99,8 @@ declare
   v_author uuid;
   v_balance integer;
   v_sender_name text;
+  v_story_title text;
+  v_sender public.profiles%ROWTYPE;
 begin
   if v_uid is null then
     raise exception 'Bạn cần đăng nhập để tặng Linh Thạch.';
@@ -107,7 +109,7 @@ begin
     raise exception 'Số Linh Thạch tặng phải lớn hơn 0.';
   end if;
 
-  select author_id into v_author
+  select author_id, title into v_author, v_story_title
   from public.stories
   where id = p_story_id;
 
@@ -138,27 +140,36 @@ begin
   insert into public.story_gifts (story_id, sender_id, author_id, amount, message)
   values (p_story_id, v_uid, v_author, p_amount, nullif(trim(coalesce(p_message, '')), ''));
 
-  select coalesce(display_name, email) into v_sender_name
-  from public.profiles
-  where id = v_uid;
+  -- Tên người tặng đọc qua to_jsonb (không suy diễn cột full_name/username
+  -- có thể không tồn tại): display_name -> tiền tố email -> mặc định.
+  select p into v_sender
+  from public.profiles p
+  where p.id = v_uid;
 
-  begin
-    insert into public.notifications (user_id, type, title, message, story_id)
-    values (
-      v_author,
-      'spirit_gift',
-      'Nhận Linh Thạch đề cử',
-      coalesce(nullif(trim(v_sender_name), ''), 'Một độc giả')
-        || ' vừa tặng bạn ' || p_amount || ' Linh Thạch'
-        || case when nullif(trim(coalesce(p_message, '')), '') is null
-                then '.'
-                else ': "' || trim(p_message) || '"'
-           end,
-      p_story_id
-    );
-  exception when others then
-    null; -- schema thông báo khác phiên bản: không chặn luồng tặng
-  end;
+  v_sender_name := coalesce(
+    nullif(trim(to_jsonb(v_sender)->>'display_name'), ''),
+    nullif(split_part(coalesce(to_jsonb(v_sender)->>'email', ''), '@', 1), ''),
+    'Một độc giả'
+  );
+
+  -- Chuông thông báo cho tác giả (#88, sửa #91): KHÔNG bọc EXCEPTION che lỗi.
+  -- Bảng notifications chỉ cho phép type in
+  -- ('comment','rating','author_approved','system') (CHECK constraint) nên
+  -- dùng type 'system' hợp lệ + tiền tố tiêu đề 'Tặng Linh Thạch:' để
+  -- layout.js nhận diện icon gem và mở thẳng trang truyện theo story_id.
+  insert into public.notifications (user_id, story_id, type, title, message)
+  values (
+    v_author,
+    p_story_id,
+    'system',
+    'Tặng Linh Thạch: ' || v_sender_name || ' tặng bạn ' || p_amount || ' Linh Thạch',
+    'Truyện "' || coalesce(nullif(trim(v_story_title), ''), 'một truyện của bạn') || '"'
+      || case
+           when nullif(trim(coalesce(p_message, '')), '') is null
+             then ' vừa nhận thêm ' || p_amount || ' Linh Thạch từ ' || v_sender_name || '.'
+           else ' — lời nhắn: "' || trim(p_message) || '"'
+         end
+  );
 
   return true;
 end;
