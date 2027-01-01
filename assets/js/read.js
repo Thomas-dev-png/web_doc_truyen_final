@@ -19,7 +19,7 @@ import {
   escapeHtml, storyUrl, readUrl, saveProgress, svgIcon, formatViews, richTextToHtml,
   stripRichMarkers, sceneBreakHtml, updateSeoMeta, seoDescriptionText, parseChatContent,
   chatMessagesToText, avatarHtml, formatUserIdentity, timeAgo,
-  adminTierOf, identityBadgesHtml, glowNameClass, topAuthorStyle, commentSkinClass,
+  adminTierOf, identityBadgesHtml, glowNameClass, topAuthorStyle, commentSkinClass, commentSkinOverlayHtml,
   todayVN, questFlagGet, GIFT_PACKAGES, showToast,
 } from './utils.js';
 
@@ -1304,7 +1304,7 @@ function renderChapterCommentList() {
             ? `rounded-2xl p-4 shadow-sm ${skinCls}`
             : 'rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]';
     return `
-      <li class="${cardCls}">
+      <li class="${cardCls}">${skinCls ? commentSkinOverlayHtml(prof) : ''}
         <div class="flex items-center gap-3">
           <a href="profile.html?id=${encodeURIComponent(c.user_id || '')}" title="Xem hồ sơ" class="shrink-0 rounded-full transition hover:opacity-85 focus:outline-none focus:ring-2 focus:ring-[#b85c48]/60">${avatarHtml(prof, c.email || '', { size: 'h-8 w-8', ringGold: isAdmin, topRank })}</a>
           <div class="min-w-0 flex-1 overflow-x-hidden">

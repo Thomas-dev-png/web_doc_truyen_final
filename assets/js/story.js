@@ -26,7 +26,7 @@ import {
   escapeHtml, readUrl, formatViews, timeAgo, progressInfo, toProgressValue, formatDate, svgIcon, getAuthorRank,
   isFollowed, toggleFollow, isNominated, toggleNominated, getProgressFor,
   avatarHtml, formatUserIdentity, updateSeoMeta, seoDescriptionText,
-  adminTierOf, identityBadgesHtml, glowNameClass, topAuthorStyle, equippedNameColorClass, commentSkinClass,
+  adminTierOf, identityBadgesHtml, glowNameClass, topAuthorStyle, equippedNameColorClass, commentSkinClass, commentSkinOverlayHtml,
   topStoryBadgeHtml, topStoryRankOf,
   todayVN, GIFT_PACKAGES, showToast, featuredBadgeHtml,
 } from './utils.js';
@@ -756,7 +756,7 @@ function renderComments() {
           ? `<a href="${readUrl(storyId, chapterId)}" title="Mở chương này" class="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#b85c48]/30 bg-[#b85c48]/10 px-2 py-0.5 text-[10px] font-bold text-[#b85c48] transition hover:bg-[#b85c48]/20 dark:border-[#b85c48]/40 dark:text-[#d1745f]">${svgIcon('message-circle', 'h-3 w-3')} Chương${chapterInfo?.chapter_number != null ? ` ${chapterInfo.chapter_number}` : ''}</a>`
           : '';
         return `
-          <li class="${cardCls}">
+          <li class="${cardCls}">${skinCls ? commentSkinOverlayHtml(prof) : ''}
             <div class="flex items-center gap-3">
               <a href="profile.html?id=${encodeURIComponent(c.user_id || '')}" title="Xem hồ sơ" class="shrink-0 rounded-full transition hover:opacity-85 focus:outline-none focus:ring-2 focus:ring-[#b85c48]/60">${avatarHtml(prof, c.email || '', { size: 'h-8 w-8', ringGold: isAdmin, topRank })}</a>
               <div class="min-w-0 flex-1 overflow-x-hidden">
