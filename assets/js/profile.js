@@ -170,6 +170,9 @@ function render(profile, user) {
   const approved = profile.is_approved === true;
   const requested = profile.requested_author === true;
   const { name, email } = formatUserIdentity(profile, user.email || '');
+  // #113: avatarHtml/glowNameClass (utils.js) tự ưu tiên khung avatar +
+  // màu tên Tàng Bảo Các đang trang bị hơn viền/ánh kim đặc quyền;
+  // dải huy hiệu OWNER/Top/Cảnh giới qua identityBadgesHtml giữ nguyên.
   const headerBadges = identityBadgesHtml(profile, myTopAuthorRank, { level: true });
   const isAdmin = role === 'admin';
   liveProfile = profile;
@@ -761,6 +764,8 @@ async function fillProfileRanks(profile, user) {
 function renderPublicProfile(profile, stories) {
   const { name } = formatUserIdentity(profile, '');
   const isAdmin = profile.role === 'admin';
+  // #113: hồ sơ công khai cũng hiện khung/màu tên shop đang trang bị của
+  // chủ hồ sơ (nhờ avatarHtml/glowNameClass dùng chung), huy hiệu giữ nguyên.
   const badges = identityBadgesHtml(profile, myTopAuthorRank, { level: true });
   const roleLabel = isAdmin ? 'Quản trị viên'
     : (profile.role === 'author' && profile.is_approved !== false ? 'Tác giả' : 'Độc giả');

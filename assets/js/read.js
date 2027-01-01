@@ -1291,17 +1291,17 @@ function renderChapterCommentList() {
     const isAdmin = prof?.role === 'admin';
     const tier = adminTierOf(prof);
     const topRank = readTopAuthorRanks.get(c.user_id) || null;
-    const skinCls = commentSkinClass(prof); // Khung thẻ bình luận (#100) — chỉ áp lên thẻ thường
+    const skinCls = commentSkinClass(prof); // Khung thẻ bình luận (#100) — theo #113 thắng khung đặc quyền khi đang trang bị
     const badges = identityBadgesHtml(prof, topRank, { level: true });
     const canDelete = social.user && (social.isAdmin || c.user_id === social.user.id);
-    const cardCls = tier === 'owner'
-      ? 'rounded-2xl border border-amber-400 bg-amber-50 p-4 shadow-[0_0_16px_rgba(245,158,11,0.38),inset_0_0_0_1px_rgba(184,92,72,0.65)] dark:border-amber-400/60 dark:bg-amber-950/30'
-      : tier === 'vice_admin'
-        ? 'rounded-2xl border border-sky-400/75 bg-sky-50 p-4 shadow-[0_0_12px_rgba(56,189,248,0.25)] dark:border-sky-400/50 dark:bg-sky-950/20'
-        : topRank
-          ? `rounded-2xl border bg-white p-4 dark:border-white/10 dark:bg-[#1c1c1c] ${topAuthorStyle(topRank).card}`
-          : skinCls
-            ? `rounded-2xl p-4 shadow-sm ${skinCls}`
+    const cardCls = skinCls
+      ? `rounded-2xl p-4 shadow-sm ${skinCls}`
+      : tier === 'owner'
+        ? 'rounded-2xl border border-amber-400 bg-amber-50 p-4 shadow-[0_0_16px_rgba(245,158,11,0.38),inset_0_0_0_1px_rgba(184,92,72,0.65)] dark:border-amber-400/60 dark:bg-amber-950/30'
+        : tier === 'vice_admin'
+          ? 'rounded-2xl border border-sky-400/75 bg-sky-50 p-4 shadow-[0_0_12px_rgba(56,189,248,0.25)] dark:border-sky-400/50 dark:bg-sky-950/20'
+          : topRank
+            ? `rounded-2xl border bg-white p-4 dark:border-white/10 dark:bg-[#1c1c1c] ${topAuthorStyle(topRank).card}`
             : 'rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]';
     return `
       <li class="${cardCls}">${skinCls ? commentSkinOverlayHtml(prof) : ''}

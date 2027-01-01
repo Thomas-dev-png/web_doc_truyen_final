@@ -40,9 +40,10 @@ export function formatUserIdentity(profile, fallbackEmail = '') {
 }
 
 // Avatar tròn: ảnh thật nếu có avatar_url, ngược lại chữ cái đầu trên nền
-// gradient ấm (#b85c48 -> #f59e0b). Khung viền tự theo cấp quản trị (#85):
-// OWNER khung vàng đế vương 2 lớp, PHÓ ADMIN khung bạc-trời, tác giả Top 1-3
-// theo opts.topRank (1|2|3 từ fetchTopAuthorRanks ở api.js). ringGold cũ giữ
+// gradient ấm (#b85c48 -> #f59e0b). Thứ tự ưu tiên khung viền (#113): khung
+// Tàng Bảo Các đang trang bị trước hết, tháo ra mới rơi về viền đặc quyền
+// theo cấp quản trị (#85) — OWNER khung vàng đế vương 2 lớp, PHÓ ADMIN
+// khung bạc-trời, tác giả Top 1-3 theo opts.topRank. ringGold cũ giữ
 // làm fallback khi profile không đủ role. Toàn bộ đầu ra đã escape an toàn.
 // Lớp phủ họa tiết SVG cho khung avatar Tàng Bảo Các (#100, thiết kế lại
 // chi tiết tràn viền #101): SVG đặt trong wrapper `relative` của avatarHtml,
@@ -181,10 +182,11 @@ function frameOverlayHtml(frameId) {
   return `<span class="tvc-frame-overlay${wideCls} pointer-events-none absolute" aria-hidden="true"><svg class="h-full w-full" viewBox="0 0 100 100" fill="none" aria-hidden="true">${body}</svg></span>`;
 }
 
-// Khung shop đang trang bị thật sự áp dụng (chỉ khi không có viền cấp cao
-// OWNER/PHÓ ADMIN/Top tác giả đè lên) — dùng để vẽ lớp phủ SVG (#100).
-function equippedShopFrameItem(profile, topRank) {
-  if (adminTierOf(profile) || topAuthorStyle(topRank)) return null;
+// Khung shop đang trang bị thật sự áp dụng — dùng để vẽ lớp phủ SVG (#100).
+// Theo #113, khung Tàng Bảo Các đang trang bị THẮNG viền đặc quyền
+// OWNER/PHÓ ADMIN/Top tác giả (chỉ khi đã tháo equipped_frame, avatar mới
+// rơi về khung đặc quyền mặc định ở avatarFrameClass).
+function equippedShopFrameItem(profile) {
   const item = spiritItemOf(profile?.equipped_frame);
   return item?.slot === 'frame' ? item : null;
 }
@@ -195,13 +197,13 @@ export function avatarHtml(profile, fallbackEmail = '', opts = {}) {
   const url = String(profile?.avatar_url || '').trim();
   const { name } = formatUserIdentity(profile, fallbackEmail);
   const initial = escapeHtml((String(profile?.display_name || fallbackEmail || '?').trim().charAt(0) || '?').toUpperCase());
-  const tierFrame = avatarFrameClass(profile, opts.topRank);
-  const ringCls = tierFrame
-    ? ` ${tierFrame}`
+  const frameCls = avatarFrameClass(profile, opts.topRank);
+  const ringCls = frameCls
+    ? ` ${frameCls}`
     : (ringGold
       ? ' ring-2 ring-amber-400 shadow-[0_0_14px_rgba(245,158,11,0.35)]'
       : (opts.ring ? ' ring-1 ring-white/15' : ''));
-  const shopFrame = equippedShopFrameItem(profile, opts.topRank);
+  const shopFrame = equippedShopFrameItem(profile);
   // Chữ cái đầu luôn nằm sau ảnh (#111): ảnh lỗi/tải chậm tự gỡ để lộ
   // fallback, không bao giờ hiện icon ảnh vỡ.
   const initialSpan = `<span class="absolute inset-0 flex items-center justify-center rounded-full bg-gradient-to-br from-[#b85c48] to-[#f59e0b] font-semibold text-white">${initial}</span>`;
@@ -326,7 +328,8 @@ export function levelBadgeHtml(profile, { size = 'md' } = {}) {
 // ============================================================
 // TÀNG BẢO CÁC (#90) — danh mục vật phẩm đổi bằng Linh Thạch.
 // Danh hiệu (slot 'title') hiện cạnh tên; khung viền (slot 'frame') áp
-// vào avatar khi không có viền cấp cao hơn. Sở hữu/trang bị lưu ở
+// vào avatar theo ưu tiên #113 (thắng viền đặc quyền khi đang trang bị).
+// Sở hữu/trang bị lưu ở
 // profiles.unlocked_items / equipped_title / equipped_frame (RPC ở api.js).
 // ============================================================
 
@@ -438,7 +441,8 @@ export function equippedNameColorClass(profile) {
 }
 
 // Class khung thẻ bình luận đang trang bị ('' khi không có) — story.js/
-// read.js cộng vào thẻ bình luận thường ở vị trí nền/viền (#100).
+// read.js cộng vào thẻ bình luận ở vị trí nền/viền; theo #113 thắng khung
+// thẻ đặc quyền của OWNER/PHÓ ADMIN/Top khi đang trang bị (#100).
 export function commentSkinClass(profile) {
   const item = spiritItemOf(profile?.equipped_comment_skin);
   return item?.slot === 'comment_skin' ? (item.skinCls || '') : '';
@@ -823,9 +827,15 @@ export const GIFT_PACKAGES = [
   { amount: 100, label: 'Tiên Đan' },
 ];
 
-// Class hào quang cho TÊN hiển thị: quản trị nhận ánh kim riêng, tác giả
-// Top nhận ánh vàng/bạc/đồng. Trả '' khi không có danh hiệu (giữ màu gốc).
+// Class hào quang cho TÊN hiển thị. Thứ tự ưu tiên (#113): màu tên Tàng
+// Bảo Các đang trang bị trước hết; tháo màu tên mới rơi về gradient danh
+// tính OWNER/PHÓ ADMIN, rồi hào quang Top. Trả '' khi không có gì (màu gốc).
 export function glowNameClass(profile, topRank) {
+  // Màu tên Tàng Bảo Các (#113) thắng cả gradient danh tính OWNER/PHÓ ADMIN
+  // lẫn hào quang Top: gradient chữ + glow text-shadow xung đột nhau nên
+  // chỉ giữ một lớp hiển thị.
+  const nameColorCls = equippedNameColorClass(profile);
+  if (nameColorCls) return `${nameColorCls} font-extrabold`;
   const tier = adminTierOf(profile);
   if (tier === 'owner') {
     return 'bg-gradient-to-r from-[#fde047] via-[#f59e0b] to-[#d97706] bg-clip-text font-extrabold text-transparent drop-shadow-[0_0_6px_rgba(245,158,11,0.40)]';
@@ -833,19 +843,18 @@ export function glowNameClass(profile, topRank) {
   if (tier === 'vice_admin') {
     return 'bg-gradient-to-r from-[#7dd3fc] via-[#38bdf8] to-[#818cf8] bg-clip-text font-extrabold text-transparent drop-shadow-[0_0_6px_rgba(56,189,248,0.35)]';
   }
-  // Màu tên Tàng Bảo Các (#100) thắng hào quang Top thường (nhưng thua
-  // gradient danh tính OWNER/PHÓ ADMIN ở trên): gradient chữ + glow
-  // text-shadow xung đột nhau nên chỉ giữ một lớp hiển thị.
-  const nameColorCls = equippedNameColorClass(profile);
-  if (nameColorCls) return `${nameColorCls} font-extrabold`;
   const style = topAuthorStyle(topRank);
   return style ? `${style.name} font-extrabold` : '';
 }
 
-// Khung viền avatar đặc quyền theo thứ tự ưu tiên: OWNER > PHÓ ADMIN >
-// Top 1 > Top 2 > Top 3. OWNER là viền 2 lớp: ring vàng đế vương + lót
-// trong chu sa #b85c48 + hào quang vàng, đúng chuẩn #85.
+// Khung viền avatar theo thứ tự ưu tiên (#113): khung Tàng Bảo Các đang
+// trang bị trước hết (kể cả OWNER/PHÓ ADMIN/Top tác giả); khi tháo khung
+// mới rơi về viền đặc quyền OWNER > PHÓ ADMIN > Top 1 > Top 2 > Top 3 —
+// OWNER là viền 2 lớp: ring vàng đế vương + lót trong chu sa #b85c48 +
+// hào quang vàng, đúng chuẩn #85.
 export function avatarFrameClass(profile, topRank) {
+  const shopFrame = spiritItemOf(profile?.equipped_frame);
+  if (shopFrame?.slot === 'frame') return shopFrame.ring;
   const tier = adminTierOf(profile);
   if (tier === 'owner') {
     return 'ring-2 ring-amber-400 shadow-[0_0_16px_rgba(245,158,11,0.38),inset_0_0_0_2px_#b85c48]';
@@ -855,10 +864,7 @@ export function avatarFrameClass(profile, topRank) {
   }
   const style = topAuthorStyle(topRank);
   if (style) return style.frame;
-  // Khung viền Tàng Bảo Các (#90) — chỉ áp khi không có viền cấp cao hơn
-  // (OWNER/PHÓ ADMIN/Top tác giả luôn thắng ở vị trí khung avatar).
-  const shopFrame = spiritItemOf(profile?.equipped_frame);
-  return shopFrame?.slot === 'frame' ? shopFrame.ring : '';
+  return '';
 }
 
 // Huy hiệu TOP 1/2/3 trên ảnh bìa truyện (#85 mục 3): vàng kim / bạc / đồng,
