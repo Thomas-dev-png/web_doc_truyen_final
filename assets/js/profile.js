@@ -22,7 +22,7 @@ import {
   escapeHtml, avatarHtml, formatUserIdentity, svgIcon, timeAgo, getAuthorRank, getReaderRank, getReadingProgress,
   validateCoverFile, COVER_TYPES, COVER_MAX_BYTES,
   adminBadgeHtml, glowNameClass, identityBadgesHtml, topAuthorBadgeHtml,
-  readerLevelOf, levelBadgeHtml, questFlagGet, formatDate, storyUrl,
+  readerLevelOf, levelBadgeHtml, questFlagGet, formatDate, storyUrl, profileBannerHtml, equippedBannerItem,
   AUTHOR_GENRES, AUTHOR_SOURCE_META, authorSourceBadgeHtml,
 } from './utils.js';
 
@@ -203,14 +203,19 @@ function render(profile, user) {
 
   els.detail.innerHTML = `
     <div class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
-      <div class="flex items-start gap-4 border-b border-stone-200 bg-stone-50 px-6 py-5 dark:border-white/10 dark:bg-white/5">
-        ${avatarHtml(profile, user.email || '', { size: 'h-14 w-14', ringGold: isAdmin, topRank: myTopAuthorRank })}
-        <div class="min-w-0 flex-1 overflow-x-hidden">
-          <p class="break-words font-semibold ${glowNameClass(profile, myTopAuthorRank) || 'text-stone-800 dark:text-stone-100'}">${escapeHtml(name)}</p>
-          ${headerBadges ? `<p class="mt-1.5 flex flex-wrap items-center gap-1.5">${headerBadges}</p>` : ''}
-          <p class="mt-1 truncate text-xs text-stone-500 dark:text-stone-400">Tài khoản thành viên</p>
+      <div class="relative min-h-[140px] overflow-hidden border-b border-stone-200 bg-stone-50 px-6 py-5 dark:border-white/10 dark:bg-white/5 sm:min-h-[168px]">
+        ${profileBannerHtml(profile)}
+        <div class="tvc-banner-content flex items-start gap-4">
+          ${avatarHtml(profile, user.email || '', { size: 'h-14 w-14', ringGold: isAdmin, topRank: myTopAuthorRank })}
+          <div class="min-w-0 flex-1 overflow-x-hidden">
+            <p class="break-words font-semibold ${glowNameClass(profile, myTopAuthorRank) || 'text-stone-800 dark:text-stone-100'}">${escapeHtml(name)}</p>
+            ${headerBadges ? `<p class="mt-1.5 flex flex-wrap items-center gap-1.5">${headerBadges}</p>` : ''}
+            <p class="mt-1 truncate text-xs text-stone-500 dark:text-stone-400">Tài khoản thành viên</p>
+            ${equippedBannerItem(profile) ? '' : `<a href="shop.html#shop-banners" class="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[#b85c48]/50 bg-white/70 px-3 py-1.5 text-xs font-semibold text-[#b85c48] backdrop-blur-sm transition hover:bg-[#b85c48]/10 dark:bg-white/5 dark:text-[#e08a73]">${svgIcon('image', 'h-3.5 w-3.5')} Đổi Ảnh Bìa</a>`}
+          </div>
+          ${isAdmin ? `<span class="ml-auto hidden shrink-0 sm:inline-flex">${adminBadgeHtml(profile)}</span>` : ''}
+          ${levelBadgeHtml(profile) ? `<span class="${isAdmin ? '' : 'ml-auto '}hidden shrink-0 md:inline-flex">${levelBadgeHtml(profile)}</span>` : ''}
         </div>
-        ${isAdmin ? `<span class="ml-auto hidden shrink-0 sm:inline-flex">${adminBadgeHtml(profile)}</span>` : ''}
       </div>
     </div>
 
@@ -777,15 +782,19 @@ function renderPublicProfile(profile, stories) {
 
   els.detail.innerHTML = `
     <div class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
-      <div class="flex items-start gap-4 border-b border-stone-200 bg-stone-50 px-6 py-5 dark:border-white/10 dark:bg-white/5">
-        ${avatarHtml(profile, '', { size: 'h-20 w-20', ringGold: isAdmin, topRank: myTopAuthorRank })}
-        <div class="min-w-0 flex-1 overflow-x-hidden">
-          <p class="break-words text-xl font-bold ${glowNameClass(profile, myTopAuthorRank) || 'text-stone-800 dark:text-stone-100'}">${escapeHtml(name)}</p>
-          ${badges ? `<p class="mt-1.5 flex flex-wrap items-center gap-1.5">${badges}</p>` : ''}
-          <p class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-400">
-            <span class="inline-flex items-center gap-1">${svgIcon('pen', 'h-3.5 w-3.5')} ${escapeHtml(roleLabel)}</span>
-            ${joined ? `<span class="inline-flex items-center gap-1">${svgIcon('calendar', 'h-3.5 w-3.5')} Ngày tham gia ${escapeHtml(joined)}</span>` : ''}
-          </p>
+      <div class="relative min-h-[140px] overflow-hidden border-b border-stone-200 bg-stone-50 px-6 py-5 dark:border-white/10 dark:bg-white/5 sm:min-h-[168px]">
+        ${profileBannerHtml(profile)}
+        <div class="tvc-banner-content flex items-start gap-4">
+          ${avatarHtml(profile, '', { size: 'h-20 w-20', ringGold: isAdmin, topRank: myTopAuthorRank })}
+          <div class="min-w-0 flex-1 overflow-x-hidden">
+            <p class="break-words text-xl font-bold ${glowNameClass(profile, myTopAuthorRank) || 'text-stone-800 dark:text-stone-100'}">${escapeHtml(name)}</p>
+            ${badges ? `<p class="mt-1.5 flex flex-wrap items-center gap-1.5">${badges}</p>` : ''}
+            <p class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-400">
+              <span class="inline-flex items-center gap-1">${svgIcon('pen', 'h-3.5 w-3.5')} ${escapeHtml(roleLabel)}</span>
+              ${joined ? `<span class="inline-flex items-center gap-1">${svgIcon('calendar', 'h-3.5 w-3.5')} Ngày tham gia ${escapeHtml(joined)}</span>` : ''}
+            </p>
+          </div>
+          ${levelBadgeHtml(profile) ? `<span class="ml-auto hidden shrink-0 md:inline-flex">${levelBadgeHtml(profile)}</span>` : ''}
         </div>
       </div>
       <div class="px-6 py-5">
