@@ -158,7 +158,7 @@ function shopSectionsHtml(profile) {
   const skinCards = COMMENT_SKIN_ITEMS.map((item) => `
     <div class="${item.skinCls} rounded-2xl border p-3.5">${skinOverlayHtmlForItem(item)}
       <p class="text-sm font-semibold">Bình luận của bạn</p>
-      <p class="mt-0.5 text-xs opacity-80">Khung hộp bình luận sẽ khoác lên mọi bình luận & đánh giá sao của bạn.</p>
+      <p class="mt-0.5 text-xs opacity-80">${escapeHtml(item.description || 'Khung hộp bình luận sẽ khoác lên mọi bình luận & đánh giá sao của bạn.')}</p>
       <p class="mt-1.5 flex items-center gap-1 text-xs opacity-80">${svgIcon('gem', 'h-3 w-3')} ${item.cost.toLocaleString('vi-VN')} Linh Thạch</p>
       <div class="mt-2.5">${shopItemButton(item, owned.has(item.id), profile?.equipped_comment_skin === item.id, balance)}</div>
     </div>`).join('');
