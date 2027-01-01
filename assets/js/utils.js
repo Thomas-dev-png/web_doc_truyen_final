@@ -498,42 +498,23 @@ export function skinOverlayHtmlForItem(item) {
       + `</svg>`, 'top-0 right-0 h-full w-9');
     inner = topBand + rightBand + crescent;
   } else if (item.id === 'skin_ngan_ha') {
-    // Ngân Hà Vô Tận (#106): dải ngân hà uốn lượn chéo góc phải bằng đám
-    // mây tinh vân mờ + 48 hạt bụi sao twinkle, hành tinh nhỏ vành đai
-    // nghiêng vàng kim–tím ngọc góc dưới phải + vệt sao băng ánh kim.
-    let dust = '';
-    const nebulaPalette = ['#ffffff', '#e9d5ff', '#bae6fd', '#fde68a'];
-    for (let i = 0; i < 48; i++) {
-      const t = i / 47;
-      const x = Math.round(400 - t * 226 + ((i * 53) % 46) - 23);
-      const y = Math.round(9 + t * 76 + ((i * 29) % 30) - 15);
-      const r = (0.8 + ((i * 17) % 10) / 6).toFixed(1);
-      dust += `<circle cx="${x}" cy="${y}" r="${r}" fill="${nebulaPalette[i % 4]}"${i % 3 === 0 ? ' class="tvc-star-twinkle"' : ''} opacity=".9"/>`;
-    }
-    const band = corner(
+    // Ngân Hà Vô Tận (#107): ảnh chụp Dải Ngân Hà thiên văn thật (Pexels,
+    // miễn phí sử dụng) phủ kín thẻ, căn nửa phải–trên, hòa trộn `screen`
+    // trên nền vũ trụ trong CSS; scrim trái giữ chữ sắc nét tuyệt đối và
+    // 6 đốm sao twinkle nhẹ. Ảnh lỗi/tải chậm -> onerror tự gỡ <img>,
+    // nền radial-gradient vũ trụ phía dưới vẫn đẹp.
+    const dots = corner(
       `<svg viewBox="0 0 400 120" preserveAspectRatio="xMidYMid slice" class="h-full w-full" fill="none" aria-hidden="true">`
-      + `<ellipse cx="318" cy="26" rx="105" ry="26" fill="#a855f7" opacity=".22" transform="rotate(-24 318 26)"/>`
-      + `<ellipse cx="318" cy="26" rx="62" ry="15" fill="#38bdf8" opacity=".18" transform="rotate(-24 318 26)"/>`
-      + `<ellipse cx="252" cy="58" rx="72" ry="18" fill="#8b5cf6" opacity=".16" transform="rotate(-24 252 58)"/>`
-      + `<ellipse cx="344" cy="44" rx="40" ry="11" fill="#fbbf24" opacity=".14" transform="rotate(-24 344 44)"/>`
-      + dust
-      + star4(352, 18, 4, '#ffffff', 'tvc-star-twinkle')
-      + star4(286, 44, 3.2, '#fde68a', 'tvc-star-twinkle tvc-star-twinkle-d1')
-      + star4(208, 86, 2.8, '#e9d5ff', 'tvc-star-twinkle tvc-star-twinkle-d2')
-      + `<path d="M304 28L352 50" stroke="#fde68a" stroke-width="2.2" stroke-linecap="round"/>`
-      + `<circle cx="352" cy="50" r="6.5" fill="#fbbf24" opacity=".3"/><circle cx="352" cy="50" r="3" fill="#fef3c7"/>`
-      + `</svg>`, 'top-0 right-0 h-24 w-full sm:h-28');
-    const planet = corner(
-      `<svg viewBox="0 0 72 72" class="h-full w-full" fill="none" aria-hidden="true">`
-      + `<g transform="rotate(-16 36 38)"><ellipse cx="36" cy="38" rx="27" ry="8" stroke="#fbbf24" stroke-width="2.2" opacity=".8"/></g>`
-      + `<circle cx="36" cy="34" r="13" fill="#8b5cf6"/>`
-      + `<path d="M28 26a12 12 0 0 1 11-3" stroke="#e9d5ff" stroke-width="2.2" stroke-linecap="round" opacity=".9"/>`
-      + `<path d="M40 24a13 13 0 0 1 6 9" stroke="#4c1d95" stroke-width="3" stroke-linecap="round" opacity=".45"/>`
-      + `<g transform="rotate(-16 36 38)"><path d="M9 38A27 8 0 0 0 63 38" stroke="#fbbf24" stroke-width="2.6" stroke-linecap="round"/></g>`
-      + `<circle cx="54" cy="18" r="2" fill="#fde68a" class="tvc-star-twinkle"/>`
-      + `<circle cx="16" cy="54" r="1.5" fill="#e9d5ff"/>`
-      + `</svg>`, 'bottom-2 right-2 h-14 w-14 opacity-95 sm:h-16 sm:w-16');
-    inner = band + planet;
+      + `<circle cx="330" cy="18" r="1.6" fill="#ffffff" class="tvc-star-twinkle"/>`
+      + `<circle cx="212" cy="30" r="1.5" fill="#e9d5ff" class="tvc-star-twinkle tvc-star-twinkle-d1"/>`
+      + `<circle cx="356" cy="52" r="1.5" fill="#fde68a" class="tvc-star-twinkle tvc-star-twinkle-d2"/>`
+      + `<circle cx="120" cy="20" r="1.4" fill="#bae6fd" class="tvc-star-twinkle tvc-star-twinkle-d1"/>`
+      + `<circle cx="272" cy="70" r="1.5" fill="#ffffff" class="tvc-star-twinkle"/>`
+      + `<circle cx="60" cy="44" r="1.3" fill="#e9d5ff" class="tvc-star-twinkle tvc-star-twinkle-d2"/>`
+      + `</svg>`, 'inset-0');
+    inner = `<span class="tvc-nganha-photo"><img src="https://images.pexels.com/photos/14105167/pexels-photo-14105167.jpeg?auto=compress&cs=tinysrgb&w=1200" alt="" loading="lazy" decoding="async" onerror="this.remove()" /></span>`
+      + `<span class="tvc-nganha-scrim"></span>`
+      + dots;
   } else if (item.id === 'skin_chu_sa') {
     // Mây lửa & ngọn lửa chu sa 3 lớp ôm góc trên phải + góc dưới trái.
     const flameSvg = (flip) => `<svg viewBox="0 0 80 80" class="h-full w-full" fill="none" aria-hidden="true">`

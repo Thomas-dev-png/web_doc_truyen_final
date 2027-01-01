@@ -402,7 +402,7 @@ html.dark .tvc-skin-chu-sa {
 }
 
 html.dark .tvc-skin-ngan-ha {
-  background: radial-gradient(120% 160% at 85% 0%, #3b1470 0%, #191038 48%, #070818 100%);
+  background: radial-gradient(120% 160% at 85% 0%, #1b1035 0%, #0a0f1e 52%, #070b14 100%);
   border-color: rgba(196, 181, 253, 0.55);
 }
 
@@ -416,6 +416,46 @@ html.dark .tvc-skin-ngan-ha p[class*="text-stone-400"] {
 
 html.dark .tvc-skin-ngan-ha a {
   color: #bae6fd;
+}
+
+/* Ảnh Dải Ngân Hà thiên văn thật (#107): phủ kín thẻ, căn nửa phải–trên,
+   hòa trộn `screen` trên nền vũ trụ (vùng đen của ảnh trong suốt); Light
+   Mode chuyển sang hòa trộn thường + giảm opacity để nền sáng dịu.
+   Scrim trái→phải giữ tương phản chữ: Dark phủ tối #070b14, Light phủ
+   sáng rgba(245,243,255,.86) ở vùng chữ. */
+.tvc-nganha-photo {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.tvc-nganha-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right top;
+  mix-blend-mode: screen;
+  opacity: 0.95;
+}
+
+html:not(.dark) .tvc-nganha-photo img {
+  mix-blend-mode: normal;
+  opacity: 0.5;
+}
+
+.tvc-nganha-scrim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(7, 11, 20, 0.92) 0%, rgba(7, 11, 20, 0.68) 55%, rgba(7, 11, 20, 0.25) 100%);
+}
+
+html:not(.dark) .tvc-nganha-scrim {
+  background: linear-gradient(90deg, rgba(245, 243, 255, 0.92) 0%, rgba(245, 243, 255, 0.86) 55%, rgba(245, 243, 255, 0.45) 100%);
 }
 
 /* Lớp phủ SVG trang trí thẻ bình luận (#104): phủ kín thẻ, bo góc theo thẻ,
