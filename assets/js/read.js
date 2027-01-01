@@ -1232,10 +1232,10 @@ function renderChapterCommentComposer() {
   const meBadges = identityBadgesHtml(me, meTopRank, { level: true });
   wrap.innerHTML = `
     <form id="chapter-comment-form" class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
-      <div class="flex items-center gap-2">
+      <a href="profile.html?id=${encodeURIComponent(social.user.id)}" title="Trang cá nhân của bạn" class="flex items-center gap-2">
         ${avatarHtml(me, social.user.email || '', { size: 'h-7 w-7', ringGold: meIsAdmin, topRank: meTopRank })}
         <span class="min-w-0 flex-1 truncate text-sm font-medium ${glowNameClass(me, meTopRank) || 'text-stone-700 dark:text-stone-200'}">${escapeHtml(meIdentity.name)}</span>
-      </div>
+      </a>
       ${meBadges ? `<div class="mt-1.5 mb-2 flex flex-wrap items-center gap-1.5">${meBadges}</div>` : ''}
       <textarea id="chapter-comment-input" rows="3" maxlength="1000"
                 placeholder="Cảm nhận của bạn về chương này..."
@@ -1303,10 +1303,10 @@ function renderChapterCommentList() {
     return `
       <li class="${cardCls}">
         <div class="flex items-center gap-3">
-          ${avatarHtml(prof, c.email || '', { size: 'h-8 w-8', ringGold: isAdmin, topRank })}
+          <a href="profile.html?id=${encodeURIComponent(c.user_id || '')}" title="Xem hồ sơ" class="shrink-0 rounded-full transition hover:opacity-85 focus:outline-none focus:ring-2 focus:ring-[#b85c48]/60">${avatarHtml(prof, c.email || '', { size: 'h-8 w-8', ringGold: isAdmin, topRank })}</a>
           <div class="min-w-0 flex-1 overflow-x-hidden">
             <p class="flex min-w-0 items-center gap-1.5 text-sm font-medium">
-              <span class="min-w-0 truncate ${glowNameClass(prof, topRank) || 'text-stone-700 dark:text-stone-200'}">${escapeHtml(name)}</span>
+              <a href="profile.html?id=${encodeURIComponent(c.user_id || '')}" title="Xem hồ sơ" class="min-w-0 truncate transition hover:text-[#b85c48] hover:underline hover:decoration-[#b85c48] hover:underline-offset-2 dark:hover:text-[#d1745f] dark:hover:decoration-[#d1745f] ${glowNameClass(prof, topRank) || 'text-stone-700 dark:text-stone-200'}">${escapeHtml(name)}</a>
             </p>
             ${badges ? `<p class="mt-1 flex flex-wrap items-center gap-1.5">${badges}</p>` : ''}
             <p class="text-xs text-stone-400">${timeAgo(c.created_at)}</p>

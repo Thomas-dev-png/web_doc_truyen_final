@@ -145,7 +145,9 @@ function renderCard(story, firstChapter) {
     ? `<p class="mt-1.5 flex items-center gap-1.5 truncate text-xs font-medium text-emerald-600 dark:text-emerald-400">${svgIcon('sparkles', 'h-3.5 w-3.5 shrink-0')} Chương ${lc.chapter_number}${lc.title?.trim() ? ` · ${escapeHtml(lc.title.trim())}` : ''}<span class="shrink-0 font-normal text-stone-400 dark:text-stone-500">· ${freshTimeLabel(lc.created_at)}</span></p>`
     : '';
   const meta1 = [
-    `<span class="inline-flex items-center gap-1">${svgIcon('pen', 'h-3.5 w-3.5')} ${escapeHtml(story.author_name || 'Đang cập nhật')}</span>`,
+    story.author_id
+      ? `<span data-profile-id="${escapeHtml(story.author_id)}" title="Xem hồ sơ tác giả" class="inline-flex cursor-pointer items-center gap-1 transition hover:text-[#b85c48] dark:hover:text-[#d1745f]">${svgIcon('pen', 'h-3.5 w-3.5')} ${escapeHtml(story.author_name || 'Đang cập nhật')}</span>`
+      : `<span class="inline-flex items-center gap-1">${svgIcon('pen', 'h-3.5 w-3.5')} ${escapeHtml(story.author_name || 'Đang cập nhật')}</span>`,
     story.genre ? `<span class="inline-flex items-center gap-1">${svgIcon('tag', 'h-3.5 w-3.5')} ${escapeHtml(story.genre)}</span>` : '',
     progressPill(story),
     story.story_type === 'chat' ? `<span class="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] text-amber-300 border border-amber-400/50 font-semibold">${svgIcon('message', 'h-3 w-3')} Truyện Chat</span>` : '',
@@ -525,7 +527,7 @@ function renderNewStrip(items) {
             <span class="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">${miniCover}</span>
             <span class="min-w-0 flex-1">
               <span class="block truncate text-sm font-bold text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(s.title)}</span>
-              <span class="block truncate text-xs text-stone-400">${svgIcon('pen', 'h-3 w-3 inline-block align-[-1px]')} ${escapeHtml(s.author_name || 'Đang cập nhật')}</span>
+              <span ${s.author_id ? `data-profile-id="${escapeHtml(s.author_id)}" title="Xem hồ sơ tác giả"` : ''} class="block truncate text-xs text-stone-400 ${s.author_id ? 'cursor-pointer transition hover:text-[#b85c48] dark:hover:text-[#d1745f]' : ''}">${svgIcon('pen', 'h-3 w-3 inline-block align-[-1px]')} ${escapeHtml(s.author_name || 'Đang cập nhật')}</span>
               <span class="mt-0.5 flex items-center gap-1 truncate text-xs font-medium text-emerald-600 dark:text-emerald-400">${svgIcon('sparkles', 'h-3 w-3 shrink-0')} ${latestText}</span>
               <span class="flex items-center gap-1 text-[11px] text-stone-400 dark:text-stone-500">${svgIcon('clock', 'h-3 w-3')} ${freshTimeLabel(storyActivityTime(s) || s.created_at)}</span>
             </span>
@@ -588,7 +590,7 @@ function renderFeaturedStrip(items) {
             <span class="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">${miniCover}</span>
             <span class="min-w-0 flex-1">
               <span class="block truncate text-sm font-bold text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(s.title)}</span>
-              <span class="block truncate text-xs text-stone-400">${svgIcon('pen', 'h-3 w-3 inline-block align-[-1px]')} ${escapeHtml(s.author_name || 'Đang cập nhật')}</span>
+              <span ${s.author_id ? `data-profile-id="${escapeHtml(s.author_id)}" title="Xem hồ sơ tác giả"` : ''} class="block truncate text-xs text-stone-400 ${s.author_id ? 'cursor-pointer transition hover:text-[#b85c48] dark:hover:text-[#d1745f]' : ''}">${svgIcon('pen', 'h-3 w-3 inline-block align-[-1px]')} ${escapeHtml(s.author_name || 'Đang cập nhật')}</span>
               <span class="mt-1 flex flex-wrap items-center gap-1.5">
                 ${featuredBadgeHtml(s)}
                 <span class="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-300">${svgIcon('clock', 'h-3 w-3')} ${escapeHtml(featuredRemainingLabel(s.featured_until))}</span>
@@ -760,11 +762,11 @@ async function loadStories() {
 // Tầng 2 — Danh sách hạng 04-09: 2 cột trên desktop (04-06 trái, 07-09
 // phải), 1 cột trên mobile.
 
-// Huy hiệu TOP nổi giữa mép trên của ảnh bìa (#85, neo theo bìa #94).
-// Mobile (#95): ẩn huy hiệu nổi — TOP hiển thị ở cột thông tin thay thế
-// để không tràn/che ảnh bìa nhỏ; desktop giữ nguyên nổi trên bìa.
+// Huy hiệu TOP của bục vinh danh (#85): desktop nằm thành KHOI RIENG trong
+// luồng flex phía trên ảnh bìa (#96 — không absolute đè lên bìa); mobile ẩn
+// ở đây vì TOP đã có badge đầu cột thông tin bên phải (#95).
 function podiumBadgeHtml(rank) {
-  return `<span class="absolute -top-3 left-1/2 z-10 hidden -translate-x-1/2 md:inline-flex">${topStoryBadgeHtml(rank)}</span>`;
+  return `<span class="hidden md:inline-flex">${topStoryBadgeHtml(rank)}</span>`;
 }
 
 function podiumStatsHtml(tab, story) {
@@ -789,7 +791,7 @@ function podiumCardHtml(story, rank, tab) {
   // chiều cao & lệch phải; desktop (md:) trở lại thẻ dọc căn giữa như cũ.
   return `
     <a href="${storyUrl(story.id)}" class="group relative flex w-full flex-row items-center gap-3.5 rounded-3xl border bg-white p-3.5 text-left shadow-sm transition hover:shadow-lg dark:bg-[#1c1c1c] md:flex-col md:items-center md:gap-0 md:p-5 md:pt-6 md:text-center ${orderCls} ${isFirst ? 'border-amber-400/70 shadow-[0_0_22px_rgba(245,158,11,0.20)] dark:border-amber-400/50 md:p-6 md:pt-7' : 'border-stone-200 dark:border-white/10'}">
-      <span class="relative shrink-0">
+      <span class="flex shrink-0 flex-col items-center gap-2.5">
         ${podiumBadgeHtml(rank)}
         <span class="block ${isFirst ? 'h-24 w-16 md:h-28 md:w-20' : 'h-24 w-16 md:h-24 md:w-16'} overflow-hidden rounded-xl bg-stone-100 dark:bg-white/5 ${frame}">${coverHtml(story, false)}</span>
       </span>
@@ -797,8 +799,7 @@ function podiumCardHtml(story, rank, tab) {
         <span class="mb-1 inline-flex md:hidden">${topStoryBadgeHtml(rank)}</span>
         <span class="block w-full line-clamp-2 text-sm font-bold leading-snug text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f] md:mt-3 ${isFirst ? 'md:text-base' : ''}">${escapeHtml(story.title || 'Truyện')}</span>
         <span class="mt-1.5 flex max-w-full flex-wrap items-center gap-1.5 text-xs md:justify-center">
-          <span class="min-w-0 truncate ${aStyle ? `${aStyle.name} font-bold` : 'text-stone-500 dark:text-stone-400'}">${escapeHtml(story.author_name || 'Đang cập nhật')}</span>
-          ${topAuthorBadgeHtml(aRank, { size: 'sm' })}
+          <span ${story.author_id ? `data-profile-id="${escapeHtml(story.author_id)}" title="Xem hồ sơ tác giả"` : ''} class="min-w-0 truncate ${story.author_id ? 'cursor-pointer transition hover:text-[#b85c48] dark:hover:text-[#d1745f] ' : ''}${aStyle ? `${aStyle.name} font-bold` : 'text-stone-500 dark:text-stone-400'}">${escapeHtml(story.author_name || 'Đang cập nhật')}</span>
         </span>
         ${story.genre ? `<span class="mt-2 inline-block max-w-full truncate rounded-full border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-2 py-0.5 align-middle text-[10px] font-medium text-amber-600 dark:text-amber-400 md:inline-flex">${escapeHtml(story.genre)}</span>` : ''}
         <span class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-stone-500 dark:text-stone-400 md:mt-3 md:justify-center">${podiumStatsHtml(tab, story)}</span>
@@ -813,7 +814,7 @@ function leaderboardRestItemHtml(story, rank, metricHtml) {
       <span class="relative h-14 w-10 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">${coverHtml(story, false)}</span>
       <span class="min-w-0 flex-1">
         <span class="block truncate font-semibold text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(story.title || 'Truyện')}</span>
-        <span class="mt-0.5 block truncate text-xs text-stone-500 dark:text-stone-400">${escapeHtml(story.author_name || 'Đang cập nhật')}${story.genre ? ` · ${escapeHtml(story.genre)}` : ''}</span>
+        <span ${story.author_id ? `data-profile-id="${escapeHtml(story.author_id)}" title="Xem hồ sơ tác giả"` : ''} class="mt-0.5 block truncate text-xs text-stone-500 dark:text-stone-400 ${story.author_id ? 'cursor-pointer transition hover:text-[#b85c48] dark:hover:text-[#d1745f]' : ''}">${escapeHtml(story.author_name || 'Đang cập nhật')}${story.genre ? ` · ${escapeHtml(story.genre)}` : ''}</span>
       </span>
       <span class="shrink-0 text-xs font-semibold text-stone-500 dark:text-stone-400">${metricHtml}</span>
     </a>`;
@@ -1134,7 +1135,21 @@ function bindEvents() {
   });
 }
 
+// Tên tác giả nằm trong thẻ truyện bọc <a> lớn nên không lồng <a> con được:
+// dùng span[data-profile-id] + handler ủy quyền một lần, chặn lan truyền
+// để click vào tên mở hồ sơ công khai thay vì trang truyện (#96).
+function wireProfileLinks() {
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-profile-id]');
+    if (!el || !el.dataset.profileId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    window.location.href = `profile.html?id=${encodeURIComponent(el.dataset.profileId)}`;
+  });
+}
+
 async function init() {
+  wireProfileLinks();
   // Đọc từ khóa tìm kiếm + thể loại ban đầu từ URL: index.html?search=...&genre=...
   const urlParams = new URLSearchParams(location.search);
   const urlSearch = urlParams.get('search') || urlParams.get('q') || '';
