@@ -13,12 +13,14 @@ import {
   fetchMyProfile, deleteComment,
   getChapterLikeStats, toggleChapterLike, getChapterComments, addChapterComment,
   notifyStoryAuthorAboutChapter, fetchTopAuthorRanks,
+  claimDailyQuest, giftSpiritStones,
 } from './api.js';
 import {
   escapeHtml, storyUrl, readUrl, saveProgress, svgIcon, formatViews, richTextToHtml,
   stripRichMarkers, sceneBreakHtml, updateSeoMeta, seoDescriptionText, parseChatContent,
   chatMessagesToText, avatarHtml, formatUserIdentity, timeAgo,
   adminTierOf, identityBadgesHtml, glowNameClass, topAuthorStyle,
+  todayVN, questFlagGet, GIFT_PACKAGES, showToast,
 } from './utils.js';
 
 const params = new URLSearchParams(location.search);
@@ -1065,6 +1067,137 @@ function renderSocialButtons() {
   if (headingCount) headingCount.textContent = social.commentsLoaded ? `${social.comments.length} bình luận` : '';
 }
 
+// ------------------------- Linh Thạch: nhiệm vụ + Tặng (#88) -------------------------
+
+function maybeClaimInteractQuest() {
+  if (!social.user) return;
+  claimDailyQuest('interact', `interact_${todayVN()}`, 10, 'Tương tác cộng đồng');
+}
+
+// Đọc chương: ở lại trang đọc ~15 giây mới tính 1 chương (chống lướt ảo),
+// tối đa 3 chương/ngày — slot suy từ cờ localStorage kind 'read'.
+function scheduleReadChapterQuest() {
+  setTimeout(() => {
+    if (!social.user) return;
+    const done = Number(questFlagGet('read')) || 0;
+    if (done >= 3) return;
+    const slot = done + 1;
+    claimDailyQuest('read', `read_ch_${todayVN()}_${slot}`, 5, `Đọc chương hôm nay (${slot}/3)`, {
+      force: true,
+      flagValue: String(slot),
+    });
+  }, 15000);
+}
+
+const giftState = { amount: 30, busy: false };
+
+function setGiftError(message) {
+  const el = document.getElementById('gift-error');
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle('hidden', !message);
+}
+
+function renderGiftPackages() {
+  const wrap = document.getElementById('gift-packages');
+  if (!wrap) return;
+  wrap.innerHTML = GIFT_PACKAGES.map((p) => {
+    const active = giftState.amount === p.amount;
+    return `<button type="button" data-gift-amount="${p.amount}" aria-pressed="${active}"
+      class="rounded-2xl border p-3 text-left transition ${active
+        ? 'border-[#f59e0b] bg-[#f59e0b]/10 ring-2 ring-[#f59e0b]/40'
+        : 'border-stone-200 hover:border-[#f59e0b]/60 dark:border-white/10'}">
+      <span class="flex items-center gap-1.5 font-bold text-stone-900 dark:text-white">${svgIcon('gem', 'h-4 w-4 text-[#f59e0b]')} ${p.amount}</span>
+      <span class="mt-0.5 block text-xs text-stone-500 dark:text-stone-400">${escapeHtml(p.label)}</span>
+    </button>`;
+  }).join('');
+}
+
+async function refreshGiftBalance() {
+  const balEl = document.getElementById('gift-balance');
+  if (!social.user) {
+    if (balEl) balEl.textContent = '—';
+    return null;
+  }
+  try {
+    const { profile, error } = await fetchMyProfile(social.user.id);
+    if (!error && profile) social.profile = profile;
+  } catch (e) {
+    console.warn('[read] Tải số dư Linh Thạch lỗi:', e);
+  }
+  const bal = Number(social.profile?.spirit_stones) || 0;
+  if (balEl) balEl.textContent = bal.toLocaleString('vi-VN');
+  return bal;
+}
+
+function openGiftModal() {
+  const modal = document.getElementById('gift-modal');
+  if (!modal) return;
+  if (!social.user) {
+    window.location.href = `login.html?next=${encodeURIComponent(readUrl(storyId, chapterId))}`;
+    return;
+  }
+  const titleEl = document.getElementById('gift-story-title');
+  if (titleEl) titleEl.textContent = state.story?.title ? `Ủng hộ tác giả truyện "${state.story.title}"` : '';
+  setGiftError('');
+  renderGiftPackages();
+  refreshGiftBalance();
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+}
+
+function closeGiftModal() {
+  const modal = document.getElementById('gift-modal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+}
+
+async function submitGift() {
+  if (giftState.busy) return;
+  const balance = Number(social.profile?.spirit_stones) || 0;
+  if (giftState.amount > balance) {
+    setGiftError(`Số dư chưa đủ ${giftState.amount} Linh Thạch. Hãy hoàn thành nhiệm vụ hằng ngày để nhận thêm.`);
+    return;
+  }
+  const message = document.getElementById('gift-message')?.value.trim() || '';
+  const submitBtn = document.getElementById('gift-submit');
+  giftState.busy = true;
+  setGiftError('');
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Đang tặng…';
+  }
+  const { error } = await giftSpiritStones(storyId, giftState.amount, message);
+  giftState.busy = false;
+  if (submitBtn) {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Tặng ngay';
+  }
+  if (error) {
+    setGiftError(error.message || 'Chưa tặng được Linh Thạch. Vui lòng thử lại.');
+    return;
+  }
+  closeGiftModal();
+  showToast(`Đã tặng ${giftState.amount} Linh Thạch cho tác giả!`);
+  refreshGiftBalance();
+}
+
+// Nối modal tĩnh ở read.html một lần khi tải module (#88)
+document.getElementById('gift-close')?.addEventListener('click', closeGiftModal);
+document.getElementById('gift-cancel')?.addEventListener('click', closeGiftModal);
+document.getElementById('gift-submit')?.addEventListener('click', submitGift);
+document.getElementById('gift-packages')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-gift-amount]');
+  if (!btn) return;
+  giftState.amount = Number(btn.dataset.giftAmount) || 30;
+  setGiftError('');
+  renderGiftPackages();
+});
+document.getElementById('gift-modal')?.addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) closeGiftModal();
+});
+
 function renderChapterCommentComposer() {
   const wrap = document.getElementById('chapter-comment-composer');
   if (!wrap) return;
@@ -1101,7 +1234,7 @@ function renderChapterCommentComposer() {
       <div class="mb-2 flex items-center gap-2">
         ${avatarHtml(me, social.user.email || '', { size: 'h-7 w-7', ringGold: meIsAdmin, topRank: meTopRank })}
         <span class="truncate text-sm font-medium ${glowNameClass(me, meTopRank) || 'text-stone-700 dark:text-stone-200'}">${escapeHtml(meIdentity.name)}</span>
-        ${identityBadgesHtml(me, meTopRank)}
+        ${identityBadgesHtml(me, meTopRank, { level: true })}
       </div>
       <textarea id="chapter-comment-input" rows="3" maxlength="1000"
                 placeholder="Cảm nhận của bạn về chương này..."
@@ -1172,7 +1305,7 @@ function renderChapterCommentList() {
           <div class="min-w-0 flex-1">
             <p class="flex min-w-0 items-center gap-1.5 text-sm font-medium">
               <span class="truncate ${glowNameClass(prof, topRank) || 'text-stone-700 dark:text-stone-200'}">${escapeHtml(name)}</span>
-              ${identityBadgesHtml(prof, topRank)}
+              ${identityBadgesHtml(prof, topRank, { level: true })}
             </p>
             <p class="text-xs text-stone-400">${timeAgo(c.created_at)}</p>
           </div>
@@ -1346,10 +1479,17 @@ async function handleChapterLikeClick() {
   renderSocialButtons();
 
   // Chỉ báo Chuông tác giả khi bấm Thích (false -> true), không khi Bỏ thích.
-  if (social.liked && !wasLiked) await notifyChapterAuthor('like');
+  if (social.liked && !wasLiked) {
+    await notifyChapterAuthor('like');
+    maybeClaimInteractQuest(); // Linh Thạch tương tác trong ngày (#88)
+  }
 }
 
 els.bottom?.addEventListener('click', async (e) => {
+  if (e.target.closest('#btn-chapter-gift')) {
+    openGiftModal();
+    return;
+  }
   if (e.target.closest('#btn-chapter-like')) {
     await handleChapterLikeClick();
     return;
@@ -1431,6 +1571,7 @@ els.bottom?.addEventListener('submit', async (e) => {
     setChapterCommentError(`Lỗi gửi bình luận: ${error.message || error}`);
     return;
   }
+  maybeClaimInteractQuest(); // Linh Thạch tương tác trong ngày (#88)
 
   if (input) input.value = '';
   if (comment) {
@@ -1487,6 +1628,10 @@ function renderBottom() {
       <button type="button" id="btn-chapter-comments" aria-expanded="false" aria-controls="chapter-comments"
               class="inline-flex items-center gap-1.5 rounded-full border border-stone-300 bg-white px-3.5 py-2 text-sm font-semibold text-stone-700 shadow-sm transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:bg-white/5 dark:text-stone-200 dark:hover:border-[#b85c48]/60">
         ${svgIcon('message-circle', 'h-4 w-4')}<span>Bình luận · 0</span>
+      </button>
+      <button type="button" id="btn-chapter-gift"
+              class="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-3.5 py-2 text-sm font-semibold text-[#251300] shadow-sm transition hover:brightness-105">
+        ${svgIcon('gem', 'h-4 w-4')}<span>Tặng Linh Thạch</span>
       </button>
     </div>
     ${chatListenBlock}
@@ -1593,6 +1738,7 @@ async function init() {
   // Tương tác theo chương (#81): tải nền phiên đăng nhập + hồ sơ, lượt
   // thích và bình luận của đúng chương này (không chặn hiển thị chương).
   loadChapterSocial();
+  scheduleReadChapterQuest(); // Linh Thạch đọc chương sau 15 giây (#88)
   updateReadingProgress();
   bindPlayerControls();
 

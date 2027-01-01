@@ -25,8 +25,9 @@ import {
   fetchActiveEvent, upsertActiveEvent,
   fetchAllAdminMessages, replyAdminMessage, deleteAdminMessage,
   updateUserAdminTier, fetchTopAuthorRanks, fetchProfilesByIds,
+  claimDailyQuest,
 } from './api.js';
-import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, splitDialogueParagraphs, renderContentHtml, parseChatContent, serializeChatContent, makeChatMessageId, getAuthorRank, adminTierOf, adminBadgeHtml, identityBadgesHtml, glowNameClass } from './utils.js';
+import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, splitDialogueParagraphs, renderContentHtml, parseChatContent, serializeChatContent, makeChatMessageId, getAuthorRank, adminTierOf, adminBadgeHtml, identityBadgesHtml, glowNameClass, todayVN } from './utils.js';
 
 const els = {
   loading: document.getElementById('admin-loading'),
@@ -3218,6 +3219,8 @@ els.chapterForm.addEventListener('submit', async (e) => {
         excludeUserId: state.userId,
       });
     }
+    // Linh Thạch đăng chương mới trong ngày (#88) — âm thầm qua RPC + toast nhẹ.
+    claimDailyQuest('publish', `publish_${todayVN()}`, 30, 'Đăng chương mới');
   }
   clearChapterDraft();
   closeModal('chapter-modal');

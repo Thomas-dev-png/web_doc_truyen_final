@@ -8,7 +8,7 @@
 // ============================================================
 
 import { supabase } from './config.js';
-import { toProgressValue, normalizeUnicode, parseChatContent } from './utils.js';
+import { toProgressValue, normalizeUnicode, parseChatContent, hasQuestFlag, questFlagSet, showToast } from './utils.js';
 
 // Timeout an toàn cho truy vấn đọc: quá 8 giây thì coi như lỗi (throw) để
 // các trang tự hiện thông báo nhẹ thay vì kẹt "Đang tải..." vô tận khi
@@ -907,27 +907,118 @@ export async function fetchProfilesByIds(ids) {
   const idList = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
   if (!idList.length) return { map: new Map(), error: null };
   try {
-    let { data, error } = await withTimeout(
-      supabase
-        .from('profiles')
-        .select('id, display_name, avatar_url, role, admin_tier')
-        .in('id', idList),
-      'Tải danh sách hồ sơ',
-    );
-    if (error) {
+    // Kèm admin_tier (#85) + total_exp/spirit_stones (#88) cho huy hiệu cảnh
+    // giới; thiếu cột nào trên DB cũ thì thử lại bản thu hẹp hơn bên dưới.
+    const selectTries = [
+      'id, display_name, avatar_url, role, admin_tier, total_exp, spirit_stones',
+      'id, display_name, avatar_url, role, total_exp, spirit_stones',
+      'id, display_name, avatar_url, role',
+    ];
+    let data = null;
+    let error = null;
+    for (const cols of selectTries) {
       ({ data, error } = await withTimeout(
-        supabase
-          .from('profiles')
-          .select('id, display_name, avatar_url, role')
-          .in('id', idList),
+        supabase.from('profiles').select(cols).in('id', idList),
         'Tải danh sách hồ sơ',
       ));
+      if (!error) break;
     }
     const map = new Map();
     for (const p of data ?? []) map.set(p.id, p);
     return { map, error };
   } catch (e) {
     return { map: new Map(), error: e };
+  }
+}
+
+// ============================================================
+// LINH THẠCH — Nhiệm vụ hằng ngày + Tặng Linh Thạch đề cử tác giả (#88)
+// RPC phía DB: claim_spirit_quest(p_quest_key, p_reward) cộng thưởng tự
+// động và chống trùng lặp theo khóa; gift_spirit_stones(p_story_id,
+// p_amount, p_message) trừ người tặng, cộng tác giả, lưu story_gifts và
+// bắn Chuông cho tác giả. Mọi hàm đều êm: lỗi chỉ console.warn, không ném.
+// ============================================================
+
+// Nhận thưởng nhiệm vụ tự động. Trả { granted, error } — granted suy từ
+// kết quả RPC một cách phòng thủ (bool/number/object/void đều xử lý được);
+// phía giao diện còn chặn trùng thêm bằng cờ localStorage theo ngày.
+export async function claimSpiritQuest(questKey, reward) {
+  try {
+    const { data, error } = await supabase.rpc('claim_spirit_quest', {
+      p_quest_key: questKey,
+      p_reward: reward,
+    });
+    if (error) {
+      console.warn('[api] claimSpiritQuest lỗi:', error.message || error);
+      return { granted: false, error };
+    }
+    let granted;
+    if (typeof data === 'boolean') granted = data;
+    else if (typeof data === 'number') granted = data > 0;
+    else if (data && typeof data === 'object') granted = data.granted ?? data.claimed ?? data.success ?? true;
+    else granted = true; // RPC trả void: server đã xử lý (và tự chống trùng)
+    return { granted, error: null, data };
+  } catch (e) {
+    console.warn('[api] claimSpiritQuest thất bại:', e);
+    return { granted: false, error: e };
+  }
+}
+
+// Nhận thưởng nhiệm vụ hằng ngày dùng chung cho mọi trang (#88): chặn phía
+// giao diện bằng cờ localStorage theo ngày VN (kind + giá trị cờ tùy biến —
+// nhiệm vụ đọc chương dùng kind 'read' với giá trị = số chương đã thưởng),
+// gọi RPC claimSpiritQuest và bắn toast nhẹ khi được thưởng thật. Server/RPC
+// vẫn là lớp chống trùng lặp cuối cùng theo khóa nhiệm vụ.
+export async function claimDailyQuest(kind, questKey, reward, label, { flagValue = '1', force = false } = {}) {
+  // force = bỏ qua cờ chặn (nhiệm vụ đọc chương dùng cờ làm bộ đếm 0..3,
+  // giá trị cờ mới do nơi gọi quyết định khi được thưởng).
+  if (!force && hasQuestFlag(kind)) return { granted: false, skipped: true };
+  const { granted, error } = await claimSpiritQuest(questKey, reward);
+  if (granted) {
+    questFlagSet(kind, flagValue);
+    showToast(`+${reward} Linh Thạch${label ? ` — ${label}` : ''} đã vào ví của bạn!`);
+  }
+  return { granted, error };
+}
+
+// Tặng Linh Thạch cho tác giả của truyện qua RPC gift_spirit_stones.
+export async function giftSpiritStones(storyId, amount, message) {
+  try {
+    const { data, error } = await supabase.rpc('gift_spirit_stones', {
+      p_story_id: storyId,
+      p_amount: Math.max(1, Math.floor(Number(amount) || 0)),
+      p_message: (message || '').trim() || null,
+    });
+    if (error) console.warn('[api] giftSpiritStones lỗi:', error.message || error);
+    return { data, error };
+  } catch (e) {
+    console.warn('[api] giftSpiritStones thất bại:', e);
+    return { data: null, error: e };
+  }
+}
+
+// Danh sách lượt tặng gần nhất của một truyện (dòng vinh danh ở trang chi
+// tiết #88) — select('*') để không phụ thuộc tên cột phụ ngoài các trường
+// quen thuộc; nơi gọi tự suy sender/amount phòng thủ theo nhiều tên cột.
+export async function fetchStoryGifts(storyId, limit = 50) {
+  try {
+    const { data, error } = await withTimeout(
+      supabase
+        .from('story_gifts')
+        .select('*')
+        .eq('story_id', storyId)
+        .order('created_at', { ascending: false })
+        .limit(Math.min(Math.max(Number(limit) || 50, 1), 200)),
+      'Tải lượt tặng Linh Thạch',
+    );
+    if (error) {
+      console.warn('[api] fetchStoryGifts lỗi:', error.message || error);
+      return { gifts: [], error };
+    }
+    return { gifts: data ?? [], error: null };
+  } catch (e) {
+    console.warn('[api] fetchStoryGifts thất bại:', e);
+    return { gifts: [], error: e };
   }
 }
 

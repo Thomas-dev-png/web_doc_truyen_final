@@ -15,8 +15,9 @@ import {
   fetchMyProfile, recordVisitLog, fetchSiteBanner,
   fetchNotifications, markNotificationRead, markAllNotificationsRead, deleteNotification, deleteAllNotifications,
   createAdminMessage, notifyAdminUsers, fetchAllAdminMessages,
+  claimDailyQuest,
 } from './api.js';
-import { escapeHtml, svgIcon, avatarHtml, formatUserIdentity, timeAgo, adminTierOf, adminBadgeHtml, glowNameClass } from './utils.js';
+import { escapeHtml, svgIcon, avatarHtml, formatUserIdentity, timeAgo, adminTierOf, adminBadgeHtml, glowNameClass, todayVN } from './utils.js';
 import { toggleSiteTheme } from './theme.js';
 import { supabase } from './config.js';
 
@@ -342,6 +343,17 @@ async function trackPageVisit() {
   } catch (e) {
     console.warn('[visit_log] Ghi nhận truy cập thất bại:', e);
   }
+}
+
+// ============================================================
+// LINH THẠCH — Điểm danh hằng ngày tự động (#88): thành viên mở web trong
+// ngày mới (giờ VN) được claim login_YYYY-MM-DD +10 âm thầm qua RPC;
+// claimDailyQuest tự chặn trùng bằng cờ localStorage + server chống trùng.
+// ============================================================
+
+function maybeClaimLoginQuest() {
+  if (!authCache.user) return;
+  claimDailyQuest('login', `login_${todayVN()}`, 10, 'Điểm danh hằng ngày');
 }
 
 // ============================================================
@@ -1312,6 +1324,7 @@ async function renderAuthInto(container) {
   // Lưu cache để drawer mobile dùng + re-render drawer nếu đang mở
   authCache = { user, profile, isAdmin, canManage, name, emailMasked };
   authCacheResolved = true;
+  maybeClaimLoginQuest(); // Linh Thạch điểm danh hôm nay (#88) — âm thầm, êm
 
   // Mobile (<768px): chỉ avatar thu gọn; desktop: badge + avatar + tên + đăng xuất
   container.innerHTML = `

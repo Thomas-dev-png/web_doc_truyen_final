@@ -18,6 +18,7 @@ import {
   escapeHtml, avatarHtml, formatUserIdentity, svgIcon, timeAgo, getAuthorRank, getReaderRank, getReadingProgress,
   validateCoverFile, COVER_TYPES, COVER_MAX_BYTES,
   adminBadgeHtml, glowNameClass, identityBadgesHtml, topAuthorBadgeHtml,
+  readerLevelOf, levelBadgeHtml, questFlagGet,
 } from './utils.js';
 
 const els = {
@@ -81,6 +82,71 @@ function compressAvatar(file) {
   });
 }
 
+// Thẻ Ví Linh Thạch & Cảnh Giới (#88): số dư + cảnh giới kèm thanh tiến độ
+// lên cấp kế + trạng thái 4 nhiệm vụ ngày (đọc từ cờ localStorage phía
+// giao diện; RPC ở DB là lớp chống trùng thật sự).
+function walletSectionHtml(profile, role) {
+  const stones = Number(profile.spirit_stones) || 0;
+  const lv = readerLevelOf(profile.total_exp);
+  const readDone = Math.min(3, Number(questFlagGet('read')) || 0);
+  const isAuthor = role === 'author' || role === 'admin';
+
+  const statusChip = (done, partialText) => {
+    if (done) {
+      return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">${svgIcon('check', 'h-3 w-3')} Đã nhận</span>`;
+    }
+    if (partialText) {
+      return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#f59e0b]/15 px-2 py-0.5 text-[11px] font-bold text-amber-600 dark:text-amber-300">${svgIcon('clock', 'h-3 w-3')} ${escapeHtml(partialText)}</span>`;
+    }
+    return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-bold text-stone-500 dark:bg-white/10 dark:text-stone-400">${svgIcon('clock', 'h-3 w-3')} Chưa đạt</span>`;
+  };
+
+  const questRow = (icon, name, rewardText, chip) => `
+    <div class="flex items-center gap-3 rounded-xl border border-stone-200 px-3.5 py-3 dark:border-white/10">
+      <span class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#f59e0b]/15 text-[#f59e0b]">${svgIcon(icon, 'h-4 w-4')}</span>
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-sm font-medium text-stone-800 dark:text-stone-100">${escapeHtml(name)}</span>
+        <span class="block text-xs text-stone-400">${escapeHtml(rewardText)}</span>
+      </span>
+      ${chip}
+    </div>`;
+
+  const publishChip = isAuthor
+    ? statusChip(questFlagGet('publish') != null)
+    : `<span class="inline-flex shrink-0 items-center rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-bold text-stone-500 dark:bg-white/10 dark:text-stone-400">Chỉ Tác giả</span>`;
+
+  return `
+    <section class="mt-4 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+      <div class="flex flex-wrap items-center gap-3 border-b border-stone-200 bg-stone-50 px-6 py-4 dark:border-white/10 dark:bg-white/5">
+        <h2 class="flex items-center gap-2 text-sm font-semibold text-stone-800 dark:text-stone-100">
+          <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#f59e0b]/15 text-[#f59e0b]">${svgIcon('gem', 'h-4 w-4')}</span>
+          Ví Linh Thạch & Cảnh Giới
+        </h2>
+        <p class="ml-auto flex items-baseline gap-1.5">
+          <span class="text-2xl font-extrabold text-[#f59e0b]">${stones.toLocaleString('vi-VN')}</span>
+          <span class="text-xs font-medium text-stone-400">Linh Thạch</span>
+        </p>
+      </div>
+      <div class="px-6 py-5">
+        <div class="flex flex-wrap items-center gap-2">
+          ${levelBadgeHtml(profile)}
+          <span class="text-sm text-stone-500 dark:text-stone-400">${lv.exp.toLocaleString('vi-VN')} EXP</span>
+          <span class="ml-auto text-xs text-stone-400">${lv.next ? `Còn ${(lv.next.min - lv.exp).toLocaleString('vi-VN')} EXP tới ${escapeHtml(lv.next.label)}` : 'Đã đạt cảnh giới tối đa'}</span>
+        </div>
+        <div class="mt-2.5 h-2 overflow-hidden rounded-full bg-stone-200 dark:bg-white/10" role="progressbar" aria-valuenow="${lv.progress}" aria-valuemin="0" aria-valuemax="100" title="${escapeHtml(lv.label)} ${lv.progress}%">
+          <div class="h-full rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] transition-all" style="width:${lv.progress}%"></div>
+        </div>
+        <div class="mt-5 grid gap-2.5 sm:grid-cols-2">
+          ${questRow('sparkles', 'Điểm danh hằng ngày', 'Mở web mỗi ngày · +10 Linh Thạch', statusChip(questFlagGet('login') != null))}
+          ${questRow('book', 'Đọc chương', '+5 Linh Thạch / chương · tối đa 3 chương', statusChip(readDone >= 3, readDone > 0 ? `${readDone}/3 chương` : null))}
+          ${questRow('heart', 'Tương tác cộng đồng', 'Thả tim hoặc bình luận lần đầu · +10 Linh Thạch', statusChip(questFlagGet('interact') != null))}
+          ${questRow('pen', 'Đăng chương mới', 'Dành cho Tác giả · +30 Linh Thạch', publishChip)}
+        </div>
+        <p class="mt-3 text-xs text-stone-400">Nhiệm vụ tự động nhận thưởng ngay khi đạt mốc trong ngày — không cần mở bảng nhận thưởng. Tiến độ hiển thị theo thiết bị này; phần thưởng được chốt ở hệ thống.</p>
+      </div>
+    </section>`;
+}
+
 function render(profile, user) {
   const role = profile.role ?? 'reader';
   const approved = profile.is_approved === true;
@@ -120,7 +186,7 @@ function render(profile, user) {
         <div class="min-w-0">
           <p class="flex min-w-0 items-center gap-1.5 truncate font-semibold">
             <span class="min-w-0 truncate ${glowNameClass(profile, myTopAuthorRank) || 'text-stone-800 dark:text-stone-100'}">${escapeHtml(name)}</span>
-            ${identityBadgesHtml(profile, myTopAuthorRank)}
+            ${identityBadgesHtml(profile, myTopAuthorRank, { level: true })}
           </p>
           <p class="truncate text-xs text-stone-500 dark:text-stone-400">Tài khoản thành viên</p>
         </div>
@@ -187,6 +253,7 @@ function render(profile, user) {
         <p id="request-message" class="mt-3 text-sm text-red-600"></p>
       </div>
     </div>
+    ${walletSectionHtml(profile, role)}
   `;
 
   bindProfileEvents(profile, user);
