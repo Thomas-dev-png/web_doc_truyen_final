@@ -96,7 +96,7 @@ function coverHtml(story, showBadge = true) {
     </div>`;
   const img = story.cover_url
     ? `<img src="${escapeHtml(story.cover_url)}" alt="${escapeHtml(story.title)}" loading="lazy"
-           class="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105"
+           class="absolute inset-0 block h-full w-full object-cover transition duration-300 group-hover:scale-105"
            onerror="this.classList.add('hidden');" />`
     : '';
   const badges = [];
@@ -789,11 +789,13 @@ function podiumCardHtml(story, rank, tab) {
   const orderCls = rank === 2 ? 'order-2 md:order-1' : rank === 1 ? 'order-1 md:order-2' : 'order-3';
   // Mobile (#94): thẻ ngang gọn (bìa trái + cột thông tin phải) chống phình
   // chiều cao & lệch phải; desktop (md:) trở lại thẻ dọc căn giữa như cũ.
+  // #98: coverWrap KHÓA CỨNG kích thước theo hạng + `relative` để neo ảnh bìa
+  // (absolute inset-0 trong coverHtml) — thiếu relative/size là ảnh tràn kín thẻ.
   return `
     <a href="${storyUrl(story.id)}" class="group relative flex w-full flex-row items-center gap-3.5 rounded-3xl border bg-white p-3.5 text-left shadow-sm transition hover:shadow-lg dark:bg-[#1c1c1c] md:flex-col md:items-center md:gap-0 md:p-5 md:pt-6 md:text-center ${orderCls} ${isFirst ? 'border-amber-400/70 shadow-[0_0_22px_rgba(245,158,11,0.20)] dark:border-amber-400/50 md:p-6 md:pt-7' : 'border-stone-200 dark:border-white/10'}">
       <span class="flex shrink-0 flex-col items-center gap-2.5">
         ${podiumBadgeHtml(rank)}
-        <span class="block ${isFirst ? 'h-24 w-16 md:h-28 md:w-20' : 'h-24 w-16 md:h-24 md:w-16'} overflow-hidden rounded-xl bg-stone-100 dark:bg-white/5 ${frame}">${coverHtml(story, false)}</span>
+        <span class="relative mx-auto block ${isFirst ? 'h-24 w-16 md:h-36 md:w-24' : 'h-24 w-16 md:h-28 md:w-20'} shrink-0 overflow-hidden rounded-lg bg-stone-100 shadow-md dark:bg-white/5 ${frame}">${coverHtml(story, false)}</span>
       </span>
       <span class="min-w-0 flex-1 md:w-full">
         <span class="mb-1 inline-flex md:hidden">${topStoryBadgeHtml(rank)}</span>
