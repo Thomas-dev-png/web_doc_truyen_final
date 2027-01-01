@@ -497,6 +497,29 @@ html:not(.dark) .tvc-banner-scrim {
 }
 .tvc-banner-content { position: relative; z-index: 3; }
 
+/* Ảnh bìa thiên văn & sơn thủy thật (#108): phủ kín vùng bìa, căn lệch
+   phải, nằm trên nền gradient dự phòng và dưới scrim; ảnh lỗi tự gỡ. */
+.tvc-banner-photo {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden;
+}
+.tvc-banner-photo img {
+  display: block; width: 100%; height: 100%;
+  object-fit: cover; object-position: right center;
+}
+.tvc-banner-photo-tinhha img { mix-blend-mode: screen; opacity: .95; }
+html:not(.dark) .tvc-banner-photo-tinhha img { mix-blend-mode: normal; opacity: .45; }
+html.dark .tvc-banner-photo-sonthuy img { filter: contrast(1.05) saturate(0.75) brightness(0.92); }
+html:not(.dark) .tvc-banner-photo-sonthuy img { opacity: .55; filter: saturate(0.8) brightness(1.05); }
+
+/* Scrim mạnh cho banner ảnh thật (#108): vùng avatar/tên/huy hiệu bên
+   trái luôn sắc nét 100% trên cả ảnh thiên văn lẫn sơn thủy. */
+.tvc-banner-scrim-strong {
+  background: linear-gradient(90deg, rgba(7,11,20,.92) 0%, rgba(7,11,20,.62) 48%, rgba(7,11,20,.18) 100%);
+}
+html:not(.dark) .tvc-banner-scrim-strong {
+  background: linear-gradient(90deg, rgba(255,255,255,.92) 0%, rgba(255,255,255,.78) 48%, rgba(255,255,255,.35) 100%);
+}
+
 .tvc-banner-sonthuy {
   background: linear-gradient(112deg, rgba(148,176,196,.22) 0%, rgba(100,116,139,.16) 42%, rgba(30,41,59,.30) 100%);
   background-color: #eef2f4;
@@ -518,8 +541,8 @@ html.dark .tvc-banner-truclam {
   background-color: #eef2ff;
 }
 html.dark .tvc-banner-tinhha {
-  background: linear-gradient(115deg, rgba(15,23,42,.95) 0%, rgba(49,27,101,.92) 48%, rgba(12,74,110,.9) 100%);
-  background-color: #0f172a;
+  background: linear-gradient(115deg, rgba(7,11,20,.97) 0%, rgba(27,16,53,.94) 48%, rgba(10,15,30,.95) 100%);
+  background-color: #070b14;
 }
 .tvc-banner-hoaphuong {
   background: linear-gradient(115deg, rgba(127,29,29,.22) 0%, rgba(153,27,27,.28) 46%, rgba(146,64,14,.38) 100%);
