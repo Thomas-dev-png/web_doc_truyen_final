@@ -392,11 +392,19 @@ export const SPIRIT_ITEMS = {
     skinCls: 'tvc-skin-ngan-ha',
     description: 'Khoác dải ngân hà tím vàng lấp lánh cùng hành tinh có vành đai lên mọi hộp bình luận & đánh giá sao.',
   },
+  skin_truc_nguyet: {
+    id: 'skin_truc_nguyet', slot: 'comment_skin', name: 'Trúc Ảnh Thanh Phong', cost: 220,
+    skinCls: 'tvc-skin-truc-nguyet',
+    description: 'Khoác sắc xanh ngọc lục bảo thanh tịnh cùng cành trúc dưới ánh trăng lên mọi hộp bình luận & đánh giá sao.',
+  },
+  skin_phuong_hoang: {
+    id: 'skin_phuong_hoang', slot: 'comment_skin', name: 'Phượng Vũ Cửu Thiên', cost: 350,
+    skinCls: 'tvc-skin-phuong-hoang',
+    description: 'Khoác hào quang phượng hoàng lửa và mây lành cổ phong lên mọi hộp bình luận & đánh giá sao.',
+  },
   banner_son_thuy: {
     id: 'banner_son_thuy', slot: 'banner', name: 'Sơn Thủy Mặc Vũ', cost: 150,
     bannerCls: 'tvc-banner-sonthuy',
-    photoCls: 'tvc-banner-photo-sonthuy',
-    photoUrl: 'https://images.pexels.com/photos/37969397/pexels-photo-37969397.jpeg?auto=compress&cs=tinysrgb&w=1600',
   },
   banner_truc_lam: {
     id: 'banner_truc_lam', slot: 'banner', name: 'Trúc Lâm Thanh Phong', cost: 200,
@@ -405,8 +413,6 @@ export const SPIRIT_ITEMS = {
   banner_tinh_ha: {
     id: 'banner_tinh_ha', slot: 'banner', name: 'Tinh Hà Vô Tận', cost: 300,
     bannerCls: 'tvc-banner-tinhha',
-    photoCls: 'tvc-banner-photo-tinhha',
-    photoUrl: 'https://images.pexels.com/photos/1252890/pexels-photo-1252890.jpeg?auto=compress&cs=tinysrgb&w=1600',
   },
   banner_hoa_phuong: {
     id: 'banner_hoa_phuong', slot: 'banner', name: 'Cửu Thiên Hỏa Phượng', cost: 450,
@@ -505,23 +511,76 @@ export function skinOverlayHtmlForItem(item) {
       + `</svg>`, 'top-0 right-0 h-full w-9');
     inner = topBand + rightBand + crescent;
   } else if (item.id === 'skin_ngan_ha') {
-    // Ngân Hà Vô Tận (#107): ảnh chụp Dải Ngân Hà thiên văn thật (Pexels,
-    // miễn phí sử dụng) phủ kín thẻ, căn nửa phải–trên, hòa trộn `screen`
-    // trên nền vũ trụ trong CSS; scrim trái giữ chữ sắc nét tuyệt đối và
-    // 6 đốm sao twinkle nhẹ. Ảnh lỗi/tải chậm -> onerror tự gỡ <img>,
-    // nền radial-gradient vũ trụ phía dưới vẫn đẹp.
-    const dots = corner(
+    // Ngân Hà Vô Tận (#112): đồ họa vector tinh vân uốn lượn góc phải —
+    // dải ngân hà 3 lớp tím/lam/vàng kim + bụi sao dọc dải + sao 4 cánh
+    // twinkle + sao băng mảnh; scrim trái (CSS) giữ chữ sắc nét tuyệt đối.
+    let dust = '';
+    const nebulaPalette = ['#ffffff', '#e9d5ff', '#bae6fd', '#fde68a'];
+    for (let k = 0; k < 38; k++) {
+      const t = k / 37;
+      const x = Math.round(394 - t * 238 + ((k * 43) % 48) - 24);
+      const y = Math.round(10 + t * 74 + ((k * 27) % 26) - 13);
+      const r = (0.8 + ((k * 17) % 10) / 6).toFixed(1);
+      dust += `<circle cx="${x}" cy="${y}" r="${r}" fill="${nebulaPalette[k % 4]}"${k % 3 === 0 ? ' class="tvc-star-twinkle"' : ''} opacity=".9"/>`;
+    }
+    const band = corner(
       `<svg viewBox="0 0 400 120" preserveAspectRatio="xMidYMid slice" class="h-full w-full" fill="none" aria-hidden="true">`
-      + `<circle cx="330" cy="18" r="1.6" fill="#ffffff" class="tvc-star-twinkle"/>`
-      + `<circle cx="212" cy="30" r="1.5" fill="#e9d5ff" class="tvc-star-twinkle tvc-star-twinkle-d1"/>`
-      + `<circle cx="356" cy="52" r="1.5" fill="#fde68a" class="tvc-star-twinkle tvc-star-twinkle-d2"/>`
-      + `<circle cx="120" cy="20" r="1.4" fill="#bae6fd" class="tvc-star-twinkle tvc-star-twinkle-d1"/>`
-      + `<circle cx="272" cy="70" r="1.5" fill="#ffffff" class="tvc-star-twinkle"/>`
-      + `<circle cx="60" cy="44" r="1.3" fill="#e9d5ff" class="tvc-star-twinkle tvc-star-twinkle-d2"/>`
-      + `</svg>`, 'inset-0');
-    inner = `<span class="tvc-nganha-photo"><img src="https://images.pexels.com/photos/14105167/pexels-photo-14105167.jpeg?auto=compress&cs=tinysrgb&w=1200" alt="" loading="lazy" decoding="async" onerror="this.remove()" /></span>`
-      + `<span class="tvc-nganha-scrim"></span>`
-      + dots;
+      + `<path d="M176 120C240 80 298 46 400 8V44C314 78 256 102 204 120Z" fill="#a855f7" opacity=".22"/>`
+      + `<path d="M206 120C262 84 318 54 400 22V52C328 86 272 106 232 120Z" fill="#38bdf8" opacity=".16"/>`
+      + `<path d="M238 120C288 90 338 64 400 38V58C348 90 304 108 266 120Z" fill="#fbbf24" opacity=".12"/>`
+      + dust
+      + star4(350, 20, 4, '#ffffff', 'tvc-star-twinkle')
+      + star4(282, 48, 3.2, '#fde68a', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + star4(212, 84, 2.8, '#e9d5ff', 'tvc-star-twinkle tvc-star-twinkle-d2')
+      + `<path d="M302 26L346 46" stroke="#fde68a" stroke-width="1.8" stroke-linecap="round"/>`
+      + `<circle cx="346" cy="46" r="5.5" fill="#fbbf24" opacity=".3"/><circle cx="346" cy="46" r="2.6" fill="#fef3c7"/>`
+      + `</svg>`, 'top-0 right-0 h-24 w-full sm:h-28');
+    inner = band + `<span class="tvc-nganha-scrim"></span>`;
+  } else if (item.id === 'skin_truc_nguyet') {
+    // Trúc Ảnh Thanh Phong (#112): trăng tròn mờ ảo + cành trúc góc phải,
+    // lá trúc bay nhẹ (tắt khi prefers-reduced-motion qua .tvc-banner-leaf).
+    const bambooSvg = `<svg viewBox="0 0 80 80" class="h-full w-full" fill="none" aria-hidden="true">`
+      + `<circle cx="28" cy="20" r="16" fill="#ecfdf5" opacity=".18"/>`
+      + `<circle cx="28" cy="20" r="9.5" fill="#f0fdf4" opacity=".9"/>`
+      + `<path d="M52 80C50 58 54 34 60 14" stroke="#065f46" stroke-width="4" stroke-linecap="round"/>`
+      + `<path d="M64 82C63 64 66 44 70 26" stroke="#047857" stroke-width="3.4" stroke-linecap="round"/>`
+      + `<path d="M51 58h6M53 37h6M63 54h5M65 38h5" stroke="#052e22" stroke-width="1.6" opacity=".6"/>`
+      + `<path d="M60 14Q70 7 78 11Q68 18 60 14Z" fill="#34d399"/>`
+      + `<path d="M60 14Q52 5 44 6Q52 14 60 14Z" fill="#6ee7b7" opacity=".9"/>`
+      + `<path d="M70 26Q78 20 79 30Q72 32 70 26Z" fill="#10b981"/>`
+      + `<g transform="translate(12 42) rotate(24)"><path class="tvc-banner-leaf" d="M0 0Q8-2.5 16 1Q8 4.5 0 0Z" fill="#6ee7b7"/></g>`
+      + `<g transform="translate(20 58) rotate(-28)"><path class="tvc-banner-leaf" style="animation-delay:-3s" d="M0 0Q7-2 14 1Q7 4 0 0Z" fill="#34d399"/></g>`
+      + star4(44, 12, 2.6, '#d1fae5', 'tvc-star-twinkle')
+      + `</svg>`;
+    const leafSprig = `<svg viewBox="0 0 48 48" class="h-full w-full" fill="none" aria-hidden="true">`
+      + `<path d="M10 40C16 28 26 18 40 12" stroke="#065f46" stroke-width="2.4" stroke-linecap="round" opacity=".8"/>`
+      + `<path d="M24 26Q34 20 40 24Q32 30 24 26Z" fill="#34d399" opacity=".9"/>`
+      + `<path d="M18 32Q26 28 32 32Q24 36 18 32Z" fill="#10b981" opacity=".85"/>`
+      + `</svg>`;
+    inner = corner(bambooSvg, 'top-0 right-0 h-20 w-20 sm:h-24 sm:w-24')
+      + corner(leafSprig, 'bottom-1.5 left-1.5 h-10 w-10 opacity-70');
+  } else if (item.id === 'skin_phuong_hoang') {
+    // Phượng Vũ Cửu Thiên (#112): lông vũ phượng uốn lượn + mây lành cổ
+    // phong nét vàng kim góc phải, đồng bộ ngôn ngữ banner_hoa_phuong.
+    const phoenixSvg = `<svg viewBox="0 0 80 80" class="h-full w-full" fill="none" aria-hidden="true">`
+      + `<path d="M14 66C30 44 52 30 74 26" stroke="#f59e0b" stroke-width="2.4" stroke-linecap="round" opacity=".85"/>`
+      + `<path d="M20 72C36 54 56 42 76 38" stroke="#ef4444" stroke-width="2" stroke-linecap="round" opacity=".8"/>`
+      + `<path d="M26 76C40 62 58 52 76 50" stroke="#fbbf24" stroke-width="1.8" stroke-linecap="round" opacity=".75"/>`
+      + `<path d="M66 34C56 18 58 6 68 2C70 14 70 24 66 34Z" fill="#ef4444" opacity=".9"/>`
+      + `<path d="M64 36C50 24 44 12 46 2C56 10 62 22 64 36Z" fill="#f97316" opacity=".85"/>`
+      + `<path d="M62 38C48 32 38 24 34 14C46 16 58 26 62 38Z" fill="#f59e0b" opacity=".8"/>`
+      + `<path d="M8 56a7 7 0 1 1 7-7" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" opacity=".8"/>`
+      + `<path d="M22 70a6 6 0 1 1 6-6" stroke="#fb923c" stroke-width="1.8" stroke-linecap="round" opacity=".7"/>`
+      + `<circle cx="78" cy="16" r="1.8" fill="#fde68a" class="tvc-star-twinkle"/>`
+      + `<circle cx="30" cy="14" r="1.5" fill="#fb923c" class="tvc-star-twinkle tvc-star-twinkle-d1"/>`
+      + `<circle cx="52" cy="8" r="1.4" fill="#fbbf24" class="tvc-star-twinkle tvc-star-twinkle-d2"/>`
+      + `</svg>`;
+    const wispSvg = `<svg viewBox="0 0 48 48" class="h-full w-full" fill="none" aria-hidden="true">`
+      + `<path d="M24 44C12 34 10 20 24 4C38 20 36 34 24 44Z" fill="#b85c48" opacity=".7"/>`
+      + `<path d="M24 40C17 32 16 22 24 12C32 22 31 32 24 40Z" fill="#f59e0b" opacity=".75"/>`
+      + `</svg>`;
+    inner = corner(phoenixSvg, 'top-0 right-0 h-20 w-20 sm:h-24 sm:w-24')
+      + corner(wispSvg, 'bottom-0 left-0 h-12 w-12 opacity-80');
   } else if (item.id === 'skin_chu_sa') {
     // Mây lửa & ngọn lửa chu sa 3 lớp ôm góc trên phải + góc dưới trái.
     const flameSvg = (flip) => `<svg viewBox="0 0 80 80" class="h-full w-full" fill="none" aria-hidden="true">`
@@ -562,28 +621,53 @@ function bannerMotifHtml(item) {
     `<path d="M${cx} ${cy - r}l${(r * 0.22).toFixed(1)} ${(r * 0.78).toFixed(1)}l${(r * 0.78).toFixed(1)} ${(r * 0.22).toFixed(1)}l${(-r * 0.78).toFixed(1)} ${(r * 0.22).toFixed(1)}l${(-r * 0.22).toFixed(1)} ${(r * 0.78).toFixed(1)}l${(-r * 0.22).toFixed(1)} ${(-r * 0.78).toFixed(1)}l${(-r * 0.78).toFixed(1)} ${(-r * 0.22).toFixed(1)}l${(r * 0.78).toFixed(1)} ${(-r * 0.22).toFixed(1)}z" fill="${fill}" class="${cls}"/>`;
 
   if (item.id === 'banner_son_thuy') {
-    // Sơn Thủy Mặc Vũ (#108): ảnh phong cảnh núi non sương mù thật trong
-    // bannerLayersHtml thay thế — không còn họa tiết SVG hình học.
-    return '';
+    // Sơn Thủy Mặc Vũ (#112): đồ họa sơn thủy vector đa lớp — dãy núi uốn
+    // lượn mềm viền sáng sương, trăng tròn phản chiếu mặt nước gợn sóng,
+    // bóng cành tùng góc phải và thuyền nhỏ neo bên bờ.
+    return `<svg viewBox="0 0 400 120" preserveAspectRatio="xMidYMid slice" class="h-full w-full" fill="none" aria-hidden="true">`
+      + `<circle cx="322" cy="30" r="26" fill="#e2e8f0" opacity=".12"/>`
+      + `<circle cx="322" cy="30" r="17" fill="#f1f5f9" opacity=".28"/>`
+      + `<circle cx="322" cy="30" r="11" fill="#f8fafc" opacity=".92"/>`
+      + `<path d="M0 120V96C40 78 74 84 104 70C136 55 168 66 200 54C234 42 268 58 300 48C336 37 368 52 400 44V120Z" fill="#94a3b8" opacity=".4"/>`
+      + `<path d="M0 96C40 78 74 84 104 70C136 55 168 66 200 54C234 42 268 58 300 48C336 37 368 52 400 44" stroke="#e2e8f0" stroke-width="1.6" opacity=".35"/>`
+      + `<path d="M30 94C90 84 152 94 212 86C272 78 332 88 392 80" stroke="#f1f5f9" stroke-width="5" stroke-linecap="round" opacity=".16"/>`
+      + `<path d="M0 120V106C52 88 88 100 126 86C166 72 204 88 244 76C286 64 322 80 360 70C378 65 390 68 400 66V120Z" fill="#475569" opacity=".62"/>`
+      + `<path d="M0 120V112C60 106 120 114 180 108C240 102 300 112 360 106C378 104 392 106 400 105V120Z" fill="#334155" opacity=".78"/>`
+      + `<path d="M298 113h48M306 117h32M314 120h16" stroke="#e2e8f0" stroke-width="1.6" stroke-linecap="round" opacity=".45"/>`
+      + `<g transform="translate(336 100)">`
+      + `<path d="M-10 6h24l-4 6H-6Z" fill="#1e293b" opacity=".9"/>`
+      + `<path d="M0 6V-10l9 12Z" fill="#e2e8f0" opacity=".75"/>`
+      + `<path d="M0 6V-10" stroke="#1e293b" stroke-width="1.4"/>`
+      + `</g>`
+      + `<path d="M400 4C378 10 362 18 352 30" stroke="#0f172a" stroke-width="3" stroke-linecap="round" opacity=".85"/>`
+      + `<path d="M384 16l-12 2M372 24l-11 4M362 12l-3 10" stroke="#0f172a" stroke-width="2" stroke-linecap="round" opacity=".8"/>`
+      + `<circle cx="356" cy="24" r="2" fill="#0f172a" opacity=".8"/><circle cx="368" cy="18" r="1.6" fill="#0f172a" opacity=".7"/>`
+      + `</svg>`;
   }
 
   if (item.id === 'banner_truc_lam') {
-    // Trúc Lâm Thanh Phong: khóm trúc góc phải + lá rơi nhẹ (tắt khi
-    // prefers-reduced-motion qua CSS .tvc-banner-leaf).
-    const stalk = (x, fill, hgt) => {
+    // Trúc Lâm Thanh Phong (#112 trau chuốt từ #105): khóm trúc góc phải
+    // nhiều lớp xa mờ – gần nét tạo chiều sâu, sương mỏng chân trúc và
+    // lá rơi nhẹ (tắt khi prefers-reduced-motion qua .tvc-banner-leaf).
+    const stalk = (x, fill, hgt, opacity = 1) => {
       const top = 120 - hgt;
-      return `<path d="M${x} 120C${x - 3} ${120 - hgt * 0.4} ${x + 3} ${top + hgt * 0.55} ${x} ${top}h6C${x + 7} ${top + hgt * 0.5} ${x + 4} ${120 - hgt * 0.35} ${x + 6} 120Z" fill="${fill}"/>`
-        + `<path d="M${x - 1} ${top + 22}h8M${x - 1} ${top + 52}h8M${x} ${top + 82}h8" stroke="#052e22" stroke-width="1.4" opacity=".55"/>`;
+      return `<g opacity="${opacity}">`
+        + `<path d="M${x} 120C${x - 3} ${120 - hgt * 0.4} ${x + 3} ${top + hgt * 0.55} ${x} ${top}h6C${x + 7} ${top + hgt * 0.5} ${x + 4} ${120 - hgt * 0.35} ${x + 6} 120Z" fill="${fill}"/>`
+        + `<path d="M${x - 1} ${top + 22}h8M${x - 1} ${top + 52}h8M${x} ${top + 82}h8" stroke="#052e22" stroke-width="1.4" opacity=".55"/>`
+        + `</g>`;
     };
-    const leafCluster = (x, y, sc, fill) =>
-      `<g transform="translate(${x} ${y}) scale(${sc})"><path d="M0 0Q12-4 26 1Q12 6 0 0Z" fill="${fill}"/><path d="M0 0Q-12-5-24-1Q-12 4 0 0Z" fill="${fill}" opacity=".8"/></g>`;
+    const leafCluster = (x, y, sc, fill, opacity = 1) =>
+      `<g transform="translate(${x} ${y}) scale(${sc})" opacity="${opacity}"><path d="M0 0Q12-4 26 1Q12 6 0 0Z" fill="${fill}"/><path d="M0 0Q-12-5-24-1Q-12 4 0 0Z" fill="${fill}" opacity=".8"/></g>`;
     const falling = (x, y, rot, delay, fill) =>
       `<g transform="translate(${x} ${y}) rotate(${rot})"><path class="tvc-banner-leaf" style="animation-delay:${delay}" d="M0 0Q8-2.5 16 1Q8 4.5 0 0Z" fill="${fill}"/></g>`;
     return `<svg viewBox="0 0 400 120" preserveAspectRatio="xMidYMid slice" class="h-full w-full" fill="none" aria-hidden="true">`
-      + `<ellipse cx="352" cy="118" rx="86" ry="20" fill="#065f46" opacity=".35"/>`
+      + `<ellipse cx="356" cy="118" rx="82" ry="18" fill="#10b981" opacity=".18"/>`
+      + stalk(298, '#34d399', 92, .45) + stalk(391, '#34d399', 100, .5)
+      + leafCluster(306, 34, .8, '#6ee7b7', .55) + leafCluster(388, 26, .85, '#6ee7b7', .55)
       + stalk(316, '#065f46', 104) + stalk(336, '#047857', 116) + stalk(358, '#059669', 96) + stalk(378, '#065f46', 108)
       + leafCluster(322, 24, 1, '#34d399') + leafCluster(342, 14, 1.15, '#6ee7b7') + leafCluster(364, 32, .9, '#34d399')
       + leafCluster(330, 60, .8, '#10b981') + leafCluster(368, 68, .85, '#34d399')
+      + `<path d="M292 108C330 100 366 104 400 100" stroke="#d1fae5" stroke-width="4" stroke-linecap="round" opacity=".14"/>`
       + falling(258, 22, 24, '-1s', '#6ee7b7') + falling(284, 46, -18, '-3.5s', '#34d399')
       + falling(238, 60, 40, '-5s', '#10b981') + falling(304, 72, 60, '-2s', '#6ee7b7')
       + falling(268, 86, -30, '-6.5s', '#34d399')
@@ -591,18 +675,28 @@ function bannerMotifHtml(item) {
   }
 
   if (item.id === 'banner_tinh_ha') {
-    // Tinh Hà Vô Tận (#108): ảnh Dải Ngân Hà thật trong bannerLayersHtml
-    // thay thế — lớp phủ chỉ còn 7 đốm sao twinkle nhẹ + 2 sao 4 cánh.
+    // Tinh Hà Vô Tận (#112): đồ họa tinh hà vector đồng bộ skin_dem_sao —
+    // dải tinh vân uốn lượn 3 lớp tím/lam/vàng kim, bụi sao dọc dải, vệt
+    // sao băng mảnh thanh thoát và sao 4 cánh twinkle.
+    let dust = '';
+    const palette = ['#ffffff', '#c4b5fd', '#bae6fd', '#fde68a'];
+    for (let i = 0; i < 42; i++) {
+      const t = i / 41;
+      const x = Math.round(392 - t * 250 + ((i * 47) % 52) - 26);
+      const y = Math.round(10 + t * 82 + ((i * 31) % 26) - 13);
+      const r = (0.8 + ((i * 13) % 10) / 6).toFixed(1);
+      dust += `<circle cx="${x}" cy="${y}" r="${r}" fill="${palette[i % 4]}"${i % 4 === 0 ? ' class="tvc-star-twinkle"' : ''} opacity=".9"/>`;
+    }
     return `<svg viewBox="0 0 400 120" preserveAspectRatio="xMidYMid slice" class="h-full w-full" fill="none" aria-hidden="true">`
-      + `<circle cx="344" cy="24" r="1.8" fill="#ffffff" class="tvc-star-twinkle"/>`
-      + `<circle cx="216" cy="36" r="1.6" fill="#bae6fd" class="tvc-star-twinkle tvc-star-twinkle-d1"/>`
-      + `<circle cx="368" cy="58" r="1.7" fill="#fde68a" class="tvc-star-twinkle tvc-star-twinkle-d2"/>`
-      + `<circle cx="124" cy="22" r="1.5" fill="#e9d5ff" class="tvc-star-twinkle tvc-star-twinkle-d1"/>`
-      + `<circle cx="284" cy="76" r="1.6" fill="#ffffff" class="tvc-star-twinkle"/>`
-      + `<circle cx="64" cy="48" r="1.4" fill="#bae6fd" class="tvc-star-twinkle tvc-star-twinkle-d2"/>`
-      + `<circle cx="172" cy="88" r="1.5" fill="#fde68a" class="tvc-star-twinkle"/>`
-      + star4(308, 40, 3.6, '#ffffff', 'tvc-star-twinkle')
-      + star4(96, 78, 3, '#e9d5ff', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + `<path d="M168 120C236 78 296 44 400 4V42C312 78 252 104 198 120Z" fill="#7c3aed" opacity=".20"/>`
+      + `<path d="M196 120C258 82 316 52 400 18V50C326 84 270 106 224 120Z" fill="#2563eb" opacity=".16"/>`
+      + `<path d="M228 120C282 88 334 62 400 34V56C342 88 296 108 256 120Z" fill="#f59e0b" opacity=".10"/>`
+      + dust
+      + `<path d="M286 18L332 40" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>`
+      + `<circle cx="332" cy="40" r="5" fill="#7dd3fc" opacity=".35"/><circle cx="332" cy="40" r="2.4" fill="#ffffff"/>`
+      + star4(352, 22, 4, '#ffffff', 'tvc-star-twinkle')
+      + star4(258, 66, 3.2, '#fde68a', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + star4(150, 30, 2.8, '#c4b5fd', 'tvc-star-twinkle tvc-star-twinkle-d2')
       + `</svg>`;
   }
 
@@ -629,20 +723,13 @@ function bannerMotifHtml(item) {
     + `</svg>`;
 }
 
-// Lớp nền + ảnh thật (nếu có) + họa tiết + scrim cho một Ảnh Bìa
-// (item slot 'banner'). Banner ảnh thật (#108) dùng scrim mạnh giữ vùng
-// avatar/tên/huy hiệu bên trái sắc nét; ảnh lỗi tự gỡ (onerror) để lộ
-// nền gradient dự phòng của .tvc-banner-*.
+// Lớp nền gradient + họa tiết vector SVG + scrim cho một Ảnh Bìa
+// (item slot 'banner', #112: toàn bộ vector nghệ thuật, không ảnh chụp).
 export function bannerLayersHtml(item) {
   if (!item || item.slot !== 'banner') return '';
-  const motif = bannerMotifHtml(item);
-  const photo = item.photoUrl
-    ? `<span class="tvc-banner-photo ${item.photoCls || ''}" aria-hidden="true"><img src="${item.photoUrl}" alt="" loading="lazy" decoding="async" onerror="this.remove()" /></span>`
-    : '';
   return `<span class="tvc-banner-bg ${item.bannerCls}" aria-hidden="true"></span>`
-    + photo
-    + (motif ? `<span class="tvc-banner-overlay" aria-hidden="true">${motif}</span>` : '')
-    + `<span class="tvc-banner-scrim${item.photoUrl ? ' tvc-banner-scrim-strong' : ''}" aria-hidden="true"></span>`;
+    + `<span class="tvc-banner-overlay" aria-hidden="true">${bannerMotifHtml(item)}</span>`
+    + `<span class="tvc-banner-scrim" aria-hidden="true"></span>`;
 }
 
 // Lớp phủ Ảnh Bìa đang trang bị của một hồ sơ ('' khi chưa trang bị).
