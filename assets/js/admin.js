@@ -27,7 +27,7 @@ import {
   updateUserAdminTier, fetchTopAuthorRanks, fetchProfilesByIds,
   claimDailyQuest,
 } from './api.js';
-import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, splitDialogueParagraphs, renderContentHtml, parseChatContent, serializeChatContent, makeChatMessageId, getAuthorRank, adminTierOf, adminBadgeHtml, identityBadgesHtml, glowNameClass, todayVN } from './utils.js';
+import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, splitDialogueParagraphs, renderContentHtml, parseChatContent, serializeChatContent, makeChatMessageId, getAuthorRank, adminTierOf, adminBadgeHtml, identityBadgesHtml, glowNameClass, todayVN, formatDate, authorSourceBadgeHtml } from './utils.js';
 
 const els = {
   loading: document.getElementById('admin-loading'),
@@ -876,6 +876,26 @@ const btnSmall = (action, id, label, cls) =>
   `<button type="button" data-m-action="${action}" data-m-id="${escapeHtml(id)}"
      class="rounded-lg px-3 py-1.5 text-xs font-medium transition ${cls}">${label}</button>`;
 
+// Khối "Hồ sơ Đăng ký" trên thẻ chờ duyệt (#97): phiếu 30 giây của thành
+// viên; tài khoản cũ chưa có phiếu -> nhãn nhẹ, không bao giờ lỗi giao diện.
+function authorApplicationHtml(m) {
+  const app = (m.author_application && typeof m.author_application === 'object') ? m.author_application : null;
+  if (!app) {
+    return `<p class="mt-1.5 inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-medium text-stone-500 dark:bg-white/10 dark:text-stone-400">${svgIcon('clock', 'h-3 w-3')} Yêu cầu cũ (chưa có phiếu thông tin)</p>`;
+  }
+  const socialLink = app.social_link
+    ? `<a href="${escapeHtml(app.social_link)}" target="_blank" rel="noopener noreferrer" class="break-all font-medium text-[#b85c48] hover:underline dark:text-[#d1745f]">${escapeHtml(app.social_link)}</a>`
+    : '<span class="text-stone-400">Chưa điền</span>';
+  return `
+    <div class="mt-2 space-y-1.5 rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs dark:border-white/10 dark:bg-white/5">
+      <p class="flex flex-wrap items-center gap-1.5"><span class="font-semibold text-stone-500 dark:text-stone-400">Bút danh:</span> <span class="font-semibold text-stone-800 dark:text-stone-100">${escapeHtml(app.pen_name || '—')}</span> ${authorSourceBadgeHtml(app.source_type)}</p>
+      <p><span class="font-semibold text-stone-500 dark:text-stone-400">Thể loại sở trường:</span> ${escapeHtml(app.primary_genre || '—')}</p>
+      <p><span class="font-semibold text-stone-500 dark:text-stone-400">Giới thiệu / Ý tưởng truyện đầu tay:</span> <span class="whitespace-pre-line">${escapeHtml(app.pitch || '—')}</span></p>
+      <p><span class="font-semibold text-stone-500 dark:text-stone-400">Liên kết tham khảo:</span> ${socialLink}</p>
+      <p class="text-stone-400">Cam kết: ${app.committed ? 'Đã xác nhận' : 'Chưa xác nhận'}${app.submitted_at ? ` · Gửi lúc ${escapeHtml(formatDate(app.submitted_at))}` : ''}</p>
+    </div>`;
+}
+
 function renderMembers() {
   const adminCount = state.members.filter((m) => m.role === 'admin').length;
 
@@ -896,6 +916,7 @@ function renderMembers() {
       <div class="min-w-0 flex-1">
         <p class="truncate font-medium">${escapeHtml(m.email)}</p>
         <p class="text-xs text-stone-400">${memberStatusLabel(m)}</p>
+        ${authorApplicationHtml(m)}
       </div>
       <div class="flex gap-2">
         ${btnSmall('dm', m.id, `${svgIcon('mail', 'h-3.5 w-3.5 inline-block align-[-2px]')} Nhắn tin`, 'border border-[#f59e0b]/50 text-amber-600 hover:bg-[#f59e0b]/10 dark:border-[#f59e0b]/40 dark:text-amber-300 dark:hover:bg-[#f59e0b]/15')}
@@ -904,6 +925,14 @@ function renderMembers() {
         ${m.is_banned
           ? btnLock('unban', m.id, 'Mở khóa', 'border border-emerald-200 text-emerald-600 hover:bg-emerald-50 dark:border-emerald-900/60 dark:hover:bg-emerald-950')
           : btnLock('ban', m.id, 'Khóa tài khoản', 'border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900/60 dark:hover:bg-red-950')}
+      </div>
+      <div id="reject-form-${escapeHtml(m.id)}" class="hidden basis-full rounded-xl border border-red-200 bg-red-50/60 p-3 dark:border-red-400/30 dark:bg-red-950/20">
+        <label for="reject-reason-${escapeHtml(m.id)}" class="block text-xs font-semibold text-stone-600 dark:text-stone-300">Lý do từ chối (tùy chọn) — sẽ gửi vào Chuông của thành viên</label>
+        <textarea id="reject-reason-${escapeHtml(m.id)}" rows="2" maxlength="500" placeholder="Ví dụ: Giới thiệu quá ngắn, vui lòng bổ sung rõ ý tưởng truyện đầu tay..." class="mt-1.5 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100"></textarea>
+        <div class="mt-2 flex flex-wrap gap-2">
+          ${btnSmall('reject-confirm', m.id, 'Xác nhận từ chối', 'bg-red-600 text-white hover:bg-red-500')}
+          ${btnSmall('reject-cancel', m.id, 'Hủy', 'border border-stone-300 text-stone-600 hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5')}
+        </div>
       </div>
     </li>`).join('');
 
@@ -1100,6 +1129,24 @@ els.membersList.addEventListener('click', async (e) => {
     return;
   }
 
+  // Từ chối kèm lý do (#97): nút "Từ chối" mở form nhập lý do ngay trong thẻ;
+  // xác nhận mới gọi rejectAuthor + gửi lý do vào Chuông của thành viên.
+  // Hồ sơ (author_application) được giữ lại để thành viên sửa và gửi lại.
+  if (action === 'reject') {
+    const form = document.getElementById(`reject-form-${member.id}`);
+    form?.classList.toggle('hidden');
+    form?.querySelector('textarea')?.focus();
+    return;
+  }
+  if (action === 'reject-cancel') {
+    document.getElementById(`reject-form-${member.id}`)?.classList.add('hidden');
+    return;
+  }
+  let rejectReason = '';
+  if (action === 'reject-confirm') {
+    rejectReason = (document.getElementById(`reject-reason-${member.id}`)?.value || '').trim().slice(0, 500);
+  }
+
   if (action === 'revoke'
       && !(await confirmAction(`Thu hồi quyền tác giả của "${member.email}"? Người dùng sẽ trở lại vai trò Độc giả.`))) {
     return;
@@ -1117,7 +1164,7 @@ els.membersList.addEventListener('click', async (e) => {
 
   btn.disabled = true;
   const fn = action === 'approve' ? approveAuthor
-    : action === 'reject' ? rejectAuthor
+    : (action === 'reject' || action === 'reject-confirm') ? rejectAuthor
     : action === 'ban' ? banUser
     : action === 'unban' ? unbanUser
     : revokeAuthor;
@@ -1136,6 +1183,18 @@ els.membersList.addEventListener('click', async (e) => {
       type: 'author_approved',
       title: 'Quyền tác giả đã được duyệt',
       message: 'Chúc mừng! Bạn đã được duyệt quyền tác giả — bắt đầu sáng tác truyện ngay nào.',
+    });
+  }
+  // Chuông thông báo: báo lý do từ chối để thành viên sửa hồ sơ rồi gửi lại (#97)
+  if (action === 'reject-confirm') {
+    createNotification({
+      user_id: member.id,
+      story_id: null,
+      type: 'system',
+      title: 'Hồ sơ Tác giả bị từ chối',
+      message: rejectReason
+        ? `Lý do từ chối: ${rejectReason} — bạn có thể bổ sung lại hồ sơ ở Trang cá nhân (mục Đăng ký làm Tác giả) và gửi lại.`
+        : 'Hồ sơ đăng ký Tác giả của bạn chưa được duyệt lần này. Hãy bổ sung lại ở Trang cá nhân (mục Đăng ký làm Tác giả) và gửi lại nhé.',
     });
   }
   await loadMembers();

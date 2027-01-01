@@ -358,6 +358,44 @@ export function topStoryRankOf(rankedIds, storyId) {
 }
 
 // ============================================================
+// PHIẾU ĐĂNG KÝ QUYỀN TÁC GIẢ (#97) — danh mục thể loại + nhãn hình thức
+// tác phẩm dùng chung cho form ở Trang cá nhân và thẻ xét duyệt Admin.
+// ============================================================
+
+export const AUTHOR_GENRES = ['Tiên Hiệp', 'Đô Thị', 'Ngôn Tình', 'Huyền Huyễn', 'Tự Sáng Tác', 'Khác'];
+
+export const AUTHOR_SOURCE_META = {
+  original: {
+    label: 'Tự sáng tác 100%',
+    desc: 'Tác phẩm tự sáng tác 100%',
+    chip: 'border-emerald-400/60 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+    icon: 'pen',
+  },
+  translated: {
+    label: 'Truyện dịch / Chuyển ngữ',
+    desc: 'Truyện dịch / Chuyển ngữ (có nguồn rõ ràng)',
+    chip: 'border-sky-400/60 bg-sky-500/10 text-sky-700 dark:text-sky-300',
+    icon: 'book',
+  },
+  collected: {
+    label: 'Sưu tầm / Chia sẻ lại',
+    desc: 'Sưu tầm / Chia sẻ lại (ghi rõ tác giả gốc)',
+    chip: 'border-amber-400/60 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+    icon: 'layers',
+  },
+};
+
+// Badge phân biệt hình thức tác phẩm trên phiếu đăng ký: xanh ngọc =
+// tự sáng tác, xanh lam = truyện dịch, hổ phách = sưu tầm (#97).
+export function authorSourceBadgeHtml(sourceType, { size = 'sm' } = {}) {
+  const meta = AUTHOR_SOURCE_META[String(sourceType || '')];
+  if (!meta) return '';
+  const pad = size === 'sm' ? 'px-1.5 py-0.5 text-[10px] sm:text-[11px] whitespace-nowrap' : 'px-2 py-0.5 text-[11px] whitespace-nowrap';
+  const iconCls = size === 'sm' ? 'h-2.5 w-2.5' : 'h-3 w-3';
+  return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full border ${meta.chip} ${pad} font-bold uppercase tracking-wide">${svgIcon(meta.icon, iconCls)} ${meta.label}</span>`;
+}
+
+// ============================================================
 // ICON VECTOR (SVG) — dùng thay emoji trên mọi nút điều khiển.
 // Nét mảnh 1.75px, bo tròn đầu/d góc (linecap/linejoin round) để đồng nhất
 // với hệ màu Dark-first; icon filled (play/pause/skip/sao) dùng currentColor

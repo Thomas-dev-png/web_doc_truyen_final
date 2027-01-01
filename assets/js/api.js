@@ -710,6 +710,35 @@ export async function fetchMyProfile(userId) {
   }
 }
 
+// Gửi phiếu đăng ký quyền Tác giả 30 giây (#97): lưu author_application
+// (jsonb) + đặt cờ chờ duyệt requested_author; bút danh mới đồng thời
+// cập nhật display_name. DB chưa có cột author_application -> fallback
+// chỉ đặt cờ chờ duyệt như luồng cũ để không bao giờ kẹt người dùng.
+export async function submitAuthorApplication(userId, application) {
+  const pen = String(application?.pen_name || '').trim();
+  const payload = { author_application: application, requested_author: true };
+  if (pen) payload.display_name = pen;
+  try {
+    const { data, error } = await withTimeout(
+      supabase.from('profiles').update(payload).eq('id', userId).select().maybeSingle(),
+      'Gửi hồ sơ đăng ký Tác giả',
+    );
+    if (!error) return { profile: data, error: null };
+    if (/author_application|column|schema cache/i.test(error.message || '')) {
+      console.warn('[api] submitAuthorApplication: DB chưa có cột author_application, fallback đặt cờ chờ duyệt:', error.message);
+      const fallbackPayload = { requested_author: true };
+      if (pen) fallbackPayload.display_name = pen;
+      const retry = await supabase.from('profiles').update(fallbackPayload).eq('id', userId).select().maybeSingle();
+      return { profile: retry.data, error: retry.error };
+    }
+    console.warn('[api] submitAuthorApplication lỗi:', error.message || error);
+    return { profile: null, error };
+  } catch (e) {
+    console.warn('[api] submitAuthorApplication lỗi:', e);
+    return { profile: null, error: e };
+  }
+}
+
 export async function requestAuthorRole(userId) {
   const { data, error } = await supabase
     .from('profiles')
@@ -722,20 +751,24 @@ export async function requestAuthorRole(userId) {
 
 // Danh sách yêu cầu làm tác giả (admin). RLS cho admin đọc toàn bộ profiles.
 export async function fetchAuthorRequests() {
-  let { data, error } = await supabase
-    .from('profiles')
-    .select('id, email, role, is_approved, requested_author, is_banned, admin_tier')
-    .eq('requested_author', true)
-    .eq('is_approved', false)
-    .order('email', { ascending: true });
-  if (error) {
-    // DB chưa chạy sql/admin_owner_tier.sql -> thử lại không kèm admin_tier.
+  // Kèm author_application (#97) cho thẻ xét duyệt; thiếu cột nào trên DB
+  // cũ (admin_tier / author_application) thì thử lại bản thu hẹp hơn.
+  const selectTries = [
+    'id, email, role, is_approved, requested_author, is_banned, admin_tier, author_application',
+    'id, email, role, is_approved, requested_author, is_banned, author_application',
+    'id, email, role, is_approved, requested_author, is_banned, admin_tier',
+    'id, email, role, is_approved, requested_author, is_banned',
+  ];
+  let data = null;
+  let error = null;
+  for (const cols of selectTries) {
     ({ data, error } = await supabase
       .from('profiles')
-      .select('id, email, role, is_approved, requested_author, is_banned')
+      .select(cols)
       .eq('requested_author', true)
       .eq('is_approved', false)
       .order('email', { ascending: true }));
+    if (!error) break;
   }
   return { requests: data ?? [], error };
 }
@@ -776,17 +809,22 @@ export async function revokeAuthor(userId) {
 
 // Toàn bộ thành viên (chỉ admin đọc được qua RLS profiles_select_own_or_admin).
 export async function fetchMembers() {
-  let { data, error } = await supabase
-    .from('profiles')
-    .select('id, email, role, is_approved, requested_author, is_banned, admin_tier')
-    .order('email', { ascending: true });
-  if (error) {
-    // DB chưa chạy sql/admin_owner_tier.sql -> thử lại không kèm admin_tier
-    // (toàn bộ admin hiển thị PHÓ ADMIN, vẫn dùng được bình thường).
+  // Kèm author_application (#97) để thẻ "Đang chờ duyệt" hiện phiếu đăng ký;
+  // DB cũ thiếu admin_tier/author_application -> thử bản thu hẹp dần.
+  const selectTries = [
+    'id, email, role, is_approved, requested_author, is_banned, admin_tier, author_application',
+    'id, email, role, is_approved, requested_author, is_banned, author_application',
+    'id, email, role, is_approved, requested_author, is_banned, admin_tier',
+    'id, email, role, is_approved, requested_author, is_banned',
+  ];
+  let data = null;
+  let error = null;
+  for (const cols of selectTries) {
     ({ data, error } = await supabase
       .from('profiles')
-      .select('id, email, role, is_approved, requested_author, is_banned')
+      .select(cols)
       .order('email', { ascending: true }));
+    if (!error) break;
   }
   return { members: data ?? [], error };
 }
