@@ -70,6 +70,11 @@ let onlineState = {}; // presence key -> tracked state
 
 // Danh tính hiện tại trên header (dùng cả cho vùng desktop và drawer mobile)
 let authCache = { user: null, profile: null, isAdmin: false, canManage: false, name: '', emailMasked: '' };
+// Đã từng phân giải xong danh tính (kể cả trường hợp khách thật) chưa (#86).
+// renderAuthInto đặt cờ này ở cả nhánh khách/đăng nhập để trackPageVisit
+// biết khi nào được tin authCache.user === null là khách thật, thay vì phải
+// chờ lại sự kiện auth mỗi lượt tải trang.
+let authCacheResolved = false;
 let mobileMenuOpen = false;
 
 function onlineList() {
@@ -215,8 +220,54 @@ function getVisitSessionId() {
 }
 let visitSessionFallback = null;
 
-const visitLastPath = new Map(); // path -> timestamp ghi cuối
+const visitLastPath = new Map(); // path -> timestamp ghi cuối (fallback khi sessionStorage bị chặn)
 const VISIT_DEDUP_MS = 10 * 1000; // 10 giây
+const VISIT_LAST_KEY = 'tvc_visit_last';
+
+// Chống spam F5 (#86): mốc ghi cuối từng đường dẫn được lưu ở sessionStorage
+// nên F5 liên tục trong cùng phiên vẫn bị chặn (Map trong bộ nhớ trước đây
+// bị tạo lại sau mỗi lần tải trang nên vô hiệu). Storage bị chặn (privacy
+// mode) thì fallback về Map trong bộ nhớ như cũ.
+function visitRecentlySeen(path, now) {
+  try {
+    const raw = sessionStorage.getItem(VISIT_LAST_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    for (const k of Object.keys(map)) {
+      if (typeof map[k] !== 'number' || now - map[k] > 60 * 1000) delete map[k];
+    }
+    if (typeof map[path] === 'number' && now - map[path] < VISIT_DEDUP_MS) return true;
+    map[path] = now;
+    sessionStorage.setItem(VISIT_LAST_KEY, JSON.stringify(map));
+    return false;
+  } catch {
+    if (visitLastPath.has(path) && now - visitLastPath.get(path) < VISIT_DEDUP_MS) return true;
+    visitLastPath.set(path, now);
+    return false;
+  }
+}
+
+// Chờ trạng thái auth đầu tiên (INITIAL_SESSION) tối đa chừng này khi
+// trackPageVisit chạy mà header chưa kịp phân giải danh tính (#86) — tránh
+// ghi nhầm Thành viên thành Khách vãng lai trên thiết bị chậm/đăng nhập lạnh.
+function waitForInitialAuthSession(timeoutMs = 1200) {
+  return new Promise((resolve) => {
+    let done = false;
+    let sub = null;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      try { sub?.unsubscribe?.(); } catch { /* bỏ qua */ }
+      resolve();
+    };
+    try {
+      sub = onAuthStateChange(() => finish());
+    } catch {
+      finish();
+      return;
+    }
+    setTimeout(finish, timeoutMs);
+  });
+}
 
 function isMobileDevice() {
   try {
@@ -227,33 +278,55 @@ function isMobileDevice() {
   return false;
 }
 
-// Ghi log truy cập (fire-and-forget, không chặn render).
+// Ghi log truy cập (fire-and-forget, không chặn render) — MỌI lượt truy cập
+// đều được ghi: Thành viên (mọi vai trò) lẫn Khách vãng lai (#86). Không có
+// bất kỳ điều kiện chặn theo role nào ở đây; phía DB, recordVisitLog đã bỏ
+// RETURNING để anon/authenticated cùng insert được qua RLS.
 async function trackPageVisit() {
   try {
     const path = window.location.pathname + (window.location.search || '');
     const now = Date.now();
-    if (visitLastPath.has(path) && now - visitLastPath.get(path) < VISIT_DEDUP_MS) {
-      return; // chống spam F5: cùng path trong 10s
+    if (visitRecentlySeen(path, now)) {
+      return; // chống spam F5: cùng path trong 10s (kể cả qua F5)
     }
-    visitLastPath.set(path, now);
 
     const device = isMobileDevice() ? 'Mobile' : 'Desktop';
     const pageTitle = document.title || '';
     const referrer = document.referrer || null;
 
-    // Nếu đăng nhập: lấy user_id + tên hiển thị; khách: null + "Khách vãng lai"
-    let user = null;
-    try { user = await getCurrentUser(); } catch { /* khách */ }
+    // Phân giải danh tính (#86) — thứ tự ưu tiên:
+    // 1) authCache của header (đã await renderAuthInto trước khi gọi hàm này
+    //    trong mountHeader): có sẵn user + profile, không tốn thêm truy vấn.
+    // 2) getCurrentUser() trực tiếp (cache chưa kịp nạp vì lý do nào đó).
+    // 3) Chờ INITIAL_SESSION tối đa 1,2s rồi thử lại — chỉ khi header CHƯA
+    //    phân giải xong (authCacheResolved = false) để lượt khách thật không
+    //    phải chờ vô ích.
+    let user = authCache.user || null;
+    let profile = authCache.profile || null;
+    if (!user) {
+      try { user = await getCurrentUser(); } catch { /* khách */ }
+    }
+    if (!user && !authCacheResolved) {
+      await waitForInitialAuthSession();
+      try { user = await getCurrentUser(); } catch { /* khách */ }
+      if (user && !profile) {
+        try { ({ profile } = await fetchMyProfile(user.id)); } catch { /* bỏ qua */ }
+      }
+    }
 
     let displayName = 'Khách vãng lai';
     let userId = null;
     if (user) {
       userId = user.id;
-      try {
-        const { profile } = await fetchMyProfile(user.id);
-        displayName = profile?.display_name || user.email || 'Đang đăng nhập';
-      } catch {
-        displayName = user.email || 'Đang đăng nhập';
+      if (profile) {
+        displayName = profile.display_name || user.email || 'Đang đăng nhập';
+      } else {
+        try {
+          const { profile: fetched } = await fetchMyProfile(user.id);
+          displayName = fetched?.display_name || user.email || 'Đang đăng nhập';
+        } catch {
+          displayName = user.email || 'Đang đăng nhập';
+        }
       }
     }
 
@@ -1211,6 +1284,7 @@ async function renderAuthInto(container) {
   const user = await getCurrentUser();
   if (!user) {
     authCache = { user: null, profile: null, isAdmin: false, canManage: false, name: '', emailMasked: '' };
+    authCacheResolved = true;
     container.innerHTML = `
       <a href="login.html" class="rounded-full px-2.5 py-1.5 font-medium text-stone-600 transition hover:text-[#b85c48] dark:text-stone-300">Đăng nhập</a>
       <a href="login.html?tab=register" class="rounded-full bg-[#b85c48] px-4 py-1.5 font-semibold text-white shadow-[0_4px_16px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d] hover:shadow-[0_6px_22px_rgba(184,92,72,0.55)]">Đăng ký</a>`;
@@ -1237,6 +1311,7 @@ async function renderAuthInto(container) {
 
   // Lưu cache để drawer mobile dùng + re-render drawer nếu đang mở
   authCache = { user, profile, isAdmin, canManage, name, emailMasked };
+  authCacheResolved = true;
 
   // Mobile (<768px): chỉ avatar thu gọn; desktop: badge + avatar + tên + đăng xuất
   container.innerHTML = `

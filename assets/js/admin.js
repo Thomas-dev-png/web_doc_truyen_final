@@ -396,6 +396,29 @@ function deviceIcon(type) {
   return svgIcon('desktop', 'h-4 w-4 text-emerald-500');
 }
 
+// Ô danh tính cho 1 dòng nhật ký truy cập (#86): Thành viên hiện tên + email
+// + huy hiệu cấp (OWNER/PHÓ ADMIN/Tác giả/Thành viên); Khách vãng lai hiện
+// nhãn riêng. Hồ sơ gom theo lô ở loadVisits (state.visitProfiles) — tài
+// khoản đã xóa thì rơi về display_name snapshot lúc ghi log.
+function visitIdentityHtml(v) {
+  if (!v.user_id) {
+    return `<span class="inline-flex items-center gap-1 rounded-full border border-stone-300 px-2 py-0.5 text-[11px] font-semibold text-stone-500 dark:border-white/15 dark:text-stone-300">${svgIcon('user', 'h-3 w-3')} Khách vãng lai</span>`;
+  }
+  const prof = state.visitProfiles?.get(v.user_id) || null;
+  const name = prof?.display_name?.trim() || v.display_name || 'Thành viên';
+  const email = prof?.email || '';
+  const glow = glowNameClass(prof, null);
+  let badge;
+  if (prof?.role === 'admin') {
+    badge = adminBadgeHtml(prof);
+  } else if (prof?.role === 'author' && prof?.is_approved) {
+    badge = `<span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#b85c48]/50 bg-[#b85c48]/10 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#b85c48] dark:text-[#e08a73]">${svgIcon('pen', 'h-3 w-3')} Tác giả</span>`;
+  } else {
+    badge = `<span class="inline-flex shrink-0 items-center gap-1 rounded-full border border-stone-300 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-stone-500 dark:border-white/15 dark:text-stone-300">${svgIcon('user', 'h-3 w-3')} Thành viên</span>`;
+  }
+  return `<span class="flex flex-wrap items-center gap-1.5"><span class="font-semibold ${glow || 'text-stone-800 dark:text-stone-100'}">${escapeHtml(name)}</span>${badge}</span>${email ? `<span class="block text-xs font-normal text-stone-400">${escapeHtml(email)}</span>` : ''}`;
+}
+
 function renderVisits() {
   if (!state.visits.length) {
     els.visitList.innerHTML =
@@ -404,9 +427,7 @@ function renderVisits() {
   }
 
   const rows = state.visits.map((v) => {
-    const identity = v.user_id
-      ? escapeHtml(v.display_name || 'Đang đăng nhập')
-      : '<span class="text-stone-400">Khách vãng lai</span>';
+    const identity = visitIdentityHtml(v);
     const source = v.referrer
       ? `<a href="${escapeHtml(v.referrer)}" target="_blank" rel="noopener noreferrer"
               class="text-[#b85c48] hover:underline dark:text-amber-400">${escapeHtml(v.referrer)}</a>`
@@ -461,6 +482,20 @@ async function loadVisits() {
     return;
   }
   state.visits = logsRes.logs;
+
+  // Gom hồ sơ của các Thành viên trong danh sách theo lô (#86) để hiện
+  // email + huy hiệu cấp; lỗi chỉ console.warn, dòng nhật ký vẫn hiển thị
+  // bằng display_name đã lưu lúc ghi log.
+  try {
+    const memberIds = [...new Set(state.visits.map((v) => v.user_id).filter(Boolean))];
+    state.visitProfiles = memberIds.length
+      ? (await fetchProfilesByIds(memberIds)).map
+      : new Map();
+  } catch (e) {
+    console.warn('[admin] Chưa tải được hồ sơ người dùng cho nhật ký truy cập:', e);
+    state.visitProfiles = state.visitProfiles || new Map();
+  }
+
   renderVisits();
 }
 

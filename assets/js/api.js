@@ -1345,6 +1345,12 @@ export async function fetchAllComments(limit = 20) {
 
 // Ghi 1 bản ghi truy cập. Yếu tố nhẹ/im lặng: lỗi mạng/DB KHÔNG ném,
 // chỉ console.warn — việc ghi log tuyệt đối không làm hỏng trải nghiệm trang.
+//
+// LƯU Ý QUAN TRỌNG (#86): TUYỆT ĐỐI không thêm `.select('id')` (RETURNING)
+// vào câu insert ở đây. Hàng trả về đòi quyền SELECT theo RLS, mà SELECT của
+// visit_logs chỉ mở cho Admin -> lượt truy cập của Thành viên/Khách vãng lai
+// bị PostgREST trả lỗi và ROLLBACK toàn bộ insert (chỉ Admin ghi được log).
+// Ghi "bắn là quên" để mọi vai trò (anon + authenticated) đều ghi nhận được.
 export async function recordVisitLog(entry) {
   const payload = {
     session_id: entry.session_id || 'unknown',
@@ -1358,8 +1364,7 @@ export async function recordVisitLog(entry) {
   try {
     const { error } = await supabase
       .from('visit_logs')
-      .insert(payload)
-      .select('id');
+      .insert(payload);
     if (error) console.warn('[visit_log] Ghi log thất bại:', error.message);
   } catch (e) {
     console.warn('[visit_log] Ghi log lỗi:', e);
@@ -1378,8 +1383,11 @@ export async function fetchVisitLogs({ search = '', filter = 'all', limit = 100 
   if (filter === 'member') query = query.not('user_id', 'is', null);
   else if (filter === 'guest') query = query.is('user_id', null);
 
-  if (search) {
-    const q = `%${search.trim()}%`;
+  // Bỏ ký tự phá vỡ cú pháp bộ lọc `or()` của PostgREST (dấu phẩy/ngoặc)
+  // khỏi từ khóa người dùng gõ để truy vấn không lỗi 400.
+  const term = String(search || '').trim().replace(/[,()]/g, ' ').trim();
+  if (term) {
+    const q = `%${term}%`;
     query = query.or(`display_name.ilike.${q},page_path.ilike.${q},page_title.ilike.${q},referrer.ilike.${q}`);
   }
   const { data, error } = await query;
