@@ -21,7 +21,7 @@ import {
 } from './api.js';
 import {
   escapeHtml, svgIcon, avatarHtml,
-  TITLE_ITEMS, FRAME_ITEMS, NAME_COLOR_ITEMS, COMMENT_SKIN_ITEMS, BOOST_COST, spiritItemOf, equippedTitleBadgeHtml, formatDate,
+  TITLE_ITEMS, FRAME_ITEMS, NAME_COLOR_ITEMS, COMMENT_SKIN_ITEMS, BOOST_COST, spiritItemOf, equippedTitleBadgeHtml, formatDate, skinOverlayHtmlForItem,
 } from './utils.js';
 
 const CHEST_COST = 30; // Linh Thạch mỗi lượt mở Rương Báu (#100)
@@ -156,7 +156,7 @@ function shopSectionsHtml(profile) {
     </div>`).join('');
 
   const skinCards = COMMENT_SKIN_ITEMS.map((item) => `
-    <div class="${item.skinCls} rounded-2xl border p-3.5">
+    <div class="${item.skinCls} rounded-2xl border p-3.5">${skinOverlayHtmlForItem(item)}
       <p class="text-sm font-semibold">Bình luận của bạn</p>
       <p class="mt-0.5 text-xs opacity-80">Khung hộp bình luận sẽ khoác lên mọi bình luận & đánh giá sao của bạn.</p>
       <p class="mt-1.5 flex items-center gap-1 text-xs opacity-80">${svgIcon('gem', 'h-3 w-3')} ${item.cost.toLocaleString('vi-VN')} Linh Thạch</p>

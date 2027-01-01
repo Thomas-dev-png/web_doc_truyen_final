@@ -109,6 +109,14 @@ function frameOverlayHtml(frameId) {
   const [cox2, coy2] = P(-8, 55);
   const [cix1, ciy1] = P(-95, 48);
 
+  // Dải bụi ngân hà (#104): chấm sao kép dọc cung xoắn ôm vành ngoài.
+  let tinhtuDust = '';
+  for (let i = 0, a = 205; a >= -80; a -= 8, i++) {
+    const r = 52 + 2.2 * Math.sin(((a * Math.PI) / 180) * 2);
+    tinhtuDust += dot(a, r, 1.1, i % 3 === 0 ? '#fde68a' : '#c4b5fd', i % 5 === 0 ? 'tvc-star-twinkle' : '', '.75');
+    tinhtuDust += dot(a - 4, r + 2.6, 0.8, '#93c5fd', '', '.6');
+  }
+
   const motifs = {
     // Ngọc Bích Lưu Ly (#101): vòng kép phát sáng + vành lá ngọc & vân mây
     // cổ phong ôm trọn nửa dưới (7h qua 6h tới 5h), đáy đính viên ngọc bích
@@ -152,20 +160,25 @@ function frameOverlayHtml(frameId) {
       + [22, 38, 54].map((a, i) => flame(a, 44, [11, 16.5, 12][i], 4.6, [14, 0, -14][i])).join('')
       + dot(118, 52, 1.3, '#fb923c', 'tvc-star-twinkle') + dot(152, 54, 1, '#f59e0b')
       + dot(62, 52, 1.3, '#f59e0b', 'tvc-star-twinkle tvc-star-twinkle-d1') + dot(28, 54, 1, '#fb923c', 'tvc-star-twinkle tvc-star-twinkle-d2'),
-    // Tinh Tú Ngân Hà (#100, chỉnh lại vị trí theo lưới r=42 của #101):
-    // sao lấp lánh ôm quanh ngoài viền.
+    // Tinh Tú Ngân Hà (#104): vành sao lớn nhỏ twinkle + dải bụi ngân hà
+    // xoắn ôm vành ngoài (lớp phủ tràn -12% qua .tvc-frame-overlay-wide).
     frame_tinh_tu:
-      spark(-140, 52, 6, '#fde68a', 'tvc-star-twinkle')
-      + spark(-38, 54, 5, '#c4b5fd', 'tvc-star-twinkle tvc-star-twinkle-d1')
-      + spark(140, 52, 5, '#93c5fd', 'tvc-star-twinkle tvc-star-twinkle-d1')
-      + spark(42, 54, 6, '#fcd34d', 'tvc-star-twinkle tvc-star-twinkle-d2')
-      + spark(-90, 53, 3.2, '#ffffff', 'tvc-star-twinkle tvc-star-twinkle-d2')
-      + dot(-105, 48, 1.4, '#ffffff', 'tvc-star-twinkle') + dot(105, 49, 1.3, '#fde68a', 'tvc-star-twinkle tvc-star-twinkle-d1')
-      + dot(180, 50, 1.3, '#c4b5fd') + dot(0, 50, 1.3, '#ffffff', 'tvc-star-twinkle tvc-star-twinkle-d2'),
+      tinhtuDust
+      + spark(-140, 55, 6.5, '#fde68a', 'tvc-star-twinkle')
+      + spark(-38, 57, 5, '#c4b5fd', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + spark(140, 55, 5.5, '#93c5fd', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + spark(42, 57, 6.5, '#fcd34d', 'tvc-star-twinkle tvc-star-twinkle-d2')
+      + spark(-90, 56, 3.4, '#ffffff', 'tvc-star-twinkle tvc-star-twinkle-d2')
+      + spark(90, 56, 3, '#fde68a', 'tvc-star-twinkle')
+      + spark(180, 55, 3.2, '#c4b5fd', 'tvc-star-twinkle tvc-star-twinkle-d2')
+      + spark(0, 56, 2.8, '#ffffff', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + dot(-105, 50, 1.4, '#ffffff', 'tvc-star-twinkle') + dot(105, 51, 1.3, '#fde68a', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + dot(180, 52, 1.3, '#c4b5fd') + dot(0, 52, 1.3, '#ffffff', 'tvc-star-twinkle tvc-star-twinkle-d2'),
   };
   const body = motifs[frameId];
   if (!body) return '';
-  return `<span class="tvc-frame-overlay pointer-events-none absolute" aria-hidden="true"><svg class="h-full w-full" viewBox="0 0 100 100" fill="none" aria-hidden="true">${body}</svg></span>`;
+  const wideCls = frameId === 'frame_tinh_tu' ? ' tvc-frame-overlay-wide' : '';
+  return `<span class="tvc-frame-overlay${wideCls} pointer-events-none absolute" aria-hidden="true"><svg class="h-full w-full" viewBox="0 0 100 100" fill="none" aria-hidden="true">${body}</svg></span>`;
 }
 
 // Khung shop đang trang bị thật sự áp dụng (chỉ khi không có viền cấp cao
@@ -395,6 +408,88 @@ export function commentSkinClass(profile) {
   const item = spiritItemOf(profile?.equipped_comment_skin);
   return item?.slot === 'comment_skin' ? (item.skinCls || '') : '';
 }
+// Lớp phủ SVG trang trí cho Khung thẻ bình luận (#104): span tuyệt đối phủ
+// kín thẻ (bo góc theo thẻ, overflow hidden, pointer-events-none), họa tiết
+// neo ở các góc/mép thẻ nên đẹp ở mọi bề rộng thẻ. Nội dung thẻ được CSS
+// nâng z-index qua quy tắc `.tvc-skin-* > :not(.tvc-skin-overlay)`.
+export function skinOverlayHtmlForItem(item) {
+  if (!item || item.slot !== 'comment_skin') return '';
+  const corner = (inner, cls) =>
+    `<span class="tvc-skin-corner ${cls}" aria-hidden="true">${inner}</span>`;
+  const star4 = (cx, cy, r, fill, cls = '') =>
+    `<path d="M${cx} ${cy - r}l${(r * 0.22).toFixed(1)} ${(r * 0.78).toFixed(1)}l${(r * 0.78).toFixed(1)} ${(r * 0.22).toFixed(1)}l${(-r * 0.78).toFixed(1)} ${(r * 0.22).toFixed(1)}l${(-r * 0.22).toFixed(1)} ${(r * 0.78).toFixed(1)}l${(-r * 0.22).toFixed(1)} ${(-r * 0.78).toFixed(1)}l${(-r * 0.78).toFixed(1)} ${(-r * 0.22).toFixed(1)}l${(r * 0.78).toFixed(1)} ${(-r * 0.22).toFixed(1)}z" fill="${fill}" class="${cls}"/>`;
+
+  let inner = '';
+  if (item.id === 'skin_co_dien') {
+    // Hồi văn xoắn vuông cổ phong 4 góc (nét vàng đồng theo currentColor
+    // của CSS theo chế độ sáng/tối) + ấn triện son đỏ ở góc trên phải.
+    const hoiVan = (cls) => corner(
+      `<svg viewBox="0 0 60 60" class="h-full w-full" fill="none" aria-hidden="true">`
+      + `<path d="M6 54V14q0-8 8-8h32q8 0 8 8v16q0 8-8 8H24q-8 0-8-8v-8q0-6 6-6h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>`
+      + `<path d="M13 47V21q0-8 8-8h18q8 0 8 8v6q0 5-5 5H27" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity=".55"/>`
+      + `</svg>`, cls);
+    inner = hoiVan('top-1.5 left-1.5 h-11 w-11 sm:h-14 sm:w-14')
+      + hoiVan('top-1.5 right-1.5 h-11 w-11 -scale-x-100 sm:h-14 sm:w-14')
+      + hoiVan('bottom-1.5 left-1.5 h-11 w-11 -scale-y-100 sm:h-14 sm:w-14')
+      + hoiVan('bottom-1.5 right-1.5 h-11 w-11 rotate-180 sm:h-14 sm:w-14')
+      + corner(`<span class="inline-flex h-7 w-7 rotate-6 items-center justify-center rounded-md bg-[#b91c1c]/85 text-white shadow-sm">${svgIcon('sparkles', 'h-3.5 w-3.5')}</span>`, 'top-3 right-3');
+  } else if (item.id === 'skin_dem_sao') {
+    // Trăng lưỡi liềm ánh bạc góc trên phải + dải sao twinkle dọc mép trên
+    // và mép phải thẻ.
+    const crescent = corner(
+      `<svg viewBox="0 0 64 64" class="h-full w-full" fill="none" aria-hidden="true">`
+      + `<circle cx="34" cy="26" r="24" fill="#7dd3fc" opacity=".22"/>`
+      + `<path d="M42 4a27 27 0 1 0 18 40A22 22 0 0 1 42 4z" fill="#f1f5f9" stroke="#38bdf8" stroke-opacity=".55" stroke-width="1.2"/>`
+      + star4(14, 12, 3, '#e0f2fe', 'tvc-star-twinkle')
+      + star4(8, 34, 2.2, '#bae6fd', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + `<circle cx="20" cy="48" r="1.4" fill="#e0f2fe" class="tvc-star-twinkle tvc-star-twinkle-d2"/>`
+      + `</svg>`, 'top-1.5 right-1.5 h-14 w-14 sm:h-[4.5rem] sm:w-[4.5rem]');
+    const topBand = corner(
+      `<svg viewBox="0 0 400 36" preserveAspectRatio="xMidYMid slice" class="h-full w-full" fill="none" aria-hidden="true">`
+      + star4(30, 12, 3.4, '#ffffff', 'tvc-star-twinkle')
+      + star4(88, 22, 2.6, '#bae6fd')
+      + star4(150, 10, 3, '#e0f2fe', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + star4(215, 20, 2.4, '#ffffff')
+      + star4(280, 12, 3.2, '#bae6fd', 'tvc-star-twinkle tvc-star-twinkle-d2')
+      + star4(340, 22, 2.6, '#e0f2fe')
+      + star4(382, 10, 3, '#ffffff', 'tvc-star-twinkle')
+      + `<circle cx="60" cy="26" r="1.3" fill="#ffffff" opacity=".8"/><circle cx="120" cy="28" r="1.1" fill="#bae6fd" opacity=".8"/><circle cx="185" cy="8" r="1.2" fill="#ffffff" opacity=".7"/><circle cx="248" cy="28" r="1.1" fill="#e0f2fe" opacity=".8"/><circle cx="312" cy="8" r="1.3" fill="#ffffff" opacity=".75"/>`
+      + `</svg>`, 'inset-x-0 top-0 h-9 w-full');
+    const rightBand = corner(
+      `<svg viewBox="0 0 36 220" preserveAspectRatio="xMidYMid slice" class="h-full w-full" fill="none" aria-hidden="true">`
+      + star4(14, 40, 2.8, '#e0f2fe', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + star4(22, 85, 2.3, '#ffffff')
+      + star4(12, 130, 2.7, '#bae6fd', 'tvc-star-twinkle tvc-star-twinkle-d2')
+      + star4(20, 175, 2.3, '#e0f2fe')
+      + `<circle cx="18" cy="62" r="1.2" fill="#ffffff" opacity=".8"/><circle cx="16" cy="158" r="1.2" fill="#bae6fd" opacity=".8"/>`
+      + `</svg>`, 'top-0 right-0 h-full w-9');
+    inner = topBand + rightBand + crescent;
+  } else if (item.id === 'skin_chu_sa') {
+    // Mây lửa & ngọn lửa chu sa 3 lớp ôm góc trên phải + góc dưới trái.
+    const flameSvg = (flip) => `<svg viewBox="0 0 80 80" class="h-full w-full" fill="none" aria-hidden="true">`
+      + `<g transform="${flip ? 'translate(24 78) rotate(-14) scale(.82)' : 'translate(40 78) rotate(14)'}">`
+      + `<path d="M0 0C-20-16-22-38 0-72C22-38 20-16 0 0Z" fill="#b85c48" opacity=".92"/>`
+      + `<path d="M0-6C-13-18-14-34 0-54C14-34 13-18 0-6Z" fill="#ef4444"/>`
+      + `<path d="M0-10C-7-18-7-28 0-40C7-28 7-18 0-10Z" fill="#f59e0b"/>`
+      + `<path d="M-14-2C-24-10-26-20-20-30C-12-22-10-12-14-2Z" fill="#ef4444" opacity=".85"/>`
+      + `<path d="M14-2C24-10 26-20 20-30C12-22 10-12 14-2Z" fill="#f97316" opacity=".85"/>`
+      + `</g>`
+      + `<circle cx="18" cy="20" r="2" fill="#fbbf24" class="tvc-star-twinkle"/>`
+      + `<circle cx="64" cy="14" r="1.6" fill="#fb923c" class="tvc-star-twinkle tvc-star-twinkle-d1"/>`
+      + `<circle cx="70" cy="34" r="1.3" fill="#fbbf24" class="tvc-star-twinkle tvc-star-twinkle-d2"/>`
+      + `</svg>`;
+    inner = corner(flameSvg(false), 'top-0 right-0 h-20 w-20 sm:h-24 sm:w-24')
+      + corner(flameSvg(true), 'bottom-0 left-0 h-14 w-14 opacity-90 sm:h-16 sm:w-16');
+  }
+  if (!inner) return '';
+  return `<span class="tvc-skin-overlay" aria-hidden="true">${inner}</span>`;
+}
+
+// Lớp phủ SVG cho thẻ bình luận của một hồ sơ (theo equipped_comment_skin).
+export function commentSkinOverlayHtml(profile) {
+  return skinOverlayHtmlForItem(spiritItemOf(profile?.equipped_comment_skin));
+}
+
 export const BOOST_COST = 200; // Linh Thạch cho 1 lượt Đề Cử truyện 24h
 
 export function spiritItemOf(itemId) {
