@@ -130,7 +130,8 @@ export function topAuthorBadgeHtml(rank, opts = {}) {
 // hiện trọn vẹn OWNER/PHÓ ADMIN lẫn Top 1-3 hài hòa (#85 mục 4).
 export function identityBadgesHtml(profile, topRank, opts = {}) {
   const level = opts?.level ? levelBadgeHtml(profile, { size: 'sm' }) : '';
-  return `${adminBadgeHtml(profile, { size: 'sm' })}${topAuthorBadgeHtml(topRank, { size: 'sm' })}${level}`;
+  const title = equippedTitleBadgeHtml(profile, { size: 'sm' });
+  return `${adminBadgeHtml(profile, { size: 'sm' })}${topAuthorBadgeHtml(topRank, { size: 'sm' })}${level}${title}`;
 }
 
 // ============================================================
@@ -171,6 +172,75 @@ export function levelBadgeHtml(profile, { size = 'md' } = {}) {
   const pad = size === 'sm' ? 'px-1.5 py-px text-[9px]' : 'px-2 py-0.5 text-[10px]';
   const iconCls = size === 'sm' ? 'h-2.5 w-2.5' : 'h-3 w-3';
   return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full border ${lv.chip} ${pad} font-bold uppercase tracking-wide" title="Cảnh giới: ${lv.label}">${svgIcon('gem', iconCls)} ${lv.label}</span>`;
+}
+
+// ============================================================
+// TÀNG BẢO CÁC (#90) — danh mục vật phẩm đổi bằng Linh Thạch.
+// Danh hiệu (slot 'title') hiện cạnh tên; khung viền (slot 'frame') áp
+// vào avatar khi không có viền cấp cao hơn. Sở hữu/trang bị lưu ở
+// profiles.unlocked_items / equipped_title / equipped_frame (RPC ở api.js).
+// ============================================================
+
+export const SPIRIT_ITEMS = {
+  title_thu_sinh: {
+    id: 'title_thu_sinh', slot: 'title', name: 'Thư Sinh Bạch Y', cost: 50,
+    chip: 'border-stone-300 bg-stone-100 text-stone-600 dark:border-white/15 dark:bg-white/5 dark:text-stone-300',
+  },
+  title_doc_gia: {
+    id: 'title_doc_gia', slot: 'title', name: 'Độc Giả Tâm Huyết', cost: 100,
+    chip: 'border-[#b85c48]/60 bg-[#b85c48]/10 text-[#b85c48] dark:border-[#b85c48]/40 dark:text-[#e08a73]',
+  },
+  title_kiem_khach: {
+    id: 'title_kiem_khach', slot: 'title', name: 'Kiếm Khách Tiêu Dao', cost: 200,
+    chip: 'border-emerald-300 bg-emerald-50 text-emerald-600 dark:border-emerald-400/40 dark:bg-emerald-950/40 dark:text-emerald-300',
+  },
+  title_manh_thuong_quan: {
+    id: 'title_manh_thuong_quan', slot: 'title', name: 'Mạnh Thường Quân', cost: 350,
+    chip: 'border-amber-400 bg-gradient-to-r from-[#f59e0b] to-[#d97706] text-[#251300] shadow-[0_0_10px_rgba(245,158,11,0.4)]',
+  },
+  frame_ngoc_bich: {
+    id: 'frame_ngoc_bich', slot: 'frame', name: 'Khung Ngọc Bích', cost: 80,
+    ring: 'ring-2 ring-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.35)]',
+  },
+  frame_lam_bao: {
+    id: 'frame_lam_bao', slot: 'frame', name: 'Khung Lam Bảo', cost: 150,
+    ring: 'ring-2 ring-blue-500 shadow-[0_0_12px_rgba(59,130,246,0.35)]',
+  },
+  frame_huyet_nguyet: {
+    id: 'frame_huyet_nguyet', slot: 'frame', name: 'Khung Huyết Nguyệt', cost: 250,
+    ring: 'ring-2 ring-[#b85c48] shadow-[0_0_0_2px_rgba(184,92,72,0.4),0_0_16px_rgba(184,92,72,0.45)]',
+  },
+};
+
+export const TITLE_ITEMS = Object.values(SPIRIT_ITEMS).filter((i) => i.slot === 'title');
+export const FRAME_ITEMS = Object.values(SPIRIT_ITEMS).filter((i) => i.slot === 'frame');
+export const BOOST_COST = 200; // Linh Thạch cho 1 lượt Đề Cử truyện 24h
+
+export function spiritItemOf(itemId) {
+  return itemId ? (SPIRIT_ITEMS[itemId] || null) : null;
+}
+
+// Badge danh hiệu đang trang bị của người dùng (kèm ở bình luận/đánh giá/
+// trang cá nhân qua identityBadgesHtml); '' khi chưa trang bị.
+export function equippedTitleBadgeHtml(profile, { size = 'md' } = {}) {
+  const item = spiritItemOf(profile?.equipped_title);
+  if (!item || item.slot !== 'title') return '';
+  const pad = size === 'sm' ? 'px-1.5 py-px text-[9px]' : 'px-2 py-0.5 text-[10px]';
+  const iconCls = size === 'sm' ? 'h-2.5 w-2.5' : 'h-3 w-3';
+  return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full border ${item.chip} ${pad} font-bold uppercase tracking-wide" title="Danh hiệu: ${item.name}">${svgIcon('sparkles', iconCls)} ${item.name}</span>`;
+}
+
+// Truyện đang trong thời gian Đề Cử 24h bằng Linh Thạch (#90)?
+export function isStoryFeatured(story, nowMs = Date.now()) {
+  if (!story?.featured_until) return false;
+  const until = new Date(story.featured_until).getTime();
+  return Number.isFinite(until) && until > nowMs;
+}
+
+// Huy hiệu ĐỀ CỬ trên góc bìa (Trang chủ + Trang chi tiết).
+export function featuredBadgeHtml(story) {
+  if (!isStoryFeatured(story)) return '';
+  return `<span class="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide text-[#251300] shadow-md">${svgIcon('sparkles', 'h-3 w-3')} Đề Cử</span>`;
 }
 
 // Ngày hôm nay theo giờ Việt Nam (YYYY-MM-DD) — khóa nhiệm vụ hằng ngày (#88).
@@ -256,7 +326,11 @@ export function avatarFrameClass(profile, topRank) {
     return 'ring-2 ring-sky-400/75 shadow-[0_0_12px_rgba(56,189,248,0.25)]';
   }
   const style = topAuthorStyle(topRank);
-  return style ? style.frame : '';
+  if (style) return style.frame;
+  // Khung viền Tàng Bảo Các (#90) — chỉ áp khi không có viền cấp cao hơn
+  // (OWNER/PHÓ ADMIN/Top tác giả luôn thắng ở vị trí khung avatar).
+  const shopFrame = spiritItemOf(profile?.equipped_frame);
+  return shopFrame?.slot === 'frame' ? shopFrame.ring : '';
 }
 
 // Huy hiệu TOP 1/2/3 trên ảnh bìa truyện (#85 mục 3): vàng kim / bạc / đồng,

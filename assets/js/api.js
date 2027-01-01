@@ -34,6 +34,10 @@ function withTimeout(promise, label = 'Truy vấn') {
 // chỉ ẩn huy hiệu số chương.
 // ============================================================
 const STORY_COLS =
+  'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags, story_type, featured_until';
+// Bản không featured_until (#90): fallback khi DB chưa chạy sql/spirit_shop.sql
+// để huy hiệu ĐỀ CỬ chỉ ẩn đi chứ danh sách không lỗi.
+const STORY_COLS_BASE =
   'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags, story_type';
 
 export async function fetchStories({ search = '', genre = '', progress = '', tag = '', story_type = '', sort = '', page = 1, pageSize = 12, all = false } = {}) {
@@ -91,7 +95,7 @@ export async function fetchStories({ search = '', genre = '', progress = '', tag
   }
   if (error) {
     try {
-      ({ data, error, count } = await withTimeout(buildQuery(STORY_COLS), 'Tải danh sách truyện'));
+      ({ data, error, count } = await withTimeout(buildQuery(STORY_COLS_BASE), 'Tải danh sách truyện'));
     } catch (e) {
       return { stories: [], count: 0, error: e };
     }
@@ -100,7 +104,7 @@ export async function fetchStories({ search = '', genre = '', progress = '', tag
     // DB chưa có cột story_type (chưa chạy sql/chat_stories.sql) -> thử lại
     // KHÔNG lọc định dạng để danh sách vẫn hoạt động (mọi truyện coi như 'novel').
     try {
-      ({ data, error, count } = await withTimeout(buildQuery(STORY_COLS, false), 'Tải danh sách truyện'));
+      ({ data, error, count } = await withTimeout(buildQuery(STORY_COLS_BASE, false), 'Tải danh sách truyện'));
     } catch (e) {
       return { stories: [], count: 0, error: e };
     }
@@ -208,7 +212,7 @@ export async function fetchTopAuthorRanks() {
 // tự sắp xếp lại). Có fallback bỏ embed đếm chương khi DB thiếu quan hệ.
 async function fetchStoriesByIds(ids) {
   if (!ids?.length) return { stories: [], error: null };
-  const tries = [`${STORY_COLS}, created_at, chapters(count)`, STORY_COLS];
+  const tries = [`${STORY_COLS}, created_at, chapters(count)`, STORY_COLS, STORY_COLS_BASE];
   let lastError = null;
   for (const cols of tries) {
     try {
@@ -339,7 +343,7 @@ export async function fetchFirstChapters(storyIds) {
 // Nếu DB thiếu cột mở rộng (tags/created_at/updated_at) thì fallback '*
 // (vẫn bao gồm author_id của bảng stories).
 const STORY_DETAIL_COLS =
-  'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags, story_type, created_at, updated_at';
+  'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags, story_type, created_at, updated_at, featured_until';
 
 export async function fetchStoryById(id) {
   try {
@@ -910,8 +914,8 @@ export async function fetchProfilesByIds(ids) {
     // Kèm admin_tier (#85) + total_exp/spirit_stones (#88) cho huy hiệu cảnh
     // giới; thiếu cột nào trên DB cũ thì thử lại bản thu hẹp hơn bên dưới.
     const selectTries = [
-      'id, display_name, avatar_url, role, admin_tier, total_exp, spirit_stones',
-      'id, display_name, avatar_url, role, total_exp, spirit_stones',
+      'id, display_name, avatar_url, role, admin_tier, total_exp, spirit_stones, unlocked_items, equipped_title, equipped_frame',
+      'id, display_name, avatar_url, role, total_exp, spirit_stones, unlocked_items, equipped_title, equipped_frame',
       'id, display_name, avatar_url, role',
     ];
     let data = null;
@@ -1026,6 +1030,132 @@ export async function fetchStoryGifts(storyId, limit = 50) {
     console.warn('[api] fetchStoryGifts thất bại:', e);
     return { gifts: [], error: e };
   }
+}
+
+// ============================================================
+// TÀNG BẢO CÁC (#90) — Mua vật phẩm / Trang bị / Đề Cử truyện 24h.
+// RPC phía DB: buy_spirit_item(p_item_id, p_cost),
+// equip_spirit_item(p_slot, p_item_id) (p_item_id null = tháo xuống),
+// boost_story_with_stones(p_story_id, p_cost) cộng dồn featured_until.
+// Mua/đề cử thành công bắn sự kiện tvc:stones-changed để Header (#89)
+// và thẻ Ví nơi khác đồng bộ số dư ngay.
+// ============================================================
+
+function dispatchStonesChanged(delta) {
+  try { window.dispatchEvent(new CustomEvent('tvc:stones-changed', { detail: { delta } })); } catch { /* bỏ qua */ }
+}
+
+export async function buySpiritItem(itemId, cost) {
+  try {
+    const { data, error } = await supabase.rpc('buy_spirit_item', {
+      p_item_id: itemId,
+      p_cost: Math.max(1, Math.floor(Number(cost) || 0)),
+    });
+    if (error) {
+      console.warn('[api] buySpiritItem lỗi:', error.message || error);
+      return { data: null, error };
+    }
+    dispatchStonesChanged(-Math.max(1, Math.floor(Number(cost) || 0)));
+    return { data, error: null };
+  } catch (e) {
+    console.warn('[api] buySpiritItem thất bại:', e);
+    return { data: null, error: e };
+  }
+}
+
+export async function equipSpiritItem(slot, itemId) {
+  try {
+    const { data, error } = await supabase.rpc('equip_spirit_item', {
+      p_slot: slot,
+      p_item_id: itemId || null,
+    });
+    if (error) console.warn('[api] equipSpiritItem lỗi:', error.message || error);
+    return { data, error };
+  } catch (e) {
+    console.warn('[api] equipSpiritItem thất bại:', e);
+    return { data: null, error: e };
+  }
+}
+
+export async function boostStoryWithStones(storyId, cost) {
+  try {
+    const { data, error } = await supabase.rpc('boost_story_with_stones', {
+      p_story_id: storyId,
+      p_cost: Math.max(1, Math.floor(Number(cost) || 0)),
+    });
+    if (error) {
+      console.warn('[api] boostStoryWithStones lỗi:', error.message || error);
+      return { data: null, error };
+    }
+    dispatchStonesChanged(-Math.max(1, Math.floor(Number(cost) || 0)));
+    return { data, error: null };
+  } catch (e) {
+    console.warn('[api] boostStoryWithStones thất bại:', e);
+    return { data: null, error: e };
+  }
+}
+
+// Truyện đang Đề Cử 24h còn hạn (#90) cho dải Truyện Đề Cử ngoài Trang chủ.
+export async function fetchFeaturedStories(limit = 6) {
+  const nowIso = new Date().toISOString();
+  const tries = [`${STORY_COLS}, created_at`, STORY_COLS_BASE];
+  let lastError = null;
+  for (const cols of tries) {
+    try {
+      const { data, error } = await withTimeout(
+        supabase
+          .from('stories')
+          .select(cols)
+          .eq('status', 'published')
+          .gt('featured_until', nowIso)
+          .order('featured_until', { ascending: false })
+          .limit(Math.min(Math.max(Number(limit) || 6, 1), 24)),
+        'Tải truyện Đề Cử',
+      );
+      if (!error) return { stories: data ?? [], error: null };
+      lastError = error;
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  console.warn('[api] fetchFeaturedStories lỗi:', lastError?.message || lastError);
+  return { stories: [], error: lastError };
+}
+
+// Danh sách truyện chọn để Đề Cử 24h ở Tàng Bảo Các (#90): truyện của
+// chính người dùng trước (nếu có), kèm truyện nổi bật đã duyệt để tìm nhanh.
+export async function fetchBoostableStories(userId) {
+  const lite = (s) => ({ id: s.id, title: s.title || '', featured_until: s.featured_until || null });
+  let own = [];
+  if (userId) {
+    try {
+      const { data, error } = await withTimeout(
+        supabase
+          .from('stories')
+          .select('id, title, featured_until, views')
+          .eq('status', 'published')
+          .eq('author_id', userId)
+          .order('views', { ascending: false })
+          .limit(20),
+        'Tải truyện của tôi để Đề Cử',
+      );
+      if (error) console.warn('[api] fetchBoostableStories (truyện của tôi) lỗi:', error.message || error);
+      else own = (data ?? []).map(lite);
+    } catch (e) {
+      console.warn('[api] fetchBoostableStories thất bại:', e);
+    }
+  }
+  let popular = [];
+  try {
+    const { stories, error } = await fetchStories({ sort: 'views', page: 1, pageSize: 20 });
+    if (!error) {
+      const ownIds = new Set(own.map((s) => s.id));
+      popular = (stories ?? []).filter((s) => !ownIds.has(s.id)).map(lite);
+    }
+  } catch (e) {
+    console.warn('[api] fetchBoostableStories (nổi bật) thất bại:', e);
+  }
+  return { own, popular };
 }
 
 // ============================================================
