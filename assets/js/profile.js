@@ -116,7 +116,7 @@ function walletSectionHtml(profile, role) {
     : `<span class="inline-flex shrink-0 items-center rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-bold text-stone-500 dark:bg-white/10 dark:text-stone-400">Chỉ Tác giả</span>`;
 
   return `
-    <section class="mt-4 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+    <section id="spirit-wallet" class="mt-4 scroll-mt-24 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
       <div class="flex flex-wrap items-center gap-3 border-b border-stone-200 bg-stone-50 px-6 py-4 dark:border-white/10 dark:bg-white/5">
         <h2 class="flex items-center gap-2 text-sm font-semibold text-stone-800 dark:text-stone-100">
           <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#f59e0b]/15 text-[#f59e0b]">${svgIcon('gem', 'h-4 w-4')}</span>
@@ -192,7 +192,11 @@ function render(profile, user) {
         </div>
         ${isAdmin ? `<span class="ml-auto hidden shrink-0 sm:inline-flex">${adminBadgeHtml(profile)}</span>` : ''}
       </div>
+    </div>
 
+    ${walletSectionHtml(profile, role)}
+
+    <div class="mt-4 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
       <div class="px-6 py-5">
         <dl class="space-y-4">
           <div>
@@ -253,7 +257,6 @@ function render(profile, user) {
         <p id="request-message" class="mt-3 text-sm text-red-600"></p>
       </div>
     </div>
-    ${walletSectionHtml(profile, role)}
   `;
 
   bindProfileEvents(profile, user);
