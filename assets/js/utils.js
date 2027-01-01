@@ -392,6 +392,8 @@ export const SPIRIT_ITEMS = {
   banner_son_thuy: {
     id: 'banner_son_thuy', slot: 'banner', name: 'Sơn Thủy Mặc Vũ', cost: 150,
     bannerCls: 'tvc-banner-sonthuy',
+    photoCls: 'tvc-banner-photo-sonthuy',
+    photoUrl: 'https://images.pexels.com/photos/37969397/pexels-photo-37969397.jpeg?auto=compress&cs=tinysrgb&w=1600',
   },
   banner_truc_lam: {
     id: 'banner_truc_lam', slot: 'banner', name: 'Trúc Lâm Thanh Phong', cost: 200,
@@ -400,6 +402,8 @@ export const SPIRIT_ITEMS = {
   banner_tinh_ha: {
     id: 'banner_tinh_ha', slot: 'banner', name: 'Tinh Hà Vô Tận', cost: 300,
     bannerCls: 'tvc-banner-tinhha',
+    photoCls: 'tvc-banner-photo-tinhha',
+    photoUrl: 'https://images.pexels.com/photos/1252890/pexels-photo-1252890.jpeg?auto=compress&cs=tinysrgb&w=1600',
   },
   banner_hoa_phuong: {
     id: 'banner_hoa_phuong', slot: 'banner', name: 'Cửu Thiên Hỏa Phượng', cost: 450,
@@ -555,15 +559,9 @@ function bannerMotifHtml(item) {
     `<path d="M${cx} ${cy - r}l${(r * 0.22).toFixed(1)} ${(r * 0.78).toFixed(1)}l${(r * 0.78).toFixed(1)} ${(r * 0.22).toFixed(1)}l${(-r * 0.78).toFixed(1)} ${(r * 0.22).toFixed(1)}l${(-r * 0.22).toFixed(1)} ${(r * 0.78).toFixed(1)}l${(-r * 0.22).toFixed(1)} ${(-r * 0.78).toFixed(1)}l${(-r * 0.78).toFixed(1)} ${(-r * 0.22).toFixed(1)}l${(r * 0.78).toFixed(1)} ${(-r * 0.22).toFixed(1)}z" fill="${fill}" class="${cls}"/>`;
 
   if (item.id === 'banner_son_thuy') {
-    // Sơn Thủy Mặc Vũ: núi trùng điệp 3 tầng + trăng mờ + hạc bay bên phải.
-    return `<svg viewBox="0 0 400 120" preserveAspectRatio="xMidYMid slice" class="h-full w-full" fill="none" aria-hidden="true">`
-      + `<circle cx="318" cy="32" r="21" fill="#e2e8f0" opacity=".22"/>`
-      + `<circle cx="318" cy="32" r="12" fill="#e8eef2" opacity=".85"/>`
-      + `<path d="M0 120L52 72L96 96L150 58L205 92L262 66L318 94L400 74V120Z" fill="#64748b" opacity=".45"/>`
-      + `<path d="M0 120L38 88L92 104L148 76L210 104L268 82L330 106L400 92V120Z" fill="#475569" opacity=".65"/>`
-      + `<path d="M0 120L70 98L140 112L215 96L290 114L400 104V120Z" fill="#1e293b" opacity=".8"/>`
-      + `<path d="M284 36q7-7 14 0q7-7 14 0M304 48q6-6 12 0q6-6 12 0M258 54q5-5 10 0q5-5 10 0" stroke="#8fa3b8" stroke-width="2" stroke-linecap="round"/>`
-      + `</svg>`;
+    // Sơn Thủy Mặc Vũ (#108): ảnh phong cảnh núi non sương mù thật trong
+    // bannerLayersHtml thay thế — không còn họa tiết SVG hình học.
+    return '';
   }
 
   if (item.id === 'banner_truc_lam') {
@@ -590,25 +588,18 @@ function bannerMotifHtml(item) {
   }
 
   if (item.id === 'banner_tinh_ha') {
-    // Tinh Hà Vô Tận: tinh vân tím/xanh + bụi sao twinkle + sao băng chéo.
-    let stars = '';
-    const palette = ['#ffffff', '#bae6fd', '#fde68a'];
-    for (let i = 0; i < 26; i++) {
-      const x = ((i * 67) % 386) + 7;
-      const y = ((i * 37) % 102) + 8;
-      const r = (0.9 + ((i * 13) % 10) / 7).toFixed(1);
-      stars += `<circle cx="${x}" cy="${y}" r="${r}" fill="${palette[i % 3]}"${i % 4 === 0 ? ' class="tvc-star-twinkle"' : ''} opacity=".9"/>`;
-    }
+    // Tinh Hà Vô Tận (#108): ảnh Dải Ngân Hà thật trong bannerLayersHtml
+    // thay thế — lớp phủ chỉ còn 7 đốm sao twinkle nhẹ + 2 sao 4 cánh.
     return `<svg viewBox="0 0 400 120" preserveAspectRatio="xMidYMid slice" class="h-full w-full" fill="none" aria-hidden="true">`
-      + `<ellipse cx="298" cy="38" rx="92" ry="26" fill="#7c3aed" opacity=".2" transform="rotate(-14 298 38)"/>`
-      + `<ellipse cx="298" cy="38" rx="52" ry="14" fill="#8b5cf6" opacity=".22" transform="rotate(-14 298 38)"/>`
-      + `<ellipse cx="104" cy="90" rx="72" ry="20" fill="#2563eb" opacity=".16" transform="rotate(10 104 90)"/>`
-      + stars
-      + `<path d="M256 22L324 58" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>`
-      + `<path d="M250 32L320 64" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round" opacity=".7"/>`
-      + `<circle cx="324" cy="58" r="8" fill="#7dd3fc" opacity=".35"/><circle cx="324" cy="58" r="3.2" fill="#ffffff"/>`
-      + star4(66, 28, 4, '#ffffff', 'tvc-star-twinkle')
-      + star4(196, 80, 3.4, '#fde68a', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + `<circle cx="344" cy="24" r="1.8" fill="#ffffff" class="tvc-star-twinkle"/>`
+      + `<circle cx="216" cy="36" r="1.6" fill="#bae6fd" class="tvc-star-twinkle tvc-star-twinkle-d1"/>`
+      + `<circle cx="368" cy="58" r="1.7" fill="#fde68a" class="tvc-star-twinkle tvc-star-twinkle-d2"/>`
+      + `<circle cx="124" cy="22" r="1.5" fill="#e9d5ff" class="tvc-star-twinkle tvc-star-twinkle-d1"/>`
+      + `<circle cx="284" cy="76" r="1.6" fill="#ffffff" class="tvc-star-twinkle"/>`
+      + `<circle cx="64" cy="48" r="1.4" fill="#bae6fd" class="tvc-star-twinkle tvc-star-twinkle-d2"/>`
+      + `<circle cx="172" cy="88" r="1.5" fill="#fde68a" class="tvc-star-twinkle"/>`
+      + star4(308, 40, 3.6, '#ffffff', 'tvc-star-twinkle')
+      + star4(96, 78, 3, '#e9d5ff', 'tvc-star-twinkle tvc-star-twinkle-d1')
       + `</svg>`;
   }
 
@@ -635,12 +626,20 @@ function bannerMotifHtml(item) {
     + `</svg>`;
 }
 
-// Lớp nền + họa tiết + scrim cho một Ảnh Bìa (item slot 'banner').
+// Lớp nền + ảnh thật (nếu có) + họa tiết + scrim cho một Ảnh Bìa
+// (item slot 'banner'). Banner ảnh thật (#108) dùng scrim mạnh giữ vùng
+// avatar/tên/huy hiệu bên trái sắc nét; ảnh lỗi tự gỡ (onerror) để lộ
+// nền gradient dự phòng của .tvc-banner-*.
 export function bannerLayersHtml(item) {
   if (!item || item.slot !== 'banner') return '';
+  const motif = bannerMotifHtml(item);
+  const photo = item.photoUrl
+    ? `<span class="tvc-banner-photo ${item.photoCls || ''}" aria-hidden="true"><img src="${item.photoUrl}" alt="" loading="lazy" decoding="async" onerror="this.remove()" /></span>`
+    : '';
   return `<span class="tvc-banner-bg ${item.bannerCls}" aria-hidden="true"></span>`
-    + `<span class="tvc-banner-overlay" aria-hidden="true">${bannerMotifHtml(item)}</span>`
-    + `<span class="tvc-banner-scrim" aria-hidden="true"></span>`;
+    + photo
+    + (motif ? `<span class="tvc-banner-overlay" aria-hidden="true">${motif}</span>` : '')
+    + `<span class="tvc-banner-scrim${item.photoUrl ? ' tvc-banner-scrim-strong' : ''}" aria-hidden="true"></span>`;
 }
 
 // Lớp phủ Ảnh Bìa đang trang bị của một hồ sơ ('' khi chưa trang bị).
