@@ -64,6 +64,17 @@ const els = {
   bottom: document.getElementById('reader-bottom'),
 };
 
+// Khối AI Tóm tắt nhanh (#114) trong read.html
+const aiSummaryWrap = document.getElementById('ai-summary-wrap');
+const aiSummaryBtn = document.getElementById('btn-ai-summary');
+const aiSummaryBtnIcon = document.getElementById('ai-summary-btn-icon');
+const aiSummaryBtnLabel = document.getElementById('ai-summary-btn-label');
+const aiSummaryNote = document.getElementById('ai-summary-note');
+const aiSummaryCard = document.getElementById('ai-summary-card');
+const aiSummaryList = document.getElementById('ai-summary-list');
+const aiSummaryError = document.getElementById('ai-summary-error');
+const aiSummaryClose = document.getElementById('ai-summary-close');
+
 // Thanh tiến độ cuộn (read.html)
 const progressBar = document.getElementById('reading-progress');
 
@@ -888,6 +899,7 @@ async function loadChatChapter(label) {
 async function renderChapter() {
   const chapter = state.chapter;
   const label = chapter.title?.trim() || `Chương ${chapter.chapter_number}`;
+  resetAiSummaryUI(); // hiện nút Tóm tắt nhanh + đóng thẻ cũ cho chương mới (#114)
 
   // Chuẩn bị nội dung cho trình nghe audio (tách câu + bọc span highlight)
   tts.sentences = [];
@@ -1676,6 +1688,149 @@ function renderMessage(message, isError = false) {
     `<p class="py-16 text-center ${isError ? 'text-red-600' : 'opacity-60'}">${escapeHtml(message)}</p>`;
 }
 
+// ============================================================
+// AI TÓM TẮT NHANH (#114) — gọi Pages Function /api/ai-assistant
+// mode 'summarize'. Kết quả cache theo chapterId trong
+// sessionStorage: mở lại cùng chương trong phiên đọc thì hiện ngay
+// mà không tốn lượt gọi API. Mọi lỗi đều êm (console.warn + thông
+// báo inline), không chặn luồng đọc.
+// ============================================================
+
+const AI_SUMMARY_FRIENDLY_ERROR = 'Trợ lý AI đang tạm nghỉ hoặc chưa cấu hình khóa API, vui lòng thử lại sau.';
+const AI_SUMMARY_TIMEOUT_MS = 20000;
+const AI_SUMMARY_CACHE_PREFIX = 'tvc_ai_summary_';
+let aiSummaryBusy = false;
+
+function initAiSummaryUI() {
+  if (aiSummaryBtnIcon) aiSummaryBtnIcon.innerHTML = svgIcon('sparkles', 'h-3.5 w-3.5');
+  const cardIcon = document.getElementById('ai-summary-card-icon');
+  if (cardIcon) cardIcon.innerHTML = svgIcon('sparkles', 'h-4 w-4');
+  const closeIcon = document.getElementById('ai-summary-close-icon');
+  if (closeIcon) closeIcon.innerHTML = svgIcon('close', 'h-4 w-4');
+  aiSummaryBtn?.addEventListener('click', onAiSummaryClick);
+  aiSummaryClose?.addEventListener('click', () => aiSummaryCard?.classList.add('hidden'));
+}
+
+function resetAiSummaryUI() {
+  aiSummaryBusy = false;
+  aiSummaryWrap?.classList.remove('hidden');
+  aiSummaryCard?.classList.add('hidden');
+  if (aiSummaryList) aiSummaryList.innerHTML = '';
+  if (aiSummaryError) { aiSummaryError.classList.add('hidden'); aiSummaryError.textContent = ''; }
+  if (aiSummaryNote) { aiSummaryNote.classList.add('hidden'); aiSummaryNote.textContent = ''; }
+  if (aiSummaryBtn) aiSummaryBtn.disabled = false;
+  if (aiSummaryBtnLabel) aiSummaryBtnLabel.textContent = 'Tóm tắt nhanh bằng AI';
+  if (aiSummaryBtnIcon) aiSummaryBtnIcon.innerHTML = svgIcon('sparkles', 'h-3.5 w-3.5');
+}
+
+function aiSummaryCacheGet() {
+  try { return sessionStorage.getItem(`${AI_SUMMARY_CACHE_PREFIX}${chapterId}`) || ''; }
+  catch (e) { console.warn('[read] Đọc cache tóm tắt AI lỗi:', e); return ''; }
+}
+
+function aiSummaryCacheSet(text) {
+  try { sessionStorage.setItem(`${AI_SUMMARY_CACHE_PREFIX}${chapterId}`, text); }
+  catch (e) { console.warn('[read] Lưu cache tóm tắt AI lỗi:', e); }
+}
+
+function aiChapterPlainText() {
+  if (isChatStory()) return chatMessagesToText(chat.messages, chat.characters);
+  const fromTts = (tts.sentences || []).join('\n');
+  if (fromTts.trim()) return fromTts;
+  return String(state.chapter?.content || '')
+    .replace(/\*\*|__/g, '')
+    .replace(/^\s*>\s?/gm, '');
+}
+
+function renderAiSummaryText(text) {
+  if (!aiSummaryList) return;
+  let items = String(text || '')
+    .split('\n')
+    .map((line) => line.replace(/^\s*[-•*]\s*/, '').trim())
+    .filter(Boolean);
+  if (items.length === 1 && items[0].length > 220) {
+    items = items[0].split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean).slice(0, 4);
+  }
+  if (!items.length) items = ['Chưa lấy được tóm tắt cho chương này.'];
+  aiSummaryList.innerHTML = items.slice(0, 6).map((item) => `<li>${escapeHtml(item)}</li>`).join('');
+}
+
+function showAiSummaryError(msg) {
+  if (!aiSummaryError) return;
+  aiSummaryError.textContent = msg || '';
+  aiSummaryError.classList.toggle('hidden', !msg);
+}
+
+async function callAiSummarize(text) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_SUMMARY_TIMEOUT_MS);
+  try {
+    const res = await fetch('/api/ai-assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'summarize', text }),
+      signal: controller.signal,
+    });
+    let data = null;
+    try { data = await res.json(); } catch { /* môi trường chưa bật Pages Functions */ }
+    if (!res.ok || !data?.ok || !String(data.text || '').trim()) {
+      throw new Error(String(data?.error || AI_SUMMARY_FRIENDLY_ERROR));
+    }
+    return String(data.text).trim();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function onAiSummaryClick() {
+  if (aiSummaryBusy) return;
+  // Đang mở thẻ tóm tắt -> bấm nút lần nữa để thu gọn.
+  if (aiSummaryCard && !aiSummaryCard.classList.contains('hidden')) {
+    aiSummaryCard.classList.add('hidden');
+    return;
+  }
+  const cached = aiSummaryCacheGet();
+  if (cached) {
+    renderAiSummaryText(cached);
+    showAiSummaryError('');
+    aiSummaryCard?.classList.remove('hidden');
+    if (aiSummaryNote) {
+      aiSummaryNote.textContent = 'Đã lưu trong phiên đọc này — mở lại không tốn lượt AI.';
+      aiSummaryNote.classList.remove('hidden');
+    }
+    return;
+  }
+  const text = aiChapterPlainText();
+  if (text.trim().length < 80) {
+    if (aiSummaryList) aiSummaryList.innerHTML = '';
+    showAiSummaryError('Chương này còn quá ngắn để tóm tắt.');
+    aiSummaryCard?.classList.remove('hidden');
+    return;
+  }
+
+  aiSummaryBusy = true;
+  if (aiSummaryBtn) aiSummaryBtn.disabled = true;
+  if (aiSummaryBtnLabel) aiSummaryBtnLabel.textContent = 'Đang tóm tắt…';
+  if (aiSummaryBtnIcon) aiSummaryBtnIcon.innerHTML = svgIcon('refresh', 'h-3.5 w-3.5 animate-spin');
+  showAiSummaryError('');
+  try {
+    const summary = await callAiSummarize(text.slice(0, 12000));
+    aiSummaryCacheSet(summary);
+    renderAiSummaryText(summary);
+    aiSummaryCard?.classList.remove('hidden');
+  } catch (e) {
+    console.warn('[read] AI tóm tắt nhanh lỗi:', e);
+    if (aiSummaryList) aiSummaryList.innerHTML = '';
+    showAiSummaryError(e?.name === 'AbortError' ? AI_SUMMARY_FRIENDLY_ERROR : String(e?.message || AI_SUMMARY_FRIENDLY_ERROR));
+    aiSummaryCard?.classList.remove('hidden');
+  } finally {
+    aiSummaryBusy = false;
+    if (aiSummaryBtn) aiSummaryBtn.disabled = false;
+    if (aiSummaryBtnLabel) aiSummaryBtnLabel.textContent = 'Tóm tắt nhanh bằng AI';
+    if (aiSummaryBtnIcon) aiSummaryBtnIcon.innerHTML = svgIcon('sparkles', 'h-3.5 w-3.5');
+  }
+}
+
 // ------------------------- Khởi động -------------------------
 
 async function init() {
@@ -1693,6 +1848,7 @@ async function init() {
   state.fontSize = Number(localStorage.getItem(FONT_KEY)) || FONT_DEFAULT;
   applyTheme();
   applyFont();
+  initAiSummaryUI();
 
   if (!storyId || !chapterId) {
     renderMessage('Thiếu thông tin truyện hoặc chương.', true);

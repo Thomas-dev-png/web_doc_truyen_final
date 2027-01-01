@@ -131,6 +131,32 @@
       <!-- Tên truyện, chọn chương, tùy chọn nền/cỡ chữ -->
       <div id="reader-top">Đang tải...</div>
 
+      <!-- AI Tóm tắt nhanh (#114) — read.js hiện khối sau khi chương tải xong,
+           kết quả cache theo chapterId trong sessionStorage -->
+      <div id="ai-summary-wrap" class="mt-4 hidden">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="btn-ai-summary"
+                  class="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#b85c48] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60">
+            <span id="ai-summary-btn-icon" class="inline-flex"></span>
+            <span id="ai-summary-btn-label">Tóm tắt nhanh bằng AI</span>
+          </button>
+          <span id="ai-summary-note" class="hidden text-xs text-stone-400"></span>
+        </div>
+        <div id="ai-summary-card" class="hidden mt-3 rounded-2xl border border-[#f59e0b]/40 bg-[#f59e0b]/[0.07] p-4 dark:border-amber-400/30 dark:bg-amber-400/10">
+          <div class="flex items-center gap-2">
+            <p class="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-bold text-stone-700 dark:text-stone-200">
+              <span id="ai-summary-card-icon" class="inline-flex text-[#f59e0b]"></span> Tóm tắt chương này
+            </p>
+            <button type="button" id="ai-summary-close" aria-label="Thu gọn tóm tắt" title="Thu gọn tóm tắt"
+                    class="shrink-0 rounded-full p-1 text-stone-400 transition hover:bg-stone-900/5 hover:text-stone-600 dark:hover:bg-white/10 dark:hover:text-stone-200">
+              <span id="ai-summary-close-icon" class="inline-flex"></span>
+            </button>
+          </div>
+          <ul id="ai-summary-list" class="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-stone-700 dark:text-stone-200"></ul>
+          <p id="ai-summary-error" class="hidden mt-2 text-sm text-red-600"></p>
+        </div>
+      </div>
+
       <!-- Thanh công cụ truyện chat (chỉ hiện khi truyện có story_type = chat) -->
       <div id="chat-toolbar" class="mt-6 hidden flex-wrap items-center gap-2">
         <button type="button" id="btn-chat-all"
