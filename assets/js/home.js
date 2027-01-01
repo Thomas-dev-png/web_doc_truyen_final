@@ -761,8 +761,10 @@ async function loadStories() {
 // phải), 1 cột trên mobile.
 
 // Huy hiệu TOP nổi giữa mép trên của ảnh bìa (#85, neo theo bìa #94).
+// Mobile (#95): ẩn huy hiệu nổi — TOP hiển thị ở cột thông tin thay thế
+// để không tràn/che ảnh bìa nhỏ; desktop giữ nguyên nổi trên bìa.
 function podiumBadgeHtml(rank) {
-  return `<span class="absolute -top-2.5 left-1/2 z-10 -translate-x-1/2">${topStoryBadgeHtml(rank)}</span>`;
+  return `<span class="absolute -top-3 left-1/2 z-10 hidden -translate-x-1/2 md:inline-flex">${topStoryBadgeHtml(rank)}</span>`;
 }
 
 function podiumStatsHtml(tab, story) {
@@ -792,6 +794,7 @@ function podiumCardHtml(story, rank, tab) {
         <span class="block ${isFirst ? 'h-24 w-16 md:h-28 md:w-20' : 'h-24 w-16 md:h-24 md:w-16'} overflow-hidden rounded-xl bg-stone-100 dark:bg-white/5 ${frame}">${coverHtml(story, false)}</span>
       </span>
       <span class="min-w-0 flex-1 md:w-full">
+        <span class="mb-1 inline-flex md:hidden">${topStoryBadgeHtml(rank)}</span>
         <span class="block w-full line-clamp-2 text-sm font-bold leading-snug text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f] md:mt-3 ${isFirst ? 'md:text-base' : ''}">${escapeHtml(story.title || 'Truyện')}</span>
         <span class="mt-1.5 flex max-w-full flex-wrap items-center gap-1.5 text-xs md:justify-center">
           <span class="min-w-0 truncate ${aStyle ? `${aStyle.name} font-bold` : 'text-stone-500 dark:text-stone-400'}">${escapeHtml(story.author_name || 'Đang cập nhật')}</span>

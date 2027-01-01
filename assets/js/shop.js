@@ -91,21 +91,23 @@ function bannerHtml(profile) {
   const balance = guest ? null : (Number(profile?.spirit_stones) || 0);
   return `
   <section class="overflow-hidden rounded-3xl border border-[#f59e0b]/40 bg-gradient-to-br from-[#f59e0b]/15 via-white to-white shadow-sm dark:from-[#f59e0b]/15 dark:via-[#1c1c1c] dark:to-[#1c1c1c]">
-    <div class="flex flex-wrap items-center gap-4 px-6 py-6 sm:px-8">
-      <span class="inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#f59e0b] to-[#d97706] text-[#251300] shadow-[0_0_24px_rgba(245,158,11,0.45)]">${svgIcon('gem', 'h-7 w-7')}</span>
+    <div class="flex flex-col gap-4 p-4 sm:p-6 md:flex-row md:items-center md:justify-between">
       <div class="min-w-0 flex-1">
-        <h1 class="text-2xl font-extrabold tracking-tight text-stone-900 dark:text-white">Tàng Bảo Các</h1>
-        <p class="mt-1 max-w-xl text-sm text-stone-500 dark:text-stone-400">Dùng Linh Thạch tích lũy từ việc đọc truyện và tương tác để đổi danh hiệu, khung viền avatar và đưa truyện lên dải Đề Cử Trang chủ.</p>
+        <div class="flex items-center gap-3">
+          <span class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#f59e0b] to-[#d97706] text-[#251300] shadow-[0_0_24px_rgba(245,158,11,0.45)]">${svgIcon('gem', 'h-6 w-6')}</span>
+          <h1 class="text-2xl font-extrabold tracking-tight text-stone-900 dark:text-white">Tàng Bảo Các</h1>
+        </div>
+        <p class="mt-2 w-full text-sm leading-relaxed text-stone-500 dark:text-stone-400">Dùng Linh Thạch tích lũy từ việc đọc truyện và tương tác để đổi danh hiệu, khung viền avatar và đưa truyện lên dải Đề Cử Trang chủ.</p>
       </div>
-      <div class="flex flex-col items-stretch gap-2">
+      <div class="grid w-full grid-cols-2 items-center gap-2.5 sm:flex md:w-auto">
         <p class="flex items-baseline justify-center gap-1.5 rounded-2xl border border-[#f59e0b]/50 bg-[#f59e0b]/10 px-4 py-2">
           <span class="text-[#f59e0b]">${svgIcon('gem', 'h-4 w-4 translate-y-0.5')}</span>
           <span class="text-xl font-extrabold text-[#f59e0b]" ${balance != null ? `data-stones-balance="${balance}"` : ''}>${balance != null ? balance.toLocaleString('vi-VN') : '—'}</span>
           <span class="text-xs font-medium text-stone-400">Linh Thạch</span>
         </p>
         ${guest
-          ? `<a href="login.html?next=${encodeURIComponent('shop.html')}" class="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#b85c48] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">${svgIcon('lock', 'h-4 w-4')} Đăng nhập để đổi đồ</a>`
-          : `<a href="profile.html#spirit-wallet" class="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#f59e0b]/50 px-4 py-2 text-sm font-semibold text-amber-600 transition hover:bg-[#f59e0b]/15 dark:text-amber-300">${svgIcon('sparkles', 'h-4 w-4')} Ví & Nhiệm vụ ngày</a>`}
+          ? `<a href="login.html?next=${encodeURIComponent('shop.html')}" class="inline-flex h-full items-center justify-center gap-1.5 rounded-full bg-[#b85c48] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">${svgIcon('lock', 'h-4 w-4')} Đăng nhập để đổi đồ</a>`
+          : `<a href="profile.html#spirit-wallet" class="inline-flex h-full items-center justify-center gap-1.5 rounded-full border border-[#f59e0b]/50 px-4 py-2 text-sm font-semibold text-amber-600 transition hover:bg-[#f59e0b]/15 dark:text-amber-300">${svgIcon('sparkles', 'h-4 w-4')} Ví & Nhiệm vụ ngày</a>`}
       </div>
     </div>
   </section>`;
