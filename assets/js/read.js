@@ -70,6 +70,10 @@ const progressBar = document.getElementById('reading-progress');
 function applyTheme() {
   const t = THEMES[state.theme] || THEMES.light;
   document.body.className = `${BODY_BASE} ${t.page}`;
+  // Gắn nền đọc hiện tại lên <body> để CSS ở read.html tự thích ứng bảng Aa
+  // và các điều khiển đầu trang theo đúng nền Trắng/Vàng giấy/Tối (#87) —
+  // tách khỏi chế độ Sáng/Tối của hệ thống vốn gây chữ tối trên nền tối.
+  document.body.dataset.paper = THEMES[state.theme] ? state.theme : 'light';
   els.reader.className =
     `mx-auto min-h-[60vh] w-full max-w-2xl px-4 py-8 sm:py-10 ${t.surface}`;
   updateThemeButtons();
@@ -78,8 +82,10 @@ function applyTheme() {
 function updateThemeButtons() {
   document.querySelectorAll('#theme-buttons button').forEach((btn) => {
     const active = btn.dataset.theme === state.theme;
-    btn.className = `rounded-md px-2.5 py-1 text-xs font-medium ${
-      active ? 'bg-[#b85c48] text-white' : 'hover:bg-black/5'
+    // Màu chữ/nền do .tvc-aa-panel trong read.html quyết định theo nền đọc
+    // (#87) — nút đang chọn nổi bật chu sa qua .tvc-aa-active.
+    btn.className = `rounded-md px-2.5 py-1 text-xs font-medium tvc-aa-btn${
+      active ? ' tvc-aa-active' : ''
     }`;
   });
 }
@@ -513,7 +519,7 @@ function updateModeButtons() {
   document.querySelectorAll('#mode-toggle button').forEach((btn) => {
     const active = (btn.dataset.mode === 'vinyl') === (state.mode === 'vinyl');
     btn.className = `inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${
-      active ? 'bg-[#b85c48] text-white shadow-sm' : 'opacity-70 hover:bg-black/5 dark:hover:bg-white/5'
+      active ? 'bg-[#b85c48] text-white shadow-sm' : 'opacity-70 tvc-paper-hover'
     }`;
   });
 }
@@ -693,38 +699,38 @@ function renderTop() {
          class="max-w-[9rem] truncate text-sm font-medium opacity-70 hover:opacity-100 sm:max-w-[14rem]">
         ← ${escapeHtml(state.story?.title || 'Truyện')}
       </a>
-      <div id="mode-toggle" class="flex items-center gap-1 rounded-full border border-stone-300 p-1 dark:border-white/10">
+      <div id="mode-toggle" class="tvc-paper-line flex items-center gap-1 rounded-full border p-1">
         <button type="button" data-mode="read" class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition"
                 title="Đọc truyện với mini-player ở đáy màn hình">${svgIcon('book', 'h-3.5 w-3.5')} Đọc & Nghe</button>
         <button type="button" data-mode="vinyl" class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition"
                 title="Nghe chuyên sâu — đĩa than toàn màn hình">${svgIcon('disc', 'h-3.5 w-3.5')} Đĩa Than</button>
       </div>
       <div class="flex items-center gap-2">
-        <select id="chapter-select" class="max-w-[8rem] rounded-lg border border-stone-300 bg-transparent dark:border-white/10 px-2 py-1.5 text-sm sm:max-w-[12rem]">
+        <select id="chapter-select" class="tvc-paper-line max-w-[8rem] rounded-lg border bg-transparent px-2 py-1.5 text-sm sm:max-w-[12rem]">
           ${options || '<option>—</option>'}
         </select>
         <div class="relative">
           <button id="aa-button" type="button"
-                  class="rounded-lg border border-stone-300 px-2.5 py-1.5 text-sm font-semibold transition hover:bg-black/5 dark:border-white/10 dark:hover:bg-white/5"
+                  class="tvc-paper-line tvc-paper-hover rounded-lg border px-2.5 py-1.5 text-sm font-semibold"
                   title="Cài đặt hiển thị">Aa</button>
-          <div id="aa-panel" class="hidden absolute right-0 z-40 mt-2 w-60 rounded-xl border border-stone-200 bg-white p-4 shadow-2xl dark:border-white/10 dark:bg-[#1c1c1c]">
-            <p class="mb-2 text-[11px] font-semibold uppercase tracking-wide opacity-60">Nền đọc</p>
+          <div id="aa-panel" class="tvc-aa-panel hidden absolute right-0 z-40 mt-2 w-60 rounded-xl border p-4 shadow-2xl">
+            <p class="tvc-aa-label mb-2 text-[11px] font-semibold uppercase tracking-wide">Nền đọc</p>
             <div id="theme-buttons" class="flex items-center gap-1">
               ${Object.entries(THEMES).map(([key, t]) => `
                 <button type="button" data-theme="${key}" class="rounded-md px-2.5 py-1 text-xs font-medium">${t.label}</button>
               `).join('')}
             </div>
-            <p class="mb-2 mt-4 text-[11px] font-semibold uppercase tracking-wide opacity-60">Cỡ chữ</p>
-            <div class="flex items-center gap-1 rounded-lg border border-stone-300 p-1 dark:border-white/10">
-              <button type="button" id="font-dec" class="rounded-md px-2.5 py-1 text-xs font-medium transition hover:bg-black/5" title="Giảm cỡ chữ">A−</button>
+            <p class="tvc-aa-label mb-2 mt-4 text-[11px] font-semibold uppercase tracking-wide">Cỡ chữ</p>
+            <div class="tvc-aa-fontbox flex items-center gap-1 rounded-lg border p-1">
+              <button type="button" id="font-dec" class="tvc-aa-btn rounded-md px-2.5 py-1 text-xs font-medium" title="Giảm cỡ chữ">A−</button>
               <span id="font-size-label" class="px-1 text-xs opacity-70">${state.fontSize}px</span>
-              <button type="button" id="font-inc" class="rounded-md px-2.5 py-1 text-xs font-medium transition hover:bg-black/5" title="Tăng cỡ chữ">A+</button>
+              <button type="button" id="font-inc" class="tvc-aa-btn rounded-md px-2.5 py-1 text-xs font-medium" title="Tăng cỡ chữ">A+</button>
             </div>
           </div>
         </div>
       </div>
     </div>
-    <p class="mt-3 flex items-center gap-1.5 border-t border-stone-200/70 pt-3 text-xs text-stone-400 dark:border-white/10 dark:text-stone-500">
+    <p class="tvc-paper-line mt-3 flex items-center gap-1.5 border-t pt-3 text-xs opacity-60">
       ${svgIcon('eye', 'h-3.5 w-3.5')} ${formatViews(Number(state.chapter?.views) || 0)} lượt đọc chương này
     </p>
   `;
@@ -1515,7 +1521,13 @@ async function init() {
   mountFooter();
 
   // Khôi phục tùy chọn đọc
-  state.theme = localStorage.getItem(THEME_KEY) || 'light';
+  // Nền đọc mặc định (#87): đã lưu thì dùng lựa chọn đó; chưa chọn bao giờ
+  // thì khớp theme hệ thống của site (mặc định Dark-first -> nền Tối) thay
+  // vì ép về Trắng.
+  const savedReaderTheme = localStorage.getItem(THEME_KEY);
+  state.theme = THEMES[savedReaderTheme]
+    ? savedReaderTheme
+    : (document.documentElement.classList.contains('dark') ? 'dark' : 'light');
   state.fontSize = Number(localStorage.getItem(FONT_KEY)) || FONT_DEFAULT;
   applyTheme();
   applyFont();
