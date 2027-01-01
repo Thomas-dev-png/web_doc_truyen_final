@@ -25,7 +25,7 @@ import {
   fetchActiveEvent, upsertActiveEvent,
   fetchAllAdminMessages, replyAdminMessage, deleteAdminMessage,
 } from './api.js';
-import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, renderContentHtml, parseChatContent, serializeChatContent, makeChatMessageId, getAuthorRank } from './utils.js';
+import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, splitDialogueParagraphs, renderContentHtml, parseChatContent, serializeChatContent, makeChatMessageId, getAuthorRank } from './utils.js';
 
 const els = {
   loading: document.getElementById('admin-loading'),
@@ -108,6 +108,19 @@ const els = {
   chWordCount: document.getElementById('ch-word-count'),
   chReadTime: document.getElementById('ch-read-time'),
   chNormalize: document.getElementById('ch-normalize'),
+  chSplitDialogue: document.getElementById('ch-split-dialogue'),
+  chGlossaryToggle: document.getElementById('ch-glossary-toggle'),
+  chGlossaryBar: document.getElementById('ch-glossary-bar'),
+  chGlossaryInput: document.getElementById('ch-glossary-input'),
+  chGlossaryAdd: document.getElementById('ch-glossary-add'),
+  chGlossaryChips: document.getElementById('ch-glossary-chips'),
+  chGoalBar: document.getElementById('ch-goal-bar'),
+  chGoalFill: document.getElementById('ch-goal-fill'),
+  chGoalLabel: document.getElementById('ch-goal-label'),
+  chDraftBanner: document.getElementById('ch-draft-banner'),
+  chDraftBannerText: document.getElementById('ch-draft-banner-text'),
+  chDraftRestore: document.getElementById('ch-draft-restore'),
+  chDraftDelete: document.getElementById('ch-draft-delete'),
   chPreviewToggle: document.getElementById('ch-preview-toggle'),
   chapterPreview: document.getElementById('chapter-preview'),
   chDraftNote: document.getElementById('ch-draft-note'),
@@ -1509,55 +1522,379 @@ function renderChapters() {
 // NFC/văn bản, toolbar định dạng (Ctrl+B/I/U) + Tìm & Thay thế, chế độ
 // Soạn thảo / Chia đôi / Xem trước, Toàn màn hình, tự lưu nháp localStorage.
 
-const CHAPTER_DRAFT_KEY = 'tvc_chapter_draft';
+const CHAPTER_DRAFT_LEGACY_KEY = 'tvc_chapter_draft';
+const CHAPTER_GOAL_KEY = 'tvc_chapter_word_goal';
+const CHAPTER_GOAL_OPTIONS = [1000, 1500, 2000, 3000];
 const WORDS_PER_MINUTE = 220; // tốc độ đọc tiếng Việt ước tính
 let draftTimer = null;
 let editorMode = 'edit'; // 'edit' | 'preview' | 'split'
+let chapterEditorBaseline = null; // snapshot {storyId, chapterId, number, title, content} lúc mở modal
+let pendingChapterDraft = null; // nháp chờ người dùng chọn Khôi phục / Xóa ở banner (#82)
+let suppressDraftSave = false; // chặn autosave khi nạp dữ liệu gốc / khôi phục nháp / init Chat Builder
+let storyGlossary = []; // sổ tay từ khóa của truyện đang soạn (#82)
+
+function loadChapterWordGoal() {
+  try {
+    const value = Number(localStorage.getItem(CHAPTER_GOAL_KEY));
+    return CHAPTER_GOAL_OPTIONS.includes(value) ? value : 2000;
+  } catch (e) {
+    console.warn('[admin] Không đọc được mục tiêu số từ đã lưu:', e);
+    return 2000;
+  }
+}
+let chapterWordGoal = loadChapterWordGoal();
 
 function setDraftNote(message) {
+  if (!els.chDraftNote) return;
   els.chDraftNote.textContent = message;
   els.chDraftNote.classList.toggle('hidden', !message);
 }
 
-function saveChapterDraft() {
-  if (!state.currentStory) return;
-  const content = els.chapterContent.value;
-  if (!content.trim() && !els.chapterTitle.value.trim()) return;
-  try {
-    localStorage.setItem(CHAPTER_DRAFT_KEY, JSON.stringify({
-      storyId: state.currentStory.id,
-      chapterId: els.chapterId.value || null,
-      number: els.chapterNumber.value,
-      title: els.chapterTitle.value,
-      content,
-      at: Date.now(),
-    }));
-    setDraftNote(`Đã tự lưu nháp · ${new Date().toLocaleTimeString('vi-VN')}`);
-  } catch { /* localStorage đầy/chặn -> bỏ qua */ }
+function formatDraftTime(ts) {
+  const date = new Date(ts);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
 }
 
-function scheduleDraftSave() {
-  clearTimeout(draftTimer);
-  draftTimer = setTimeout(saveChapterDraft, 800);
+function setDraftSavedNote(savedAt) {
+  if (!els.chDraftNote) return;
+  const time = formatDraftTime(savedAt || Date.now()) || 'vừa xong';
+  els.chDraftNote.innerHTML = `${svgIcon('check', 'h-3.5 w-3.5 inline-block align-[-2px]')} Đã lưu nháp lúc ${time}`;
+  els.chDraftNote.classList.remove('hidden');
 }
 
-function loadChapterDraft() {
+// Khóa nháp theo từng truyện + từng chương (#82): tvc_draft_{storyId}_{chapterId || 'new'}
+function chapterDraftKey(storyId, chapterId) {
+  if (!storyId) return null;
+  return `tvc_draft_${storyId}_${chapterId || 'new'}`;
+}
+
+function normalizeDraftRecord(data, storyId, chapterId) {
+  if (!data || typeof data !== 'object') return null;
+  return {
+    storyId,
+    chapterId: chapterId || null,
+    number: String(data.chapter_number ?? data.number ?? ''),
+    title: normalizeUnicode(data.title || ''),
+    content: normalizeUnicode(data.content ?? ''),
+    savedAt: Number(data.savedAt ?? data.at) || 0,
+  };
+}
+
+function removeChapterDraft(storyId, chapterId) {
   try {
-    return JSON.parse(localStorage.getItem(CHAPTER_DRAFT_KEY)) || null;
-  } catch {
-    return null;
+    const key = chapterDraftKey(storyId, chapterId);
+    if (key) localStorage.removeItem(key);
+    // Dọn luôn bản nháp cũ theo khóa global (#38) nếu thuộc đúng truyện/chương này.
+    const legacy = JSON.parse(localStorage.getItem(CHAPTER_DRAFT_LEGACY_KEY) || 'null');
+    if (legacy && legacy.storyId === storyId && String(legacy.chapterId || '') === String(chapterId || '')) {
+      localStorage.removeItem(CHAPTER_DRAFT_LEGACY_KEY);
+    }
+  } catch (e) {
+    console.warn('[admin] Xóa nháp chương lỗi:', e);
   }
 }
 
+function loadChapterDraftFor(storyId, chapterId) {
+  const key = chapterDraftKey(storyId, chapterId);
+  if (!key) return null;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) return normalizeDraftRecord(JSON.parse(raw), storyId, chapterId);
+  } catch (e) {
+    console.warn('[admin] Đọc nháp chương lỗi:', e);
+    return null;
+  }
+  // Fallback khóa global cũ để nháp của các phiên trước (#38) không bị mất.
+  try {
+    const legacy = JSON.parse(localStorage.getItem(CHAPTER_DRAFT_LEGACY_KEY) || 'null');
+    if (legacy && legacy.storyId === storyId && String(legacy.chapterId || '') === String(chapterId || '')) {
+      return normalizeDraftRecord(legacy, storyId, chapterId);
+    }
+  } catch (e) {
+    console.warn('[admin] Đọc nháp chương cũ lỗi:', e);
+  }
+  return null;
+}
+
+function snapshotChapterFields() {
+  return {
+    storyId: els.chapterStoryId.value || state.currentStory?.id || null,
+    chapterId: els.chapterId.value || null,
+    number: String(els.chapterNumber.value || ''),
+    title: els.chapterTitle.value || '',
+    content: els.chapterContent.value || '',
+  };
+}
+
+function isChapterEditorDirty() {
+  if (!chapterEditorBaseline) return false;
+  const current = snapshotChapterFields();
+  return current.number !== chapterEditorBaseline.number
+    || current.title !== chapterEditorBaseline.title
+    || current.content !== chapterEditorBaseline.content;
+}
+
+function isPendingChapterDraft(draft, original, chapter) {
+  if (!draft) return false;
+  const changed = String(draft.number || '') !== String(original.number)
+    || normalizeUnicode(draft.title || '') !== original.title
+    || normalizeUnicode(draft.content || '') !== original.content;
+  if (!changed) return false;
+  const serverTime = Date.parse(chapter?.updated_at || chapter?.created_at || '') || 0;
+  return !draft.savedAt || draft.savedAt >= serverTime;
+}
+
+function saveChapterDraft() {
+  if (suppressDraftSave || !state.currentStory) return;
+  const storyId = els.chapterStoryId.value || state.currentStory.id;
+  const chapterId = els.chapterId.value || null;
+  const key = chapterDraftKey(storyId, chapterId);
+  if (!key) return;
+
+  // Đã gõ về đúng nội dung gốc (hoàn tác hết thay đổi): dọn nháp cũ, không báo đã lưu.
+  if (!isChapterEditorDirty()) {
+    removeChapterDraft(storyId, chapterId);
+    setDraftNote('');
+    return;
+  }
+
+  const payload = {
+    chapter_number: els.chapterNumber.value,
+    title: normalizeUnicode(els.chapterTitle.value),
+    content: normalizeUnicode(els.chapterContent.value),
+    savedAt: Date.now(),
+    storyId,
+    chapterId,
+  };
+  try {
+    localStorage.setItem(key, JSON.stringify(payload));
+    setDraftSavedNote(payload.savedAt);
+  } catch (e) {
+    console.warn('[admin] Lưu nháp chương lỗi:', e);
+  }
+}
+
+function scheduleDraftSave() {
+  if (suppressDraftSave) return;
+  // Người dùng đã bắt đầu sửa trên bản gốc: bản nháp chờ ở banner không còn
+  // là lựa chọn phù hợp nữa (autosave sắp ghi đè) — thu banner xuống.
+  if (pendingChapterDraft && isChapterEditorDirty()) hideChapterDraftBanner();
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(saveChapterDraft, 2000);
+}
+
+function flushChapterDraftSave() {
+  clearTimeout(draftTimer);
+  if (suppressDraftSave) return;
+  if (isChapterEditorDirty()) saveChapterDraft();
+}
+
 function clearChapterDraft() {
-  localStorage.removeItem(CHAPTER_DRAFT_KEY);
+  clearTimeout(draftTimer);
+  const storyId = els.chapterStoryId.value || state.currentStory?.id;
+  removeChapterDraft(storyId, els.chapterId.value || null);
+  pendingChapterDraft = null;
+  hideChapterDraftBanner();
   setDraftNote('');
+}
+
+function showChapterDraftBanner(draft) {
+  if (!els.chDraftBanner || !els.chDraftBannerText) return;
+  const time = formatDraftTime(draft.savedAt) || 'trước đó';
+  els.chDraftBannerText.textContent = `Phát hiện bản nháp tự động lúc ${time} — khôi phục để viết tiếp hoặc xóa để giữ bản đã lưu trên hệ thống.`;
+  els.chDraftBanner.classList.remove('hidden');
+}
+
+function hideChapterDraftBanner() {
+  els.chDraftBanner?.classList.add('hidden');
+}
+
+function applyChapterDraft(draft) {
+  if (!draft) return;
+  suppressDraftSave = true;
+  try {
+    els.chapterNumber.value = draft.number || els.chapterNumber.value;
+    els.chapterTitle.value = normalizeUnicode(draft.title || '');
+    els.chapterContent.value = normalizeUnicode(draft.content ?? '');
+    if (chatState.active) {
+      chatState.messages = parseChatContent(els.chapterContent.value);
+      chatState.speaker = chatState.characters[0]?.id || 'narrator';
+      renderChatSpeakers();
+      renderChatMessages();
+    }
+    updateEditorStats();
+    if (editorMode !== 'edit') renderChapterPreview();
+  } catch (e) {
+    console.warn('[admin] Khôi phục nháp chương lỗi:', e);
+    toast('Không khôi phục được bản nháp này.', 'error');
+    return;
+  } finally {
+    suppressDraftSave = false;
+  }
+  pendingChapterDraft = null;
+  hideChapterDraftBanner();
+  setDraftSavedNote(draft.savedAt || Date.now());
+  if (chatState.active) els.chatDraftInput?.focus();
+  else els.chapterContent.focus();
+  toast('Đã khôi phục bản nháp tự động.');
+}
+
+function deletePendingChapterDraft() {
+  const storyId = els.chapterStoryId.value || state.currentStory?.id;
+  removeChapterDraft(storyId, els.chapterId.value || null);
+  pendingChapterDraft = null;
+  hideChapterDraftBanner();
+  setDraftNote('');
+  toast('Đã xóa bản nháp tự lưu.');
+}
+
+// Chèn văn bản (đã chuẩn NFC) tại con trỏ hiện tại rồi trả focus — dùng cho
+// dán chữ (#82) và chèn chip sổ tay từ khóa. Bắn sự kiện input để các luồng
+// đếm từ / xem trước / lưu nháp dùng chung.
+function insertTextAtCursor(el, text) {
+  if (!el) return;
+  const insert = String(text ?? '').normalize('NFC');
+  const start = el.selectionStart ?? el.value.length;
+  const end = el.selectionEnd ?? start;
+  const newCursor = start + insert.length;
+  try {
+    if (typeof el.setRangeText === 'function') {
+      el.setRangeText(insert, start, end, 'end');
+    } else {
+      el.value = el.value.slice(0, start) + insert + el.value.slice(end);
+    }
+  } catch (e) {
+    console.warn('[admin] Chèn chữ tại con trỏ lỗi, thử cách thủ công:', e);
+    el.value = el.value.slice(0, start) + insert + el.value.slice(end);
+  }
+  try {
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: insert }));
+  } catch {
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  try {
+    el.focus();
+    el.setSelectionRange(newCursor, newCursor);
+  } catch { /* ô nhập không hỗ trợ đặt lại con trỏ */ }
+}
+
+// ------------------------- Sổ tay Nhân vật & Thuật ngữ (#82) -------------------------
+function storyGlossaryKey(storyId) {
+  if (!storyId) return null;
+  return `tvc_story_glossary_${storyId}`;
+}
+
+function loadStoryGlossary(storyId) {
+  const key = storyGlossaryKey(storyId);
+  if (!key) return [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((term) => normalizeUnicode(term).trim().replace(/\s+/g, ' ')).filter(Boolean);
+  } catch (e) {
+    console.warn('[admin] Đọc sổ tay từ khóa lỗi:', e);
+    return [];
+  }
+}
+
+function saveStoryGlossary() {
+  const storyId = state.currentStory?.id || els.chapterStoryId.value;
+  const key = storyGlossaryKey(storyId);
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(storyGlossary));
+  } catch (e) {
+    console.warn('[admin] Lưu sổ tay từ khóa lỗi:', e);
+  }
+}
+
+function renderGlossaryChips() {
+  const wrap = els.chGlossaryChips;
+  if (!wrap) return;
+  if (!storyGlossary.length) {
+    wrap.innerHTML = '<span class="text-xs text-stone-400">Chưa có từ khóa nào cho truyện này.</span>';
+    return;
+  }
+  wrap.innerHTML = storyGlossary.map((term, i) => `
+    <span class="inline-flex items-center overflow-hidden rounded-full border border-[#b85c48]/35 bg-[#b85c48]/[0.07] dark:border-[#b85c48]/40 dark:bg-[#b85c48]/10">
+      <button type="button" data-glossary-insert="${i}" title="Chèn “${escapeHtml(term)}” tại con trỏ"
+              class="max-w-[14rem] truncate px-2.5 py-1 text-xs font-semibold text-[#b85c48] transition hover:bg-[#b85c48]/15 dark:text-[#d1745f]">${escapeHtml(term)}</button>
+      <button type="button" data-glossary-remove="${i}" aria-label="Xóa từ khóa ${escapeHtml(term)}" title="Xóa từ khóa"
+              class="inline-flex h-6 w-6 shrink-0 items-center justify-center text-stone-400 transition hover:text-red-600">${svgIcon('x', 'h-3 w-3')}</button>
+    </span>`).join('');
+}
+
+function addGlossaryTerm(rawValue) {
+  const term = normalizeUnicode(rawValue ?? els.chGlossaryInput?.value ?? '').trim().replace(/\s+/g, ' ');
+  if (!term) {
+    toast('Nhập tên nhân vật hoặc thuật ngữ trước khi thêm.', 'error');
+    els.chGlossaryInput?.focus();
+    return false;
+  }
+  if (storyGlossary.some((item) => item.toLowerCase() === term.toLowerCase())) {
+    toast('Từ khóa này đã có trong sổ tay.', 'error');
+    els.chGlossaryInput?.select();
+    return false;
+  }
+  if (storyGlossary.length >= 100) {
+    toast('Sổ tay đã đủ 100 từ khóa — xóa bớt từ cũ trước khi thêm.', 'error');
+    return false;
+  }
+  storyGlossary.push(term);
+  saveStoryGlossary();
+  renderGlossaryChips();
+  if (els.chGlossaryInput) {
+    els.chGlossaryInput.value = '';
+    els.chGlossaryInput.focus();
+  }
+  return true;
+}
+
+function insertGlossaryTerm(term) {
+  if (chatState.active) {
+    toast('Sổ tay từ khóa chỉ chèn vào khung soạn chương chữ.', 'error');
+    return;
+  }
+  if (editorMode !== 'edit') setEditorMode('edit');
+  insertTextAtCursor(els.chapterContent, term);
+}
+
+function setGlossaryOpen(open) {
+  if (!els.chGlossaryBar) return;
+  els.chGlossaryBar.classList.toggle('hidden', !open);
+  els.chGlossaryBar.classList.toggle('flex', open);
+  els.chGlossaryToggle?.setAttribute('aria-expanded', String(open));
+  if (open) els.chGlossaryInput?.focus();
+}
+
+// ------------------------- Mục tiêu số từ của chương (#82) -------------------------
+function renderChapterGoalButtons() {
+  document.querySelectorAll('#ch-goal-bar [data-chapter-goal]').forEach((btn) => {
+    const active = Number(btn.dataset.chapterGoal) === chapterWordGoal;
+    btn.setAttribute('aria-pressed', String(active));
+    btn.className = `rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+      active
+        ? 'border-[#b85c48] bg-[#b85c48] text-white shadow-sm'
+        : 'border-stone-300 hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/10 dark:text-stone-300'}`;
+  });
+}
+
+function updateChapterGoal(words) {
+  if (!els.chGoalFill || !els.chGoalLabel) return;
+  const count = Number(words) || 0;
+  const pct = chapterWordGoal > 0 ? Math.min(100, Math.round((count / chapterWordGoal) * 100)) : 0;
+  const reached = count >= chapterWordGoal;
+  els.chGoalFill.style.width = `${pct}%`;
+  els.chGoalFill.className = `h-full transition-all duration-300 ${reached ? 'bg-[#f59e0b]' : 'bg-[#b85c48]'}`;
+  els.chGoalLabel.textContent = `${count.toLocaleString('vi-VN')} / ${chapterWordGoal.toLocaleString('vi-VN')} từ`;
 }
 
 // Số từ + thời gian đọc ước tính cập nhật theo thời gian thực
 function updateEditorStats() {
   const words = els.chapterContent.value.trim().split(/\s+/).filter(Boolean).length;
   els.chWordCount.textContent = `${words.toLocaleString('vi-VN')} từ`;
+  updateChapterGoal(words);
   if (!words) {
     els.chReadTime.textContent = '—';
   } else if (words < WORDS_PER_MINUTE) {
@@ -1588,6 +1925,22 @@ function normalizeFieldValue(el) {
 
 // Xem trước đúng định dạng trang đọc: **đậm** *nghiêng* __gạch chân__,
 // trích dẫn >, dải phân cảnh --- (renderContentHtml dùng chung với read.js).
+// Dán chữ vào tiêu đề/khung soạn: ép NFC ngay tại thời điểm dán và chèn tại
+// con trỏ (thay vì dán thô rồi mới sửa ở input sau) — hết vỡ dấu tổ hợp NFD (#82).
+function bindNfcPaste(el) {
+  if (!el || el.dataset.nfcPasteBound === '1') return;
+  el.dataset.nfcPasteBound = '1';
+  el.addEventListener('paste', (e) => {
+    const text = e.clipboardData?.getData('text/plain');
+    if (!text) return;
+    e.preventDefault();
+    insertTextAtCursor(el, text);
+    normalizeFieldValue(el);
+  });
+}
+bindNfcPaste(els.chapterTitle);
+bindNfcPaste(els.chapterContent);
+
 function renderChapterPreview() {
   const title = normalizeUnicode(els.chapterTitle.value).trim() || `Chương ${els.chapterNumber.value}`;
   els.chapterPreview.innerHTML = `
@@ -1649,13 +2002,16 @@ function setChatBuilderMode(isChat) {
   els.chatBuilder?.classList.toggle('hidden', !isChat);
   if (isChat) {
     [els.chapterContent, els.chapterPreview, els.chStarterBar, els.chFormatBar, els.chFindBar,
-     els.chNormalize, els.chFindToggle, els.chSplitToggle, els.chFocusToggle, els.chPreviewToggle]
+     els.chNormalize, els.chSplitDialogue, els.chGlossaryToggle, els.chGlossaryBar, els.chGoalBar,
+     els.chFindToggle, els.chSplitToggle, els.chFocusToggle, els.chPreviewToggle]
       .forEach((el) => el?.classList.add('hidden'));
     els.chEditorWrap?.classList.remove('ch-split');
   } else {
-    // Khôi phục đúng trạng thái soạn thường (setEditorMode lo phần edit/preview/split)
+    // Khôi phục đúng trạng thái soạn thường (setEditorMode lo phần edit/preview/split);
+    // thanh sổ tay từ khóa giữ trạng thái đóng mặc định mỗi lần mở modal (openChapterModal lo).
     [els.chStarterBar, els.chFormatBar, els.chFindBar,
-     els.chNormalize, els.chFindToggle, els.chFocusToggle]
+     els.chNormalize, els.chSplitDialogue, els.chGlossaryToggle, els.chGoalBar,
+     els.chFindToggle, els.chFocusToggle]
       .forEach((el) => el?.classList.remove('hidden'));
     setEditorMode(editorMode);
   }
@@ -1963,7 +2319,7 @@ async function handleCharacterAvatarFile(file) {
 }
 
 function addChatMessage() {
-  const text = els.chatDraftInput?.value.trim() || '';
+  const text = normalizeUnicode(els.chatDraftInput?.value || '').trim();
   if (!text) {
     els.chatDraftInput?.focus();
     return;
@@ -2008,6 +2364,8 @@ els.chatSpeakers?.addEventListener('click', (e) => {
   renderChatSpeakers();
   els.chatDraftInput?.focus();
 });
+els.chatDraftInput?.addEventListener('input', () => normalizeFieldValue(els.chatDraftInput));
+bindNfcPaste(els.chatDraftInput);
 els.chatDraftInput?.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); addChatMessage(); }
 });
@@ -2015,11 +2373,31 @@ els.chatAddMsg?.addEventListener('click', addChatMessage);
 els.chatMessagesList?.addEventListener('input', (e) => {
   const ta = e.target.closest('[data-chat-text]');
   if (!ta) return;
+  if (!e.isComposing) normalizeFieldValue(ta);
   const idx = Number(ta.dataset.chatText);
   if (chatState.messages[idx]) {
     chatState.messages[idx].text = ta.value;
     syncChatTextarea();
   }
+});
+els.chatMessagesList?.addEventListener('compositionend', (e) => {
+  const ta = e.target.closest('[data-chat-text]');
+  if (!ta) return;
+  normalizeFieldValue(ta);
+  const idx = Number(ta.dataset.chatText);
+  if (chatState.messages[idx]) {
+    chatState.messages[idx].text = ta.value;
+    syncChatTextarea();
+  }
+});
+els.chatMessagesList?.addEventListener('paste', (e) => {
+  const ta = e.target.closest('[data-chat-text]');
+  if (!ta) return;
+  const text = e.clipboardData?.getData('text/plain');
+  if (!text) return;
+  e.preventDefault();
+  insertTextAtCursor(ta, text);
+  normalizeFieldValue(ta);
 });
 els.chatMessagesList?.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-chat-act]');
@@ -2062,26 +2440,49 @@ async function openChapterModal(chapterId) {
   els.chapterId.value = chapter?.id || '';
   els.chapterStoryId.value = state.currentStory.id;
 
-  // Tự động khôi phục nháp (chỉ khi khớp truyện/chương đang soạn)
-  const draft = loadChapterDraft();
-  const draftMatches = draft
-    && draft.storyId === state.currentStory.id
-    && (chapter ? draft.chapterId === chapter.id : !draft.chapterId)
-    && (draft.content?.trim() || draft.title?.trim());
+  // Nạp bản gốc lên hệ thống (đã chuẩn NFC); nháp tự lưu mới hơn + khác bản
+  // gốc thì KHÔNG tự ghi đè — hiện banner để người dùng chọn Khôi phục/Xóa (#82).
+  suppressDraftSave = true;
+  try {
+    const original = {
+      number: chapter?.chapter_number ?? nextNumber,
+      title: normalizeUnicode(chapter?.title || ''),
+      content: normalizeUnicode(chapter?.content || ''),
+    };
+    els.chapterNumber.value = original.number;
+    els.chapterTitle.value = original.title;
+    els.chapterContent.value = original.content;
+    els.chapterFormError.classList.add('hidden');
 
-  els.chapterNumber.value = draftMatches && draft.number ? draft.number : (chapter?.chapter_number ?? nextNumber);
-  els.chapterTitle.value = normalizeUnicode(draftMatches ? (draft.title || chapter?.title || '') : (chapter?.title || ''));
-  els.chapterContent.value = normalizeUnicode(draftMatches ? (draft.content ?? chapter?.content ?? '') : (chapter?.content || ''));
-  els.chapterFormError.classList.add('hidden');
-  setDraftNote(draftMatches ? `Đã khôi phục nháp tự lưu — viết tiếp nhé!` : '');
+    storyGlossary = loadStoryGlossary(state.currentStory.id);
+    renderGlossaryChips();
+    setGlossaryOpen(false);
+    setDraftNote('');
+    hideChapterDraftBanner();
 
-  setEditorMode('edit');
-  // Truyện chat: ẩn khung soạn thường, hiện Chat Builder + tải dàn nhân vật
-  await initChatBuilder(chapter);
-  updateEditorStats();
-  openModal('chapter-modal');
-  if (chatState.active) els.chatDraftInput?.focus();
-  else els.chapterContent.focus();
+    const draft = loadChapterDraftFor(state.currentStory.id, chapter?.id || null);
+    pendingChapterDraft = null;
+    if (isPendingChapterDraft(draft, original, chapter)) {
+      pendingChapterDraft = draft;
+      showChapterDraftBanner(draft);
+    } else if (draft) {
+      // Nháp trùng nội dung gốc hoặc cũ hơn bản trên hệ thống: dọn silently.
+      removeChapterDraft(state.currentStory.id, chapter?.id || null);
+    }
+
+    setEditorMode('edit');
+    // Truyện chat: ẩn khung soạn thường, hiện Chat Builder + tải dàn nhân vật
+    await initChatBuilder(chapter);
+    // Baseline = trạng thái editor ngay sau khi nạp xong (với truyện chat là
+    // JSON đã serialize lại) để dirty-check không báo nhầm khi chưa gõ chữ nào.
+    chapterEditorBaseline = snapshotChapterFields();
+    updateEditorStats();
+    openModal('chapter-modal');
+    if (chatState.active) els.chatDraftInput?.focus();
+    else els.chapterContent.focus();
+  } finally {
+    suppressDraftSave = false;
+  }
 }
 
 // Ctrl+B / Ctrl+I / Ctrl+U: bọc ** / * / __ quanh vùng chọn; Tab = thụt lề
@@ -2125,8 +2526,27 @@ els.chapterNumber.addEventListener('input', scheduleDraftSave);
 els.chNormalize.addEventListener('click', () => {
   els.chapterContent.value = normalizeParagraphs(els.chapterContent.value);
   updateEditorStats();
+  if (editorMode !== 'edit') renderChapterPreview();
   scheduleDraftSave();
   toast('Đã chuẩn hóa văn bản: NFC + dấu câu + đoạn văn.');
+});
+
+els.chSplitDialogue?.addEventListener('click', () => {
+  if (chatState.active) {
+    toast('Tách đoạn thoại chỉ dùng cho khung soạn chương chữ.', 'error');
+    return;
+  }
+  const before = els.chapterContent.value;
+  const after = splitDialogueParagraphs(before);
+  if (after === before) {
+    toast('Không phát hiện câu thoại dính liền cần tách.');
+    return;
+  }
+  els.chapterContent.value = after;
+  updateEditorStats();
+  if (editorMode !== 'edit') renderChapterPreview();
+  scheduleDraftSave();
+  toast('Đã tách các câu thoại thành từng đoạn riêng.');
 });
 
 els.chPreviewToggle.addEventListener('click', () => {
@@ -2301,8 +2721,20 @@ function bindEditorToolbar() {
   }
 
   if (els.chNormalize) els.chNormalize.innerHTML = `${svgIcon('refresh', 'h-3.5 w-3.5')} Chuẩn hóa văn bản`;
+  if (els.chSplitDialogue) els.chSplitDialogue.innerHTML = `${svgIcon('scissors', 'h-3.5 w-3.5')} Tách đoạn thoại`;
+  if (els.chGlossaryToggle) els.chGlossaryToggle.innerHTML = `${svgIcon('tag', 'h-3.5 w-3.5')} Sổ tay từ khóa`;
+  if (els.chGlossaryAdd) els.chGlossaryAdd.innerHTML = `${svgIcon('plus', 'h-3.5 w-3.5')} Thêm`;
   if (els.chFindToggle) els.chFindToggle.innerHTML = `${svgIcon('repeat', 'h-3.5 w-3.5')} Tìm & Thay thế`;
   if (els.chSplitToggle) els.chSplitToggle.innerHTML = `${svgIcon('columns', 'h-3.5 w-3.5')} Chia đôi`;
+  const goalIcon = document.getElementById('ch-goal-icon');
+  if (goalIcon) goalIcon.innerHTML = svgIcon('flag', 'h-3.5 w-3.5');
+  const bannerIcon = document.getElementById('ch-draft-banner-icon');
+  if (bannerIcon) bannerIcon.innerHTML = svgIcon('history', 'h-4 w-4');
+  const restoreIcon = document.getElementById('ch-draft-restore-icon');
+  if (restoreIcon) restoreIcon.innerHTML = svgIcon('refresh', 'h-3.5 w-3.5');
+  const deleteIcon = document.getElementById('ch-draft-delete-icon');
+  if (deleteIcon) deleteIcon.innerHTML = svgIcon('trash', 'h-3.5 w-3.5');
+  renderChapterGoalButtons();
   updateFocusToggle();
 
   els.chFindToggle?.addEventListener('click', () => {
@@ -2320,6 +2752,60 @@ function bindEditorToolbar() {
   els.chReplaceAll?.addEventListener('click', replaceAllInChapter);
   els.chFocusToggle?.addEventListener('click', toggleFocusMode);
   document.addEventListener('fullscreenchange', updateFocusToggle);
+
+  // Sổ tay từ khóa (#82): Enter / nút Thêm để lưu term theo truyện; chip để
+  // chèn tại con trỏ, chip x để xóa khỏi sổ tay.
+  els.chGlossaryToggle?.addEventListener('click', () => {
+    setGlossaryOpen(!!els.chGlossaryBar?.classList.contains('hidden'));
+  });
+  els.chGlossaryAdd?.addEventListener('click', () => addGlossaryTerm());
+  els.chGlossaryInput?.addEventListener('input', () => normalizeFieldValue(els.chGlossaryInput));
+  els.chGlossaryInput?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    addGlossaryTerm();
+  });
+  els.chGlossaryBar?.addEventListener('click', (e) => {
+    const removeBtn = e.target.closest('[data-glossary-remove]');
+    if (removeBtn) {
+      const index = Number(removeBtn.dataset.glossaryRemove);
+      const [removed] = storyGlossary.splice(index, 1);
+      if (removed) {
+        saveStoryGlossary();
+        renderGlossaryChips();
+        toast(`Đã xóa “${removed}” khỏi sổ tay.`);
+      }
+      return;
+    }
+    const insertBtn = e.target.closest('[data-glossary-insert]');
+    if (insertBtn) {
+      const term = storyGlossary[Number(insertBtn.dataset.glossaryInsert)];
+      if (term) insertGlossaryTerm(term);
+    }
+  });
+
+  // Mục tiêu số từ (#82): chọn mốc -> lưu lựa chọn, thanh tiến độ cập nhật ngay.
+  els.chGoalBar?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-chapter-goal]');
+    if (!btn) return;
+    const goal = Number(btn.dataset.chapterGoal);
+    if (!CHAPTER_GOAL_OPTIONS.includes(goal)) return;
+    chapterWordGoal = goal;
+    try {
+      localStorage.setItem(CHAPTER_GOAL_KEY, String(goal));
+    } catch (err) {
+      console.warn('[admin] Lưu mục tiêu số từ lỗi:', err);
+    }
+    renderChapterGoalButtons();
+    updateEditorStats();
+  });
+
+  // Banner nháp tự động (#82)
+  els.chDraftRestore?.addEventListener('click', () => {
+    if (pendingChapterDraft) applyChapterDraft(pendingChapterDraft);
+  });
+  els.chDraftDelete?.addEventListener('click', deletePendingChapterDraft);
+
   setEditorMode('edit');
 }
 
@@ -2369,8 +2855,12 @@ els.chapterBack.addEventListener('click', () => {
   state.chapters = [];
 });
 
+let chapterSaveBusy = false;
 els.chapterForm.addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (chapterSaveBusy) return;
+  chapterSaveBusy = true;
+  try {
   const id = els.chapterId.value;
   const fields = {
     chapter_number: els.chapterNumber.value,
@@ -2411,9 +2901,75 @@ els.chapterForm.addEventListener('submit', async (e) => {
   closeModal('chapter-modal');
   toast(id ? 'Đã cập nhật chương.' : 'Đã thêm chương.');
   await loadChapters();
+  } finally {
+    chapterSaveBusy = false;
+  }
 });
 
-els.chapterCancel.addEventListener('click', () => closeModal('chapter-modal'));
+// Xác nhận bằng modal dùng chung nhưng đổi nhãn nút OK sang "Đóng" tạm thời
+// (confirmAction mặc định để nút đỏ "Xóa" cho các thao tác xóa khác).
+async function confirmChapterClose(message) {
+  const okBtn = document.getElementById('confirm-ok');
+  const oldText = okBtn?.textContent || 'Xóa';
+  const oldClass = okBtn?.className || '';
+  if (okBtn) {
+    okBtn.textContent = 'Đóng';
+    okBtn.className = 'rounded-lg bg-[#b85c48] px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-[#a04f3d]';
+  }
+  try {
+    return await confirmAction(message);
+  } finally {
+    if (okBtn) {
+      okBtn.textContent = oldText;
+      okBtn.className = oldClass;
+    }
+  }
+}
+
+// Đóng Phòng Sáng Tác: còn thay đổi chưa lưu lên hệ thống thì lưu nháp cục bộ
+// ngay rồi hỏi xác nhận trước khi đóng (#82).
+async function requestCloseChapterEditor() {
+  if (!els.chapterModal || els.chapterModal.classList.contains('hidden')) return;
+  flushChapterDraftSave();
+  if (!isChapterEditorDirty()) {
+    pendingChapterDraft = null;
+    closeModal('chapter-modal');
+    return;
+  }
+  const ok = await confirmChapterClose(
+    'Bạn có thay đổi chưa lưu lên hệ thống. Bản nháp đã được lưu trên thiết bị này và sẽ hiện lại khi mở chương. Đóng mà không lưu lên hệ thống?',
+  );
+  if (ok) closeModal('chapter-modal');
+}
+
+// Phím tắt trong Phòng Sáng Tác (#82):
+// - Ctrl+S (Win/Linux) / Cmd+S (macOS): chặn Save Page mặc định, lưu chương trực tiếp.
+// - Escape: đóng modal (hỏi xác nhận nếu còn thay đổi chưa lưu); đang mở sổ
+//   tay từ khóa thì đóng sổ tay trước; đang toàn màn hình thì để trình duyệt
+//   tự thoát fullscreen.
+document.addEventListener('keydown', async (e) => {
+  if (!els.chapterModal || els.chapterModal.classList.contains('hidden')) return;
+  const confirmOpen = els.confirmModal && !els.confirmModal.classList.contains('hidden');
+  if (confirmOpen) return;
+
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    if (chapterSaveBusy) return;
+    els.chapterForm.requestSubmit();
+    return;
+  }
+
+  if (e.key !== 'Escape') return;
+  if (els.chGlossaryBar && !els.chGlossaryBar.classList.contains('hidden') && els.chGlossaryBar.contains(document.activeElement)) {
+    setGlossaryOpen(false);
+    return;
+  }
+  if (document.fullscreenElement) return;
+  e.preventDefault();
+  await requestCloseChapterEditor();
+});
+
+els.chapterCancel.addEventListener('click', () => { requestCloseChapterEditor(); });
 
 els.chapterList.addEventListener('click', async (e) => {
   const editBtn = e.target.closest('button[data-edit-chapter]');

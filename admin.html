@@ -524,6 +524,10 @@
         <div class="flex flex-wrap items-center gap-2">
           <button id="ch-normalize" type="button"
                   class="inline-flex items-center gap-1.5 rounded-full border border-stone-300 px-3 py-1.5 text-xs font-medium transition hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5" title="NFC + dấu ngoặc kép/dấu … + khoảng trắng + đoạn văn chuẩn">Chuẩn hóa văn bản</button>
+          <button id="ch-split-dialogue" type="button"
+                  class="inline-flex items-center gap-1.5 rounded-full border border-stone-300 px-3 py-1.5 text-xs font-medium transition hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5" title="Tách các câu thoại dính liền thành từng đoạn riêng">Tách đoạn thoại</button>
+          <button id="ch-glossary-toggle" type="button" aria-expanded="false" aria-controls="ch-glossary-bar"
+                  class="inline-flex items-center gap-1.5 rounded-full border border-stone-300 px-3 py-1.5 text-xs font-medium transition hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5" title="Sổ tay nhân vật & thuật ngữ chèn nhanh theo truyện">Sổ tay từ khóa</button>
           <button id="ch-find-toggle" type="button"
                   class="inline-flex items-center gap-1.5 rounded-full border border-stone-300 px-3 py-1.5 text-xs font-medium transition hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5" title="Tìm & thay thế hàng loạt trong chương">Tìm &amp; Thay thế</button>
           <button id="ch-split-toggle" type="button"
@@ -548,6 +552,47 @@
           <span id="ch-find-count" class="text-xs text-stone-400"></span>
           <button id="ch-find-close" type="button"
                   class="rounded-full border border-stone-300 px-3 py-1.5 text-xs font-medium transition hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">Đóng</button>
+        </div>
+        <div id="ch-glossary-bar" class="hidden w-full flex-wrap items-center gap-2 rounded-xl border border-stone-200 bg-white px-3 py-2 dark:border-white/10 dark:bg-[#1c1c1c]">
+          <label class="sr-only" for="ch-glossary-input">Từ khóa mới</label>
+          <input id="ch-glossary-input" type="text" maxlength="80" placeholder="Tên nhân vật / thuật ngữ... (Enter để thêm)"
+                 class="min-w-[12rem] flex-1 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-sm text-stone-800 transition placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100" />
+          <button id="ch-glossary-add" type="button"
+                  class="inline-flex items-center gap-1 rounded-full bg-[#b85c48] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">Thêm</button>
+          <div id="ch-glossary-chips" class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5"></div>
+          <p class="w-full text-[11px] text-stone-400">Bấm chip để chèn tại con trỏ trong khung viết; bấm dấu x trên chip để xóa khỏi sổ tay.</p>
+        </div>
+        <div id="ch-goal-bar" class="flex w-full flex-wrap items-center gap-2" aria-label="Mục tiêu số từ của chương">
+          <span class="flex items-center gap-1.5 text-xs font-medium text-stone-500 dark:text-stone-400">
+            <span id="ch-goal-icon" class="inline-flex text-[#f59e0b]"></span>
+            Mục tiêu chương
+          </span>
+          <div class="h-2 min-w-[7rem] flex-1 overflow-hidden rounded-full bg-stone-200 dark:bg-white/10">
+            <div id="ch-goal-fill" class="h-full bg-[#b85c48] transition-all duration-300" style="width:0%"></div>
+          </div>
+          <span id="ch-goal-label" class="whitespace-nowrap text-xs font-medium text-stone-600 dark:text-stone-300">0 / 2.000 từ</span>
+          <div class="flex flex-wrap items-center gap-1" role="group" aria-label="Chọn mốc mục tiêu số từ">
+            <button type="button" data-chapter-goal="1000" class="rounded-full border border-stone-300 px-2.5 py-1 text-[11px] font-medium transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/10 dark:text-stone-300">1.000</button>
+            <button type="button" data-chapter-goal="1500" class="rounded-full border border-stone-300 px-2.5 py-1 text-[11px] font-medium transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/10 dark:text-stone-300">1.500</button>
+            <button type="button" data-chapter-goal="2000" class="rounded-full border border-stone-300 px-2.5 py-1 text-[11px] font-medium transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/10 dark:text-stone-300">2.000</button>
+            <button type="button" data-chapter-goal="3000" class="rounded-full border border-stone-300 px-2.5 py-1 text-[11px] font-medium transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/10 dark:text-stone-300">3.000</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Banner khôi phục nháp tự động (#82) — hiện khi có nháp mới hơn bản trên hệ thống -->
+      <div id="ch-draft-banner" class="hidden shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2.5 dark:border-amber-400/30 dark:bg-amber-950/30">
+        <div class="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-2">
+          <span id="ch-draft-banner-icon" class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#f59e0b] text-white shadow-sm"></span>
+          <p id="ch-draft-banner-text" class="min-w-0 flex-1 text-sm text-amber-800 dark:text-amber-200"></p>
+          <button type="button" id="ch-draft-restore"
+                  class="inline-flex items-center gap-1.5 rounded-full bg-[#b85c48] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">
+            <span id="ch-draft-restore-icon" class="inline-flex"></span>Khôi phục
+          </button>
+          <button type="button" id="ch-draft-delete"
+                  class="inline-flex items-center gap-1.5 rounded-full border border-amber-300 px-3 py-1.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-400/40 dark:text-amber-200 dark:hover:bg-amber-950/60">
+            <span id="ch-draft-delete-icon" class="inline-flex"></span>Xóa nháp
+          </button>
         </div>
       </div>
 
