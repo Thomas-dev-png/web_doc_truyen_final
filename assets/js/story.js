@@ -48,16 +48,18 @@ const storyData = { story: null, chapters: [], firstChapterId: null, chapterSort
 let storyTopRank = null;
 let topAuthorRanks = new Map();
 
-// Class cho tên hiển thị ở bình luận/đánh giá (#85): OWNER dùng ánh kim
-// shimmer sẵn có trong story.html, PHÓ ADMIN dùng .tvc-vice-name (story.html),
-// tác giả Top dùng hào quang gradient của utils, còn lại giữ màu gốc.
+// Class cho tên hiển thị ở bình luận/đánh giá (#85): màu tên Tàng Bảo Các
+// (#113) đứng trước hết; kế đến OWNER dùng ánh kim shimmer sẵn có trong
+// story.html, PHÓ ADMIN dùng .tvc-vice-name (story.html), tác giả Top dùng
+// hào quang gradient của utils, còn lại giữ màu gốc.
 function storyNameClass(profile, topRank, fallbackCls) {
+  // Màu tên Tàng Bảo Các (#113): thắng cả gradient danh tính admin lẫn
+  // hào quang Top — chỉ khi tháo màu tên mới rơi về đặc quyền như cũ.
+  const nameColorCls = equippedNameColorClass(profile);
+  if (nameColorCls) return `${nameColorCls} font-extrabold`;
   const tier = adminTierOf(profile);
   if (tier === 'owner') return 'tvc-admin-name';
   if (tier === 'vice_admin') return 'tvc-vice-name';
-  // Màu tên Tàng Bảo Các (#100): thắng hào quang Top thường, thua gradient danh tính admin.
-  const nameColorCls = equippedNameColorClass(profile);
-  if (nameColorCls) return `${nameColorCls} font-extrabold`;
   return glowNameClass(profile, topRank) || fallbackCls;
 }
 
@@ -751,15 +753,15 @@ function renderComments() {
         const isAdmin = prof?.role === 'admin';
         const tier = adminTierOf(prof);
         const topRank = topAuthorRanks.get(c.user_id) || null;
-        const skinCls = commentSkinClass(prof); // Khung thẻ bình luận (#100) — chỉ áp lên thẻ thường
-        const cardCls = tier === 'owner'
-          ? 'tvc-admin-card rounded-2xl p-4 shadow-sm'
-          : tier === 'vice_admin'
-            ? 'tvc-vice-card rounded-2xl p-4 shadow-sm'
-            : topRank
-              ? `rounded-2xl border bg-white p-4 dark:border-white/10 dark:bg-[#1c1c1c] ${topAuthorStyle(topRank).card}`
-              : skinCls
-                ? `rounded-2xl p-4 shadow-sm ${skinCls}`
+        const skinCls = commentSkinClass(prof); // Khung thẻ bình luận (#100) — theo #113 thắng khung đặc quyền khi đang trang bị
+        const cardCls = skinCls
+          ? `rounded-2xl p-4 shadow-sm ${skinCls}`
+          : tier === 'owner'
+            ? 'tvc-admin-card rounded-2xl p-4 shadow-sm'
+            : tier === 'vice_admin'
+              ? 'tvc-vice-card rounded-2xl p-4 shadow-sm'
+              : topRank
+                ? `rounded-2xl border bg-white p-4 dark:border-white/10 dark:bg-[#1c1c1c] ${topAuthorStyle(topRank).card}`
                 : 'rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]';
         // #81: bình luận theo chương -> badge "Chương N" cạnh tên người
         // bình luận, bấm vào mở thẳng chương đó. fetchComments() đã join
