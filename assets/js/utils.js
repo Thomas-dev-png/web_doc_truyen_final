@@ -108,7 +108,7 @@ export function adminBadgeHtml(profile, opts = {}) {
   const tier = adminTierOf(profile);
   if (!tier) return '';
   const small = opts.size === 'sm';
-  const pad = small ? 'px-1.5 py-px text-[9px]' : 'px-2 py-0.5 text-[10px]';
+  const pad = small ? 'px-1.5 py-0.5 text-[10px] sm:text-[11px] whitespace-nowrap' : 'px-2 py-0.5 text-[11px] whitespace-nowrap';
   const iconCls = small ? 'h-2.5 w-2.5' : 'h-3 w-3';
   if (tier === 'owner') {
     return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] ${pad} font-extrabold uppercase tracking-wide text-[#251300] shadow-[0_0_12px_rgba(245,158,11,0.45)] ring-1 ring-amber-200/80">${svgIcon('crown', iconCls)} OWNER</span>`;
@@ -121,7 +121,7 @@ export function topAuthorBadgeHtml(rank, opts = {}) {
   const style = topAuthorStyle(rank);
   if (!style) return '';
   const small = opts.size === 'sm';
-  const pad = small ? 'px-1.5 py-px text-[9px]' : 'px-2 py-0.5 text-[10px]';
+  const pad = small ? 'px-1.5 py-0.5 text-[10px] sm:text-[11px] whitespace-nowrap' : 'px-2 py-0.5 text-[11px] whitespace-nowrap';
   const iconCls = small ? 'h-2.5 w-2.5' : 'h-3 w-3';
   return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full ${style.badge} ${pad} font-extrabold uppercase tracking-wide">${svgIcon('crown', iconCls)} Top ${Number(rank)}</span>`;
 }
@@ -169,7 +169,7 @@ export function readerLevelOf(totalExp) {
 export function levelBadgeHtml(profile, { size = 'md' } = {}) {
   if (!profile || !('total_exp' in profile)) return '';
   const lv = readerLevelOf(profile.total_exp);
-  const pad = size === 'sm' ? 'px-1.5 py-px text-[9px]' : 'px-2 py-0.5 text-[10px]';
+  const pad = size === 'sm' ? 'px-1.5 py-0.5 text-[10px] sm:text-[11px] whitespace-nowrap' : 'px-2 py-0.5 text-[11px] whitespace-nowrap';
   const iconCls = size === 'sm' ? 'h-2.5 w-2.5' : 'h-3 w-3';
   return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full border ${lv.chip} ${pad} font-bold uppercase tracking-wide" title="Cảnh giới: ${lv.label}">${svgIcon('gem', iconCls)} ${lv.label}</span>`;
 }
@@ -225,7 +225,7 @@ export function spiritItemOf(itemId) {
 export function equippedTitleBadgeHtml(profile, { size = 'md' } = {}) {
   const item = spiritItemOf(profile?.equipped_title);
   if (!item || item.slot !== 'title') return '';
-  const pad = size === 'sm' ? 'px-1.5 py-px text-[9px]' : 'px-2 py-0.5 text-[10px]';
+  const pad = size === 'sm' ? 'px-1.5 py-0.5 text-[10px] sm:text-[11px] whitespace-nowrap' : 'px-2 py-0.5 text-[11px] whitespace-nowrap';
   const iconCls = size === 'sm' ? 'h-2.5 w-2.5' : 'h-3 w-3';
   return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full border ${item.chip} ${pad} font-bold uppercase tracking-wide" title="Danh hiệu: ${item.name}">${svgIcon('sparkles', iconCls)} ${item.name}</span>`;
 }
