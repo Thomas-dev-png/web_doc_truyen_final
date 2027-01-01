@@ -174,7 +174,7 @@ function coverHtml(story) {
   // placeholder (ảnh lỗi -> onerror ẩn ảnh để lộ fallback).
   return `
     ${fallback}
-    <img src="${escapeHtml(story.cover_url)}" alt="${escapeHtml(story.title)}"
+    <img src="${escapeHtml(story.cover_url)}" alt="${escapeHtml(story.title)}" fetchpriority="high" decoding="async"
          class="absolute inset-0 h-full w-full object-cover"
          onerror="this.classList.add('hidden');" />${badgesHtml}`;
 }

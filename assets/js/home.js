@@ -95,7 +95,7 @@ function coverHtml(story, showBadge = true) {
       ${svgIcon('book', 'h-6 w-6 opacity-50')}
     </div>`;
   const img = story.cover_url
-    ? `<img src="${escapeHtml(story.cover_url)}" alt="${escapeHtml(story.title)}" loading="lazy"
+    ? `<img src="${escapeHtml(story.cover_url)}" alt="${escapeHtml(story.title)}" loading="lazy" decoding="async"
            class="absolute inset-0 block h-full w-full object-cover transition duration-300 group-hover:scale-105"
            onerror="this.classList.add('hidden');" />`
     : '';
@@ -231,7 +231,7 @@ function renderClearButton() {
 function shelfCard({ href, title, coverUrl, authorName, genre, sub, primaryLabel, unfollowId }) {
   const initial = escapeHtml((title || 'T').trim().charAt(0).toUpperCase() || 'T');
   const cover = coverUrl
-    ? `<img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(title)}" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.classList.add('hidden');" />`
+    ? `<img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(title)}" loading="lazy" decoding="async" class="absolute inset-0 h-full w-full object-cover" onerror="this.classList.add('hidden');" />`
     : '';
   return `
     <article class="flex items-center gap-3 rounded-xl border border-stone-200 bg-white p-2.5 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
@@ -518,7 +518,7 @@ function renderNewStrip(items) {
           const initial = escapeHtml((s.title || 'T').trim().charAt(0).toUpperCase() || 'T');
           const miniCover = `
             <span class="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-stone-100 to-stone-200 font-serif text-lg font-bold text-stone-400 dark:from-white/10 dark:to-white/5">${initial}</span>
-            ${s.cover_url ? `<img src="${escapeHtml(s.cover_url)}" alt="" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.classList.add('hidden')" />` : ''}`;
+            ${s.cover_url ? `<img src="${escapeHtml(s.cover_url)}" alt="" loading="lazy" decoding="async" class="absolute inset-0 h-full w-full object-cover" onerror="this.classList.add('hidden')" />` : ''}`;
           const latestText = lc
             ? `Chương ${lc.chapter_number}${lc.title?.trim() ? ` · ${escapeHtml(lc.title.trim())}` : ''}`
             : 'Mới đăng truyện';
@@ -584,7 +584,7 @@ function renderFeaturedStrip(items) {
           const initial = escapeHtml((s.title || 'T').trim().charAt(0).toUpperCase() || 'T');
           const miniCover = `
             <span class="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-stone-100 to-stone-200 font-serif text-lg font-bold text-stone-400 dark:from-white/10 dark:to-white/5">${initial}</span>
-            ${s.cover_url ? `<img src="${escapeHtml(s.cover_url)}" alt="" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.classList.add('hidden')" />` : ''}`;
+            ${s.cover_url ? `<img src="${escapeHtml(s.cover_url)}" alt="" loading="lazy" decoding="async" class="absolute inset-0 h-full w-full object-cover" onerror="this.classList.add('hidden')" />` : ''}`;
           return `
           <a href="${storyUrl(s.id)}" class="group flex items-center gap-3 rounded-xl border border-stone-200 bg-white p-2.5 shadow-sm transition hover:shadow-md dark:border-white/10 dark:bg-[#1c1c1c]">
             <span class="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">${miniCover}</span>

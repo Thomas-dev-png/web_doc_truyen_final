@@ -414,6 +414,14 @@ html.dark .tvc-skin-ngan-ha p[class*="text-stone-400"] {
   color: #c4b5fd;
 }
 
+/* Chữ phụ (dòng thời gian) trên nền sáng của khung thẻ (#111):
+   stone-400 mặc định chìm trên các nền màu nhạt ở Light Mode nên ép
+   tông đậm tương ứng từng skin; Dark Mode vẫn do quy tắc html.dark. */
+.tvc-skin-co-dien p[class*="text-stone-400"] { color: #92400e; }
+.tvc-skin-dem-sao p[class*="text-stone-400"] { color: #0369a1; }
+.tvc-skin-chu-sa p[class*="text-stone-400"] { color: #9a3412; }
+.tvc-skin-ngan-ha p[class*="text-stone-400"] { color: #7e22ce; }
+
 html.dark .tvc-skin-ngan-ha a {
   color: #bae6fd;
 }

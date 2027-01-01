@@ -202,9 +202,12 @@ export function avatarHtml(profile, fallbackEmail = '', opts = {}) {
       ? ' ring-2 ring-amber-400 shadow-[0_0_14px_rgba(245,158,11,0.35)]'
       : (opts.ring ? ' ring-1 ring-white/15' : ''));
   const shopFrame = equippedShopFrameItem(profile, opts.topRank);
-  const inner = url
-    ? `<img src="${escapeHtml(url)}" alt="${escapeHtml(name)}" class="absolute inset-0 h-full w-full rounded-full object-cover" />`
-    : `<span class="absolute inset-0 flex items-center justify-center rounded-full bg-gradient-to-br from-[#b85c48] to-[#f59e0b] font-semibold text-white">${initial}</span>`;
+  // Chữ cái đầu luôn nằm sau ảnh (#111): ảnh lỗi/tải chậm tự gỡ để lộ
+  // fallback, không bao giờ hiện icon ảnh vỡ.
+  const initialSpan = `<span class="absolute inset-0 flex items-center justify-center rounded-full bg-gradient-to-br from-[#b85c48] to-[#f59e0b] font-semibold text-white">${initial}</span>`;
+  const inner = initialSpan + (url
+    ? `<img src="${escapeHtml(url)}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" onerror="this.remove()" class="absolute inset-0 h-full w-full rounded-full object-cover" />`
+    : '');
   return `<span class="relative inline-flex ${size} shrink-0 rounded-full${ringCls}">${inner}${shopFrame ? frameOverlayHtml(shopFrame.id) : ''}</span>`;
 }
 

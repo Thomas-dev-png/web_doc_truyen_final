@@ -474,7 +474,7 @@
           <span class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Ảnh bìa</span>
           <div class="flex items-start gap-3">
             <div class="h-32 w-24 shrink-0 overflow-hidden rounded-lg border border-stone-300 bg-stone-100 dark:border-stone-600 dark:bg-stone-800">
-              <img id="cover-preview" alt="Xem trước ảnh bìa" class="hidden h-full w-full object-cover" />
+              <img id="cover-preview" alt="Xem trước ảnh bìa" loading="lazy" decoding="async" onerror="this.classList.add('hidden')" class="hidden h-full w-full object-cover" />
               <div id="cover-preview-empty" class="flex h-full items-center justify-center px-2 text-center text-xs text-stone-400">Chưa có ảnh</div>
             </div>
             <div class="min-w-0 flex-1 space-y-2">

@@ -115,7 +115,7 @@ function bannerHtml(profile) {
       <div class="grid w-full grid-cols-2 items-center gap-2.5 sm:flex md:w-auto">
         <p class="flex items-baseline justify-center gap-1.5 rounded-2xl border border-[#f59e0b]/50 bg-[#f59e0b]/10 px-4 py-2">
           <span class="text-[#f59e0b]">${svgIcon('gem', 'h-4 w-4 translate-y-0.5')}</span>
-          <span class="text-xl font-extrabold text-[#f59e0b]" ${balance != null ? `data-stones-balance="${balance}"` : ''}>${balance != null ? balance.toLocaleString('vi-VN') : '—'}</span>
+          <span class="text-xl font-extrabold text-amber-700 dark:text-[#f59e0b]" ${balance != null ? `data-stones-balance="${balance}"` : ''}>${balance != null ? balance.toLocaleString('vi-VN') : '—'}</span>
           <span class="text-xs font-medium text-stone-400">Linh Thạch</span>
         </p>
         ${guest
