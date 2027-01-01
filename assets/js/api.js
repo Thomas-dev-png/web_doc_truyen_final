@@ -1436,6 +1436,165 @@ export async function fetchAuthorStats(authorId) {
 // RLS: ai cũng đọc; đã đăng nhập mới viết (user_id = auth.uid());
 // xóa: chủ bình luận hoặc admin.
 // ============================================================
+// ============================================================
+// THÀNH TÍCH SÁNG TÁC NÂNG CAO (#110) — sql/author_analytics.sql:
+// RPC get_author_analytics(p_author_id) trả JSONB { total_stones,
+// total_gifts, total_chapter_likes, stories[], recent_gifts[] }.
+// DB cũ chưa có RPC/bảng đồng bộ -> tự tính dự phòng từ stories +
+// chapters + chapter_likes + story_gifts hiện có; luôn trả analytics
+// hợp lệ (kể cả rỗng) để Bảng Thành tích không bao giờ trắng trang.
+// ============================================================
+
+const EMPTY_AUTHOR_ANALYTICS = {
+  total_stones: 0, total_gifts: 0, total_chapter_likes: 0, stories: [], recent_gifts: [],
+};
+
+function normalizeAuthorAnalytics(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const stories = Array.isArray(raw.stories) ? raw.stories : [];
+  const recent = Array.isArray(raw.recent_gifts) ? raw.recent_gifts : [];
+  return {
+    total_stones: Number(raw.total_stones) || 0,
+    total_gifts: Number(raw.total_gifts) || 0,
+    total_chapter_likes: Number(raw.total_chapter_likes) || 0,
+    stories: stories.map((s) => ({
+      story_id: s.story_id ?? s.id ?? '',
+      title: s.title || 'Chưa đặt tên',
+      cover_url: s.cover_url || '',
+      status: s.status || '',
+      views: Number(s.views) || 0,
+      chapters_count: Number(s.chapters_count) || 0,
+      chapter_likes: Number(s.chapter_likes) || 0,
+      stones_received: Number(s.stones_received) || 0,
+      gifts_count: Number(s.gifts_count) || 0,
+    })),
+    recent_gifts: recent.map((g) => ({
+      id: g.id ?? '',
+      amount: Number(g.amount) || 0,
+      message: g.message || '',
+      created_at: g.created_at || '',
+      story_title: g.story_title || '',
+      sender_name: g.sender_name || 'Độc giả',
+    })),
+  };
+}
+
+async function computeAuthorAnalyticsFallback(authorId) {
+  const { stories } = await fetchStoriesByAuthorId(authorId);
+  const list = (stories ?? []).map((s) => ({
+    story_id: s.id,
+    title: s.title || 'Chưa đặt tên',
+    cover_url: s.cover_url || '',
+    status: s.status || '',
+    views: Number(s.views) || 0,
+    chapters_count: 0,
+    chapter_likes: 0,
+    stones_received: 0,
+    gifts_count: 0,
+  }));
+  if (!list.length) return { ...EMPTY_AUTHOR_ANALYTICS };
+
+  // Số chương + lượt thích chương (đếm dòng chapter_likes như #81).
+  try {
+    const ids = list.map((s) => s.story_id);
+    const [chaptersRes, likesRes] = await Promise.all([
+      withTimeout(supabase.from('chapters').select('id, story_id').in('story_id', ids), 'Đếm chương theo truyện'),
+      withTimeout(supabase.from('chapter_likes').select('chapter_id').limit(10000), 'Đếm lượt thích chương'),
+    ]);
+    const chapterStory = new Map();
+    for (const ch of chaptersRes.data ?? []) {
+      chapterStory.set(ch.id, ch.story_id);
+      const row = list.find((s) => s.story_id === ch.story_id);
+      if (row) row.chapters_count += 1;
+    }
+    if (!likesRes.error) {
+      for (const like of likesRes.data ?? []) {
+        const row = list.find((s) => s.story_id === chapterStory.get(like.chapter_id));
+        if (row) row.chapter_likes += 1;
+      }
+    } else {
+      console.warn('[api] computeAuthorAnalyticsFallback: đếm chapter_likes lỗi:', likesRes.error.message || likesRes.error);
+    }
+  } catch (e) {
+    console.warn('[api] computeAuthorAnalyticsFallback: đếm chương/lượt thích lỗi:', e);
+  }
+
+  // Linh Thạch nhận theo từng truyện + dòng chảy tri ân gần nhất.
+  const allGifts = [];
+  const senderIds = new Set();
+  for (const row of list.slice(0, 30)) {
+    try {
+      const { gifts } = await fetchStoryGifts(row.story_id, 50);
+      for (const g of gifts ?? []) {
+        row.stones_received += Number(g.amount) || 0;
+        row.gifts_count += 1;
+        if (g.sender_id) senderIds.add(g.sender_id);
+        allGifts.push({
+          id: g.id ?? '',
+          amount: Number(g.amount) || 0,
+          message: g.message || '',
+          created_at: g.created_at || '',
+          story_title: row.title,
+          sender_name: 'Độc giả',
+          _senderId: g.sender_id || '',
+        });
+      }
+    } catch (e) {
+      console.warn('[api] computeAuthorAnalyticsFallback: tải quà truyện lỗi:', e);
+    }
+  }
+
+  let senderNames = new Map();
+  if (senderIds.size) {
+    try {
+      ({ map: senderNames } = await fetchProfilesByIds([...senderIds]));
+    } catch (e) {
+      console.warn('[api] computeAuthorAnalyticsFallback: tên người tặng lỗi:', e);
+    }
+  }
+  const recent = allGifts
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+    .slice(0, 5)
+    .map((g) => ({
+      id: g.id,
+      amount: g.amount,
+      message: g.message,
+      created_at: g.created_at,
+      story_title: g.story_title,
+      sender_name: senderNames.get(g._senderId)?.display_name || 'Độc giả',
+    }));
+
+  list.sort((a, b) => (b.stones_received - a.stones_received) || (b.chapter_likes - a.chapter_likes) || (b.views - a.views));
+  return {
+    total_stones: list.reduce((sum, s) => sum + s.stones_received, 0),
+    total_gifts: list.reduce((sum, s) => sum + s.gifts_count, 0),
+    total_chapter_likes: list.reduce((sum, s) => sum + s.chapter_likes, 0),
+    stories: list,
+    recent_gifts: recent,
+  };
+}
+
+export async function fetchAuthorAnalytics(authorId = null) {
+  if (!authorId) return { analytics: { ...EMPTY_AUTHOR_ANALYTICS }, error: null };
+  try {
+    const { data, error } = await withTimeout(
+      supabase.rpc('get_author_analytics', { p_author_id: authorId || null }),
+      'Tải thành tích sáng tác nâng cao',
+    );
+    const normalized = !error ? normalizeAuthorAnalytics(data) : null;
+    if (normalized) return { analytics: normalized, error: null };
+    console.warn('[api] RPC get_author_analytics chưa khả dụng, tự tính dự phòng:', error?.message || 'dữ liệu rỗng');
+  } catch (e) {
+    console.warn('[api] fetchAuthorAnalytics lỗi RPC, tự tính dự phòng:', e);
+  }
+  try {
+    return { analytics: await computeAuthorAnalyticsFallback(authorId), error: null };
+  } catch (e) {
+    console.warn('[api] computeAuthorAnalyticsFallback thất bại, trả số liệu rỗng:', e);
+    return { analytics: { ...EMPTY_AUTHOR_ANALYTICS }, error: null };
+  }
+}
+
 export async function fetchComments(storyId) {
   // #81: kèm chapter_id + embed chapters(id, chapter_number, title) để trang
   // chi tiết gắn badge "Chương N" cho bình luận theo chương. Nếu DB chưa có

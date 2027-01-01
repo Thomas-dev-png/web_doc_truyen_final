@@ -13,7 +13,7 @@ import {
   fetchMembers, approveAuthor, rejectAuthor, revokeAuthor, getAdminStats,
   fetchStoriesForAdmin, createStory, updateStory, deleteStory,
   fetchChapterList, fetchChapterById, createChapter, updateChapter, deleteChapter,
-  fetchStoryCharacters, createStoryCharacter, deleteStoryCharacter, fetchAuthorStats,
+  fetchStoryCharacters, createStoryCharacter, deleteStoryCharacter, fetchAuthorStats, fetchAuthorAnalytics,
   uploadCharacterAvatar, deleteCharacterAvatarByUrl,
   fetchAllComments, deleteComment,
   uploadCover,
@@ -27,7 +27,7 @@ import {
   updateUserAdminTier, fetchTopAuthorRanks, fetchProfilesByIds,
   claimDailyQuest, adminGrantSpiritStones, dispatchStonesChanged,
 } from './api.js';
-import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, splitDialogueParagraphs, renderContentHtml, parseChatContent, serializeChatContent, makeChatMessageId, getAuthorRank, adminTierOf, adminBadgeHtml, identityBadgesHtml, glowNameClass, todayVN, formatDate, authorSourceBadgeHtml } from './utils.js';
+import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, storyUrl, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, splitDialogueParagraphs, renderContentHtml, parseChatContent, serializeChatContent, makeChatMessageId, getAuthorRank, adminTierOf, adminBadgeHtml, identityBadgesHtml, glowNameClass, todayVN, formatDate, authorSourceBadgeHtml } from './utils.js';
 
 const els = {
   loading: document.getElementById('admin-loading'),
@@ -1443,6 +1443,7 @@ async function loadAuthorStats() {
     const { stats, error } = await fetchAuthorStats(state.userId);
     if (error) throw error;
     renderAuthorStats(stats);
+    loadAuthorAnalytics(); // Thành tích nâng cao (#110) — tự xử lý lỗi bên trong
   } catch (e) {
     console.warn('[admin] Không tải được Bảng Thống Kê Góc Tác Giả:', e);
     el.innerHTML = `<p class="rounded-2xl border border-dashed border-stone-300 p-4 text-center text-xs text-stone-400 dark:border-white/15">Chưa tải được thống kê sáng tác — kiểm tra đã chạy <strong>sql/chapter_views_and_ranks.sql</strong> chưa.</p>`;
@@ -1486,7 +1487,86 @@ function renderAuthorStats(stats) {
         </div>
       </div>
       <p class="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400">${svgIcon('star', 'h-3.5 w-3.5 text-[#f59e0b]')}<span><strong class="text-stone-700 dark:text-stone-200">Chương nổi bật nhất:</strong> ${top}</p>
+      <div id="author-analytics" class="mt-4"></div>
     </div>`;
+}
+
+// ------------------------- Thành tích nâng cao (#110) -------------------------
+// fetchAuthorAnalytics (RPC get_author_analytics, fallback tự tính trong
+// api.js): 2 thẻ KPI Linh Thạch/Lượt thích + bảng từng bộ truyện + Dòng
+// Chảy Tri Ân 5 lượt tặng gần nhất. Lỗi êm: ẩn khối, thẻ cũ giữ nguyên.
+
+async function loadAuthorAnalytics() {
+  const el = document.getElementById('author-analytics');
+  if (!el || !state.userId) return;
+  try {
+    const { analytics } = await fetchAuthorAnalytics(state.userId);
+    renderAuthorAnalytics(el, analytics);
+  } catch (e) {
+    console.warn('[admin] Không tải được Thành tích nâng cao (#110):', e);
+    el.innerHTML = '';
+  }
+}
+
+function renderAuthorAnalytics(el, a) {
+  if (!el || !a) return;
+  const stories = a.stories ?? [];
+  const storyRows = stories.length ? stories.map((s) => `
+      <a href="${storyUrl(s.story_id)}" class="flex items-center gap-3 rounded-xl border border-stone-200 px-3 py-2.5 transition hover:border-[#b85c48]/40 hover:bg-stone-50 dark:border-white/10 dark:hover:bg-white/5">
+        <span class="relative h-12 w-9 shrink-0 overflow-hidden rounded-md border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">
+          <span class="absolute inset-0 flex items-center justify-center font-serif text-sm font-bold text-stone-400">${escapeHtml((s.title || 'T').trim().charAt(0).toUpperCase() || 'T')}</span>
+          ${s.cover_url ? `<img src="${escapeHtml(s.cover_url)}" alt="" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()" />` : ''}
+        </span>
+        <span class="min-w-0 flex-1">
+          <span class="block truncate text-sm font-semibold text-stone-800 dark:text-stone-100">${escapeHtml(s.title)}</span>
+          <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-500 dark:text-stone-400">
+            <span>${formatViews(s.chapters_count)} chương</span>
+            <span class="inline-flex items-center gap-1">${svgIcon('eye', 'h-3 w-3')} ${formatViews(s.views)} lượt đọc</span>
+            <span class="inline-flex items-center gap-1">${svgIcon('heart', 'h-3 w-3 text-[#b85c48]')} ${formatViews(s.chapter_likes)} lượt thích</span>
+          </span>
+        </span>
+        <span class="shrink-0 text-right">
+          <span class="flex items-center justify-end gap-1 text-sm font-bold text-amber-600 dark:text-amber-300">${svgIcon('gem', 'h-3.5 w-3.5 text-[#f59e0b]')} +${formatViews(s.stones_received)}</span>
+          <span class="block text-[11px] text-stone-400">${formatViews(s.gifts_count)} lượt tặng</span>
+        </span>
+      </a>`).join('')
+    : `<p class="rounded-xl border border-dashed border-stone-300 p-3 text-center text-xs text-stone-400 dark:border-white/15">Chưa có truyện nào — hãy xuất bản bộ truyện đầu tiên để bắt đầu nhận Linh Thạch từ độc giả.</p>`;
+
+  const gifts = a.recent_gifts ?? [];
+  const giftRows = gifts.length ? gifts.map((g) => `
+    <li class="flex items-start gap-2.5">
+      <span class="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#f59e0b]/15 text-[#f59e0b]">${svgIcon('gem', 'h-3.5 w-3.5')}</span>
+      <p class="min-w-0 flex-1 text-sm leading-snug text-stone-600 dark:text-stone-300">
+        <strong class="text-stone-800 dark:text-stone-100">${escapeHtml(g.sender_name)}</strong> tặng
+        <strong class="text-amber-600 dark:text-amber-300">+${formatViews(g.amount)} Linh Thạch</strong>
+        <span class="text-stone-400">· ${escapeHtml(g.story_title || 'truyện của bạn')}</span>
+        ${g.message ? `<span class="block truncate italic">“${escapeHtml(g.message)}”</span>` : ''}
+      </p>
+      <span class="shrink-0 text-xs text-stone-400">${g.created_at ? escapeHtml(timeAgo(g.created_at)) : ''}</span>
+    </li>`).join('')
+    : `<li class="rounded-xl border border-dashed border-stone-300 p-3 text-center text-xs text-stone-400 dark:border-white/15">Chưa có lượt tặng nào — khi độc giả tặng Linh Thạch cho truyện của bạn, lời tri ân sẽ xuất hiện tại đây.</li>`;
+
+  el.innerHTML = `
+    <div class="grid grid-cols-2 gap-2.5">
+      <div class="rounded-xl border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-3 py-3">
+        <p class="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-300">${svgIcon('gem', 'h-3.5 w-3.5')} Linh Thạch Được Tặng</p>
+        <p class="mt-1 text-lg font-bold text-stone-900 dark:text-white">${formatViews(a.total_stones)}</p>
+        <p class="text-[11px] text-stone-500 dark:text-stone-400">Từ ${formatViews(a.total_gifts)} lượt ủng hộ</p>
+      </div>
+      <div class="rounded-xl border border-[#b85c48]/40 bg-[#b85c48]/10 px-3 py-3">
+        <p class="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#b85c48] dark:text-[#e08a73]">${svgIcon('heart', 'h-3.5 w-3.5')} Tổng Lượt Thích Chương</p>
+        <p class="mt-1 text-lg font-bold text-stone-900 dark:text-white">${formatViews(a.total_chapter_likes)}</p>
+        <p class="text-[11px] text-stone-500 dark:text-stone-400">Trên toàn bộ các chương</p>
+      </div>
+    </div>
+
+    <h4 class="mt-4 flex items-center gap-1.5 text-sm font-semibold text-stone-800 dark:text-stone-100">${svgIcon('book', 'h-4 w-4 text-[#b85c48]')} Thành tích từng bộ truyện</h4>
+    <div class="mt-2 space-y-2">${storyRows}</div>
+
+    <h4 class="mt-4 flex items-center gap-1.5 text-sm font-semibold text-stone-800 dark:text-stone-100">${svgIcon('gift', 'h-4 w-4 text-[#f59e0b]')} Dòng Chảy Tri Ân
+      <span class="rounded-full bg-[#f59e0b]/10 px-2 py-0.5 text-[11px] font-bold text-amber-600 dark:text-amber-300">5 lượt tặng gần nhất</span>
+    </h4>
+    <ul class="mt-2.5 space-y-2.5">${giftRows}</ul>`;
 }
 
 // ------------------------- Truyện -------------------------
