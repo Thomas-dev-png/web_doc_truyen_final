@@ -16,7 +16,7 @@ import {
   fetchNotifications, markNotificationRead, markAllNotificationsRead, deleteNotification, deleteAllNotifications,
   createAdminMessage, notifyAdminUsers, fetchAllAdminMessages,
 } from './api.js';
-import { escapeHtml, svgIcon, avatarHtml, formatUserIdentity, timeAgo } from './utils.js';
+import { escapeHtml, svgIcon, avatarHtml, formatUserIdentity, timeAgo, adminTierOf, adminBadgeHtml, glowNameClass } from './utils.js';
 import { toggleSiteTheme } from './theme.js';
 import { supabase } from './config.js';
 
@@ -1233,6 +1233,7 @@ async function renderAuthInto(container) {
   const name = identity.name;
   const emailMasked = identity.email;
   const isAdmin = role === 'admin';
+  const tier = adminTierOf(profile); // 'owner' | 'vice_admin' | null (#85)
 
   // Lưu cache để drawer mobile dùng + re-render drawer nếu đang mở
   authCache = { user, profile, isAdmin, canManage, name, emailMasked };
@@ -1240,14 +1241,16 @@ async function renderAuthInto(container) {
   // Mobile (<768px): chỉ avatar thu gọn; desktop: badge + avatar + tên + đăng xuất
   container.innerHTML = `
     ${isAdmin
-      ? `<a href="admin.html" class="hidden items-center gap-1 rounded-full border border-amber-300/80 bg-[#b85c48] px-3 py-1.5 font-semibold text-white shadow-[0_3px_14px_rgba(245,158,11,0.4)] ring-1 ring-amber-200/40 transition hover:bg-[#a04f3d] lg:inline-flex">${svgIcon('crown', 'h-3.5 w-3.5')} ADMIN</a>`
+      ? (tier === 'owner'
+        ? `<a href="admin.html" class="hidden items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-3 py-1.5 font-extrabold uppercase tracking-wide text-[#251300] shadow-[0_0_14px_rgba(245,158,11,0.5)] ring-1 ring-amber-200/70 transition hover:brightness-105 lg:inline-flex">${svgIcon('crown', 'h-3.5 w-3.5')} OWNER</a>`
+        : `<a href="admin.html" class="hidden items-center gap-1 rounded-full border border-sky-400/70 bg-sky-500/15 px-3 py-1.5 font-extrabold uppercase tracking-wide text-sky-700 shadow-[0_0_12px_rgba(56,189,248,0.3)] transition hover:bg-sky-500/25 dark:text-sky-300 lg:inline-flex">${svgIcon('shield', 'h-3.5 w-3.5')} PHÓ ADMIN</a>`)
       : canManage
         ? `<a href="admin.html" class="hidden items-center gap-1 rounded-full bg-[#b85c48] px-3 py-1.5 font-semibold text-white shadow-[0_4px_16px_rgba(184,92,72,0.45)] ring-1 ring-white/20 transition hover:bg-[#a04f3d] lg:inline-flex">${svgIcon('pen', 'h-3.5 w-3.5')} Sáng tác</a>`
         : ''}
     <a href="profile.html" aria-label="Tài khoản" title="Tài khoản (${emailMasked || name})"
        class="flex items-center rounded-full py-1 pl-0.5 pr-2 transition hover:bg-white/5 dark:hover:bg-white/5">
       ${avatarHtml(profile, user.email || '', { size: 'h-8 w-8', ringGold: isAdmin })}
-      <span class="hidden max-w-[120px] truncate text-sm font-medium text-stone-700 dark:text-stone-200 lg:inline">${escapeHtml(name)}</span>
+      <span class="hidden max-w-[120px] truncate text-sm ${glowNameClass(profile, null) || 'font-medium text-stone-700 dark:text-stone-200'} lg:inline">${escapeHtml(name)}</span>
     </a>
     <button type="button" id="logout-btn" title="Đăng xuất" aria-label="Đăng xuất"
       class="hidden h-9 w-9 items-center justify-center rounded-full border border-stone-200 text-stone-500 transition
@@ -1293,10 +1296,10 @@ export function renderMobileMenu() {
     <div class="flex items-center gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3 dark:border-white/10 dark:bg-white/5">
       ${avatarHtml(profile, user.email || '', { size: 'h-11 w-11', ringGold: isAdmin })}
       <div class="min-w-0 flex-1">
-        <p class="flex items-center gap-1.5 truncate font-semibold text-stone-800 dark:text-stone-100">
-          ${escapeHtml(name)}
+        <p class="flex items-center gap-1.5 truncate font-semibold">
+          <span class="min-w-0 truncate ${glowNameClass(profile, null) || 'text-stone-800 dark:text-stone-100'}">${escapeHtml(name)}</span>
           ${isAdmin
-            ? `<span class="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-300/80 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">${svgIcon('crown', 'h-3 w-3')} ADMIN</span>`
+            ? adminBadgeHtml(profile)
             : canManage
               ? `<span class="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#b85c48] px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">${svgIcon('pen', 'h-3 w-3')} SÁNG TÁC</span>`
               : ''}

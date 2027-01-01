@@ -9,17 +9,18 @@
 //     (Đọc ngay / Xem chi tiết) + nút icon Tai nghe nhỏ bên cạnh
 // - Bộ lọc & sắp xếp: Thể loại (chips) + Trạng thái + Sắp xếp trên 1 hàng
 //   (flex-wrap) + đếm kết quả + Xóa bộ lọc
-// - Tầng 4: Bảng Xếp Hạng Tài Văn Các (3 tab)
+// - Tầng 4: Bảng Xếp Hạng Tài Văn Các (#85: 4 tab + Bục Vinh Danh Top 1-3 + List 04-09)
 // - Tầng 5: Góc Tác Giả (3 đặc quyền) ở cuối trang
 // - Tìm kiếm dùng thanh chung của Header (popover desktop / drawer mobile)
 // ============================================================
 
 import { mountHeader, mountFooter } from './layout.js';
 import { getCurrentUser } from './auth.js';
-import { fetchStories, fetchFirstChapters, fetchLatestChaptersBatch, fetchMyProfile, fetchStoryRatingsSummary, fetchActiveEvent } from './api.js';
+import { fetchStories, fetchFirstChapters, fetchLatestChaptersBatch, fetchMyProfile, fetchStoryRatingsSummary, fetchActiveEvent, fetchTopStoriesByLikes, fetchTopAuthorRanks, fetchTopStoryIdsByViews } from './api.js';
 import {
   escapeHtml, storyUrl, readUrl, formatViews, formatDate, GENRES,
   getFollows, removeFollow, getReadingProgress, progressInfo, svgIcon, timeAgo,
+  topStoryBadgeHtml, topStoryRankOf, topAuthorStyle, topAuthorBadgeHtml,
 } from './utils.js';
 
 const PAGE_SIZE = 12;
@@ -30,6 +31,8 @@ const state = { search: '', genre: '', progress: '', format: 'all', sort: 'updat
 // Chuẩn hóa tag: trim + chữ thường — so sánh không phân biệt hoa/thường (Cool-writer == cool-writer)
 function normTag(t) { return String(t ?? '').trim().toLowerCase(); }
 let leaderboardTab = 'views';
+let topStoryIds = []; // Top 1-3 theo lượt xem (#85) — huy hiệu TOP trên bìa thẻ
+let topAuthorRanks = new Map(); // author_id -> hạng Top tác giả (#85)
 let requestSeq = 0; // chống response cũ ghi đè response mới khi gõ nhanh
 
 let els = {};
@@ -95,6 +98,12 @@ function coverHtml(story, showBadge = true) {
            onerror="this.classList.add('hidden');" />`
     : '';
   const badges = [];
+  // Huy hiệu TOP 1-3 theo lượt xem đứng đầu cột huy hiệu trên bìa (#85);
+  // TRUYỆN CHAT / MỚI / CHƯƠNG MỚI xếp ngay bên dưới, không chồng lấn.
+  if (showBadge) {
+    const topBadge = topStoryBadgeHtml(topStoryRankOf(topStoryIds, story.id));
+    if (topBadge) badges.push(topBadge);
+  }
   if (showBadge && story.story_type === 'chat') {
     badges.push(`<span class="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide text-[#251300] shadow-md">${svgIcon('message', 'h-3 w-3')} Truyện Chat</span>`);
   }
@@ -641,6 +650,10 @@ async function loadStories() {
   } catch { /* bỏ qua: huy hiệu MỚI theo created_at truyện vẫn hoạt động */ }
   if (seq !== requestSeq) return;
 
+  // Top 1-3 theo lượt xem (#85): promise đã cache ở api.js theo phiên trang.
+  try { topStoryIds = await fetchTopStoryIdsByViews(); } catch { /* giữ trống: không gắn huy hiệu TOP */ }
+  if (seq !== requestSeq) return;
+
   let firstChapters = {};
   try {
     const { map } = await fetchFirstChapters(enriched.map((s) => s.id));
@@ -673,26 +686,59 @@ async function loadStories() {
 }
 
 // ------------------------- Bảng Xếp Hạng Tài Văn Các -------------------------
-// 3 tab: Top Lượt xem (views desc) / Top Đánh giá cao (avgRating desc,
-// ưu tiên ratingCount cao hơn nếu bằng điểm) / Truyện mới nhất
-// (created_at desc). Top 6, hạng 1-3 có huy hiệu vàng/bạc/đồng.
+// 4 tab (#85): Top Lượt xem / Top Đánh giá cao (avgRating desc, ưu tiên
+// ratingCount khi bằng điểm) / Truyện mới nhất / Top Yêu thích (tổng tim
+// chương từ chapter_likes — fetchTopStoriesByLikes ở api.js).
+// Tầng 1 — Bục Vinh Danh Top 1-3: desktop thứ tự [2-1-3] với Hạng 1 ở giữa
+// cao và nổi bật hơn; mobile xếp dọc đúng 1 -> 2 -> 3 (qua order-*).
+// Tầng 2 — Danh sách hạng 04-09: 2 cột trên desktop (04-06 trái, 07-09
+// phải), 1 cột trên mobile.
 
-function leaderboardRankClass(rank) {
-  if (rank === 1) return 'bg-[#f59e0b] text-stone-900';
-  if (rank === 2) return 'bg-[#cbd5e1] text-stone-900';
-  if (rank === 3) return 'bg-[#d97706] text-white';
-  return 'bg-stone-200 text-stone-600 dark:bg-white/10 dark:text-stone-300';
+// Huy hiệu TOP nổi giữa mép trên của thẻ bục vinh danh (#85).
+function podiumBadgeHtml(rank) {
+  return `<span class="absolute -top-3 left-1/2 z-10 -translate-x-1/2">${topStoryBadgeHtml(rank)}</span>`;
 }
 
+function podiumStatsHtml(tab, story) {
+  const chapters = Number.isInteger(story.chapterCount)
+    ? `<span class="inline-flex items-center gap-1">${svgIcon('layers', 'h-3.5 w-3.5')} ${story.chapterCount} chương</span>` : '';
+  if (tab === 'likes') {
+    return `<span class="inline-flex items-center gap-1 text-[#b85c48] dark:text-[#d1745f]">${svgIcon('heart', 'h-3.5 w-3.5')} ${Number(story.likeCount || 0).toLocaleString('vi-VN')} lượt thích</span>
+      <span class="inline-flex items-center gap-1">${svgIcon('eye', 'h-3.5 w-3.5')} ${formatViews(story.views ?? 0)}</span>${chapters}`;
+  }
+  const rating = story.ratingCount > 0
+    ? `<span class="inline-flex items-center gap-1"><span class="text-[#f59e0b]">${svgIcon('star', 'h-3.5 w-3.5')}</span> ${Number(story.avgRating).toFixed(1)}</span>` : '';
+  return `<span class="inline-flex items-center gap-1">${svgIcon('eye', 'h-3.5 w-3.5')} ${formatViews(story.views ?? 0)}</span>${rating}${chapters}`;
+}
 
-function leaderboardItemHtml(story, rank, metricHtml) {
+function podiumCardHtml(story, rank, tab) {
+  const isFirst = rank === 1;
+  const aRank = topAuthorRanks.get(story.author_id) || null;
+  const aStyle = topAuthorStyle(aRank);
+  const frame = topAuthorStyle(rank)?.frame || '';
+  const orderCls = rank === 2 ? 'order-2 md:order-1' : rank === 1 ? 'order-1 md:order-2' : 'order-3';
   return `
-    <a href="${storyUrl(story.id)}" class="flex items-center gap-3 rounded-2xl border border-stone-200 bg-white p-3 shadow-sm transition hover:border-[#b85c48]/40 hover:shadow-md dark:border-white/10 dark:bg-[#1c1c1c]">
-      <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${leaderboardRankClass(rank)}">${rank}</span>
-      <span class="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">${coverHtml(story, false)}</span>
+    <a href="${storyUrl(story.id)}" class="group relative flex flex-col items-center rounded-3xl border bg-white p-5 pt-6 text-center shadow-sm transition hover:shadow-lg dark:bg-[#1c1c1c] ${orderCls} ${isFirst ? 'border-amber-400/70 shadow-[0_0_22px_rgba(245,158,11,0.20)] dark:border-amber-400/50 md:p-6 md:pt-7' : 'border-stone-200 dark:border-white/10'}">
+      ${podiumBadgeHtml(rank)}
+      <span class="relative ${isFirst ? 'h-28 w-20' : 'h-24 w-16'} shrink-0 overflow-hidden rounded-xl bg-stone-100 dark:bg-white/5 ${frame}">${coverHtml(story, false)}</span>
+      <span class="mt-3 line-clamp-2 ${isFirst ? 'text-base' : 'text-sm'} font-bold leading-snug text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(story.title || 'Truyện')}</span>
+      <span class="mt-1.5 flex max-w-full items-center justify-center gap-1.5 text-xs">
+        <span class="truncate ${aStyle ? `${aStyle.name} font-bold` : 'text-stone-500 dark:text-stone-400'}">${escapeHtml(story.author_name || 'Đang cập nhật')}</span>
+        ${topAuthorBadgeHtml(aRank, { size: 'sm' })}
+      </span>
+      ${story.genre ? `<span class="mt-2 rounded-full border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-2 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">${escapeHtml(story.genre)}</span>` : ''}
+      <span class="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs font-semibold text-stone-500 dark:text-stone-400">${podiumStatsHtml(tab, story)}</span>
+    </a>`;
+}
+
+function leaderboardRestItemHtml(story, rank, metricHtml) {
+  return `
+    <a href="${storyUrl(story.id)}" class="group flex items-center gap-3 rounded-2xl border border-stone-200 bg-white p-3 shadow-sm transition hover:border-[#b85c48]/40 hover:shadow-md dark:border-white/10 dark:bg-[#1c1c1c]">
+      <span class="w-9 shrink-0 text-center font-serif text-xl font-bold text-stone-400 dark:text-stone-500">${String(rank).padStart(2, '0')}</span>
+      <span class="relative h-14 w-10 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">${coverHtml(story, false)}</span>
       <span class="min-w-0 flex-1">
-        <span class="block truncate font-semibold text-stone-900 transition hover:text-[#b85c48] dark:text-white">${escapeHtml(story.title || 'Truyện')}</span>
-        <span class="mt-0.5 block truncate text-xs text-stone-500 dark:text-stone-400">${escapeHtml(story.author_name || 'Đang cập nhật')}</span>
+        <span class="block truncate font-semibold text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(story.title || 'Truyện')}</span>
+        <span class="mt-0.5 block truncate text-xs text-stone-500 dark:text-stone-400">${escapeHtml(story.author_name || 'Đang cập nhật')}${story.genre ? ` · ${escapeHtml(story.genre)}` : ''}</span>
       </span>
       <span class="shrink-0 text-xs font-semibold text-stone-500 dark:text-stone-400">${metricHtml}</span>
     </a>`;
@@ -700,7 +746,10 @@ function leaderboardItemHtml(story, rank, metricHtml) {
 
 
 function leaderboardMetricHtml(list, story) {
-  if (list === 'views') return `${formatViews(story.views ?? 0)} lượt xem`;
+  if (list === 'likes') {
+    return `<span class="inline-flex items-center gap-1 text-[#b85c48] dark:text-[#d1745f]">${svgIcon('heart', 'h-3.5 w-3.5')} ${Number(story.likeCount || 0).toLocaleString('vi-VN')}</span>`;
+  }
+  if (list === 'views') return `<span class="inline-flex items-center gap-1">${svgIcon('eye', 'h-3.5 w-3.5')} ${formatViews(story.views ?? 0)}</span>`;
   if (list === 'rating') {
     return story.ratingCount > 0
       ? `<span class="inline-flex items-center gap-1"><span class="text-[#f59e0b]">${svgIcon('star', 'h-3.5 w-3.5')}</span> ${Number(story.avgRating).toFixed(1)} <span class="font-normal text-stone-400">(${story.ratingCount})</span></span>`
@@ -713,20 +762,29 @@ function leaderboardMetricHtml(list, story) {
 async function loadLeaderboard() {
   if (!els.leaderboardList) return;
   try {
-    const [viewsRes, newestRes, poolRes] = await Promise.allSettled([
-      fetchStories({ sort: 'views', pageSize: 6 }),
-      fetchStories({ sort: 'updated', pageSize: 6 }),
+    const [viewsRes, newestRes, poolRes, likesRes, ranksRes] = await Promise.allSettled([
+      fetchStories({ sort: 'views', pageSize: 9 }),
+      fetchStories({ sort: 'updated', pageSize: 9 }),
       fetchStories({ sort: 'views', pageSize: 30 }), // pool để xếp Top Đánh giá cao client-side
+      fetchTopStoriesByLikes(9), // tab Top Yêu thích (#85): tổng tim chương
+      fetchTopAuthorRanks(), // hào quang tên tác giả Top trên bục (#85)
     ]);
-    const toList = (r) => (r.status === 'fulfilled' && !r.value?.error) ? mergeRatings(r.value.stories) : [];
+    const toList = (r) => (r.status === 'fulfilled' && !r.value?.error)
+      ? mergeRatings(r.value.stories).map((st) => ({
+        ...st,
+        chapterCount: Number.isInteger(st.chapterCount) ? st.chapterCount : (st.chapters?.[0]?.count ?? null),
+      })) : [];
     const viewsList = toList(viewsRes);
     const newestList = toList(newestRes);
     const pool = toList(poolRes);
     const ratingList = pool
       .slice()
       .sort((a, b) => (b.avgRating - a.avgRating) || (b.ratingCount - a.ratingCount))
-      .slice(0, 6);
-    state.leaderboard = { views: viewsList, rating: ratingList, newest: newestList };
+      .slice(0, 9);
+    const likesList = likesRes.status === 'fulfilled' && !likesRes.value?.error
+      ? mergeRatings(likesRes.value.stories || []) : [];
+    if (ranksRes.status === 'fulfilled' && ranksRes.value) topAuthorRanks = ranksRes.value;
+    state.leaderboard = { views: viewsList, rating: ratingList, newest: newestList, likes: likesList };
     renderLeaderboard(leaderboardTab);
   } catch (e) {
     console.warn('[home] leaderboard lỗi:', e);
@@ -750,9 +808,21 @@ function renderLeaderboard(tab) {
   const list = state.leaderboard?.[tab] || [];
   if (!list.length) { renderLeaderboardEmpty(); return; }
   els.leaderboardList.setAttribute('aria-busy', 'false');
-  els.leaderboardList.innerHTML = list
-    .map((story, i) => leaderboardItemHtml(story, i + 1, leaderboardMetricHtml(tab, story)))
-    .join('');
+  // Tầng 1 — Bục Vinh Danh (#85): đủ 3 hạng thì DOM là [2, 1, 3], CSS order
+  // đặt Hạng 1 ở giữa trên desktop và xếp dọc 1 -> 2 -> 3 trên mobile.
+  const top3 = list.slice(0, 3);
+  const rest = list.slice(3, 9);
+  const podiumOrder = top3.length === 3 ? [top3[1], top3[0], top3[2]] : top3;
+  const podiumHtml = podiumOrder.length
+    ? `<div class="col-span-full grid gap-4 pt-3 md:grid-cols-3 md:items-end">${podiumOrder.map((story) => podiumCardHtml(story, top3.indexOf(story) + 1, tab)).join('')}</div>`
+    : '';
+  // Tầng 2 — Hạng 04-09 (#85): desktop 04-06 cột trái, 07-09 cột phải;
+  // mobile 1 cột vẫn đúng thứ tự 04 -> 09 nhờ hai khối xếp chồng.
+  const chunk = (items, offset) => `<div class="space-y-3">${items.map((story, i) => leaderboardRestItemHtml(story, offset + i + 1, leaderboardMetricHtml(tab, story))).join('')}</div>`;
+  const restHtml = rest.length
+    ? `<div class="col-span-full grid gap-3 md:grid-cols-2 md:gap-x-5">${chunk(rest.slice(0, 3), 3)}${rest.length > 3 ? chunk(rest.slice(3), 6) : ''}</div>`
+    : '';
+  els.leaderboardList.innerHTML = podiumHtml + restHtml;
 }
 
 

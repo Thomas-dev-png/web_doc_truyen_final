@@ -12,16 +12,21 @@ import { mountHeader, mountFooter, refreshHeaderAuth } from './layout.js';
 import {
   fetchMyProfile, requestAuthorRole, updateProfile, uploadAvatar,
   createAdminMessage, fetchMyAdminMessages, notifyAdminUsers, fetchAuthorChapterTotal,
+  fetchTopAuthorRanks,
 } from './api.js';
 import {
   escapeHtml, avatarHtml, formatUserIdentity, svgIcon, timeAgo, getAuthorRank, getReaderRank, getReadingProgress,
   validateCoverFile, COVER_TYPES, COVER_MAX_BYTES,
+  adminBadgeHtml, glowNameClass, identityBadgesHtml, topAuthorBadgeHtml,
 } from './utils.js';
 
 const els = {
   detail: document.getElementById('profile-detail'),
   messages: document.getElementById('admin-messages-section'),
 };
+
+// Hạng Top tác giả của chính chủ hồ sơ (#85) — nạp ở init() trước render đầu.
+let myTopAuthorRank = null;
 
 const AVATAR_MAX_DIM = 300; // ảnh đại diện vuông 300x300
 
@@ -85,7 +90,7 @@ function render(profile, user) {
 
   let statusBadge;
   if (role === 'admin') {
-    statusBadge = `<span class="inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700 shadow-[0_0_12px_rgba(245,158,11,0.18)] dark:bg-amber-900/40 dark:text-amber-300">${svgIcon('crown', 'h-3 w-3')} Quản trị viên</span>`;
+    statusBadge = `<span class="inline-flex flex-wrap items-center gap-1.5">${adminBadgeHtml(profile)}<span class="text-xs font-medium text-stone-500 dark:text-stone-400">Quản trị viên</span></span>`;
   } else if (role === 'author' && approved) {
     statusBadge = `<span class="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">Tác giả đã duyệt</span>`;
   } else if (requested && !approved) {
@@ -111,12 +116,15 @@ function render(profile, user) {
   els.detail.innerHTML = `
     <div class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
       <div class="flex items-center gap-4 border-b border-stone-200 bg-stone-50 px-6 py-5 dark:border-white/10 dark:bg-white/5">
-        ${avatarHtml(profile, user.email || '', { size: 'h-14 w-14', ringGold: isAdmin })}
+        ${avatarHtml(profile, user.email || '', { size: 'h-14 w-14', ringGold: isAdmin, topRank: myTopAuthorRank })}
         <div class="min-w-0">
-          <p class="truncate font-semibold text-stone-800 dark:text-stone-100">${escapeHtml(name)}</p>
+          <p class="flex min-w-0 items-center gap-1.5 truncate font-semibold">
+            <span class="min-w-0 truncate ${glowNameClass(profile, myTopAuthorRank) || 'text-stone-800 dark:text-stone-100'}">${escapeHtml(name)}</span>
+            ${identityBadgesHtml(profile, myTopAuthorRank)}
+          </p>
           <p class="truncate text-xs text-stone-500 dark:text-stone-400">Tài khoản thành viên</p>
         </div>
-        ${isAdmin ? `<span class="ml-auto hidden sm:inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">${svgIcon('crown', 'h-3.5 w-3.5')} ADMIN</span>` : ''}
+        ${isAdmin ? `<span class="ml-auto hidden shrink-0 sm:inline-flex">${adminBadgeHtml(profile)}</span>` : ''}
       </div>
 
       <div class="px-6 py-5">
@@ -151,7 +159,7 @@ function render(profile, user) {
 
           <div class="mt-5 flex items-center gap-4">
             <label for="avatar-input" class="cursor-pointer" aria-label="Chọn ảnh đại diện">
-              ${avatarHtml(profile, user.email || '', { size: 'h-16 w-16', ringGold: isAdmin })}
+              ${avatarHtml(profile, user.email || '', { size: 'h-16 w-16', ringGold: isAdmin, topRank: myTopAuthorRank })}
             </label>
             <div class="min-w-0 flex-1">
               <label class="block text-sm font-medium text-stone-600 dark:text-stone-300">Ảnh đại diện</label>
@@ -436,6 +444,7 @@ async function fillProfileRanks(profile, user) {
           chip('book', reader.name, 'Danh hiệu Độc giả'))}
         ${isAuthor ? row('Tác giả', '<span id="profile-author-rank-detail">Đang tính theo tổng số chương đã đăng…</span>',
           `<span id="profile-author-rank-chip">${chip('pen', 'Đang tính…', 'Danh hiệu Tác giả')}</span>`) : ''}
+        ${myTopAuthorRank ? row('Bục Vinh Danh', 'Tổng lượt xem các tác phẩm thuộc nhóm cao nhất hệ thống', topAuthorBadgeHtml(myTopAuthorRank)) : ''}
       </div>
     </div>`;
 
@@ -474,6 +483,10 @@ async function init() {
     renderMessage('Không tìm thấy hồ sơ. Vui lòng liên hệ quản trị viên.', true);
     return;
   }
+
+  // Hạng Top tác giả của chính mình (#85) — cache ở api.js, lỗi êm bên trong.
+  try { myTopAuthorRank = (await fetchTopAuthorRanks()).get(user.id) || null; }
+  catch { /* không gắn hạng Top */ }
 
   render(profile, user);
   renderAdminMailbox(profile, user);

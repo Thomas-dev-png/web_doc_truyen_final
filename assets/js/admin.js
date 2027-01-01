@@ -24,8 +24,9 @@ import {
   createNotification, fetchStoryFollowerIds, notifyAdminUsers, broadcastNotification,
   fetchActiveEvent, upsertActiveEvent,
   fetchAllAdminMessages, replyAdminMessage, deleteAdminMessage,
+  updateUserAdminTier, fetchTopAuthorRanks, fetchProfilesByIds,
 } from './api.js';
-import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, splitDialogueParagraphs, renderContentHtml, parseChatContent, serializeChatContent, makeChatMessageId, getAuthorRank } from './utils.js';
+import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, splitDialogueParagraphs, renderContentHtml, parseChatContent, serializeChatContent, makeChatMessageId, getAuthorRank, adminTierOf, adminBadgeHtml, identityBadgesHtml, glowNameClass } from './utils.js';
 
 const els = {
   loading: document.getElementById('admin-loading'),
@@ -900,13 +901,35 @@ function renderMembers() {
       </div>
     </li>`).join('');
 
+  // Nhóm Quản trị viên (#85): huy hiệu OWNER/PHÓ ADMIN theo từng tài khoản;
+  // chỉ OWNER mới thấy nút chuyển cấp (trừ chính mình — không tự giáng cấp).
+  const myTier = adminTierOf(state.profile);
+  const admins = state.members.filter((m) => m.role === 'admin');
+  const adminRows = admins.map((m) => {
+    const mTier = adminTierOf(m);
+    const isMe = m.id === state.userId;
+    const tierBtn = (myTier === 'owner' && !isMe)
+      ? btnSmall('tier', m.id, mTier === 'owner' ? 'Đặt PHÓ ADMIN' : 'Đặt OWNER',
+        'border border-[#f59e0b]/50 text-amber-600 hover:bg-[#f59e0b]/10 dark:border-[#f59e0b]/40 dark:text-amber-300 dark:hover:bg-[#f59e0b]/15')
+      : '';
+    return `
+    <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <div class="min-w-0 flex-1">
+        <p class="flex flex-wrap items-center gap-1.5 font-medium">${escapeHtml(m.email)} ${adminBadgeHtml(m)}</p>
+        <p class="text-xs text-stone-400">${memberStatusLabel(m)}${isMe ? ' · Bạn' : ''}</p>
+      </div>
+      <div class="flex gap-2">
+        ${tierBtn}
+        ${btnSmall('dm', m.id, `${svgIcon('mail', 'h-3.5 w-3.5 inline-block align-[-2px]')} Nhắn tin`, 'border border-[#f59e0b]/50 text-amber-600 hover:bg-[#f59e0b]/10 dark:border-[#f59e0b]/40 dark:text-amber-300 dark:hover:bg-[#f59e0b]/15')}
+      </div>
+    </li>`;
+  }).join('');
+
   els.membersList.innerHTML =
+    (adminCount ? group(`${svgIcon('crown', 'h-3.5 w-3.5 inline-block align-[-2px]')} Quản trị viên (${adminCount})`, adminRows) : '') +
     group(`${svgIcon('clock', 'h-3.5 w-3.5 inline-block align-[-2px]')} Đang chờ duyệt (${pending.length})`, pendingRows) +
     group(`${svgIcon('pen', 'h-3.5 w-3.5 inline-block align-[-2px]')} Đang được ủy quyền Tác giả (${authors.length})`, authorRows) +
-    group(`${svgIcon('users', 'h-3.5 w-3.5 inline-block align-[-2px]')} Tất cả Độc giả (${readers.length})`, readerRows) +
-    (adminCount
-      ? `<p class="mt-4 text-xs text-stone-400">${adminCount} tài khoản quản trị viên không hiển thị trong danh sách.</p>`
-      : '');
+    group(`${svgIcon('users', 'h-3.5 w-3.5 inline-block align-[-2px]')} Tất cả Độc giả (${readers.length})`, readerRows);
 }
 
 async function loadMembers() {
@@ -952,9 +975,10 @@ async function openAdminDmModal(member) {
     els.adminDmRecipientFixedWrap?.classList.remove('hidden');
     els.adminDmRecipientPickerWrap?.classList.add('hidden');
     if (els.adminDmRecipientFixed) {
-      els.adminDmRecipientFixed.textContent = member.display_name?.trim()
+      const dmLabel = member.display_name?.trim()
         ? `${member.display_name.trim()} (${member.email || ''})`
         : (member.email || member.id);
+      els.adminDmRecipientFixed.innerHTML = `${escapeHtml(dmLabel)} ${adminBadgeHtml(member)}`;
     }
   } else {
     adminDmTargetId = null;
@@ -1019,6 +1043,26 @@ els.membersList.addEventListener('click', async (e) => {
 
   // Nhắn tin riêng (#78): mở modal soạn tin vào Chuông của thành viên này
   if (action === 'dm') { openAdminDmModal(member); return; }
+
+  // Đổi cấp OWNER/PHÓ ADMIN (#85): chỉ OWNER thao tác được và không tự giáng
+  // cấp chính mình (handler phía giao diện đã ẩn nút trong hai trường hợp này).
+  if (action === 'tier') {
+    if (adminTierOf(state.profile) !== 'owner' || member.id === state.userId) return;
+    const nextTier = adminTierOf(member) === 'owner' ? 'vice_admin' : 'owner';
+    const ok = await confirmAction(`Đổi cấp quản trị của "${member.email}" thành ${nextTier === 'owner' ? 'OWNER' : 'PHÓ ADMIN'}? Phân cấp chỉ khác hiển thị, quyền quản trị viên giữ nguyên.`);
+    if (!ok) return;
+    btn.disabled = true;
+    const { profile: updated, error } = await updateUserAdminTier(member.id, nextTier);
+    btn.disabled = false;
+    if (error || !updated) {
+      toast(`Chưa đổi được cấp quản trị${error?.message ? `: ${error.message}` : ''}. Nếu DB chưa có cột admin_tier, hãy chạy sql/admin_owner_tier.sql.`, 'error');
+      return;
+    }
+    member.admin_tier = updated.admin_tier || nextTier;
+    renderMembers();
+    toast(`Đã đặt ${member.email} thành ${nextTier === 'owner' ? 'OWNER' : 'PHÓ ADMIN'}.`);
+    return;
+  }
 
   if (action === 'revoke'
       && !(await confirmAction(`Thu hồi quyền tác giả của "${member.email}"? Người dùng sẽ trở lại vai trò Độc giả.`))) {
@@ -3236,6 +3280,16 @@ els.chapterList.addEventListener('click', async (e) => {
 
 // ------------------------- Hộp thư Tác giả / Nhắn Admin -------------------------
 
+// Tên người gửi trong Hộp thư Tác giả kèm hào quang Top tác giả / huy hiệu
+// quản trị (#85) — hồ sơ + hạng Top được loadAdminMessages nạp vào state trước.
+function adminMessageSenderHtml(m) {
+  const prof = state.adminMessageProfiles?.get(m.sender_id) || null;
+  const topRank = state.topAuthorRanks?.get(m.sender_id) || null;
+  const display = prof?.display_name?.trim() || m.sender_name || 'Thành viên';
+  const glow = glowNameClass(prof, topRank);
+  return `<span class="inline-flex items-center gap-1 text-xs font-semibold">${svgIcon('user', 'h-3.5 w-3.5')}<span class="${glow || 'text-[#b85c48] dark:text-[#d1745f]'}">${escapeHtml(display)}</span>${identityBadgesHtml(prof, topRank)}</span>`;
+}
+
 function renderAdminMessages(messages) {
   state.adminMessages = messages;
   const openCount = messages.filter((m) => m.status === 'open').length;
@@ -3253,7 +3307,7 @@ function renderAdminMessages(messages) {
   els.adminMessagesList.innerHTML = `<ul class="space-y-3">${messages.map((m) => `
     <li class="rounded-2xl border border-stone-200 bg-stone-50/60 p-4 dark:border-white/10 dark:bg-white/5">
       <div class="flex flex-wrap items-center gap-2">
-        <span class="inline-flex items-center gap-1 text-xs font-semibold text-[#b85c48] dark:text-[#d1745f]">${svgIcon('user', 'h-3.5 w-3.5')} ${escapeHtml(m.sender_name || 'Thành viên')}</span>
+        ${adminMessageSenderHtml(m)}
         <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold ${m.status === 'replied'
           ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
           : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'}">${m.status === 'replied' ? 'Đã trả lời' : 'Chưa trả lời'}</span>
@@ -3281,6 +3335,17 @@ async function loadAdminMessages() {
   try {
     const { messages, error } = await fetchAllAdminMessages();
     if (error) throw error;
+    // Danh tính + hạng Top của người gửi (#85) cho hào quang tên trong hộp thư.
+    try {
+      const senderIds = [...new Set((messages ?? []).map((m) => m.sender_id).filter(Boolean))];
+      if (senderIds.length) {
+        const { map } = await fetchProfilesByIds(senderIds);
+        state.adminMessageProfiles = map;
+      }
+      state.topAuthorRanks = await fetchTopAuthorRanks();
+    } catch (e) {
+      console.warn('[admin] Chưa tải được danh tính người gửi cho hộp thư:', e);
+    }
     renderAdminMessages(messages ?? []);
   } catch (e) {
     console.warn('[admin] Không tải được hộp thư tác giả:', e);
@@ -3439,10 +3504,13 @@ async function init() {
   state.scope = state.isAdmin ? 'all' : 'mine';
   const canManage = state.isAdmin || (role === 'author' && approved);
 
-  // Nhận diện vai trò: tiêu đề trang + badge SVG (vương miện ADMIN / bút Tác giả)
+  // Nhận diện vai trò: tiêu đề trang + badge SVG theo cấp OWNER/PHÓ ADMIN (#85) / bút Tác giả
   els.adminTitle.textContent = state.isAdmin ? 'Trung tâm Quản trị' : 'Phòng Sáng Tác';
+  const myTierBadge = adminTierOf(profile);
   els.roleBadge.innerHTML = state.isAdmin
-    ? `${svgIcon('crown', 'h-3.5 w-3.5')} ADMIN`
+    ? (myTierBadge === 'owner'
+      ? `${svgIcon('crown', 'h-3.5 w-3.5')} OWNER`
+      : `${svgIcon('shield', 'h-3.5 w-3.5')} PHÓ ADMIN`)
     : `${svgIcon('pen', 'h-3.5 w-3.5')} Tác giả`;
   els.roleBadge.classList.remove('hidden');
   els.roleBadge.classList.add('inline-flex', 'items-center', 'gap-1.5');

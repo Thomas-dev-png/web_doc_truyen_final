@@ -19,11 +19,14 @@ import {
   fetchStoryRatings, upsertStoryRating, summarizeRatings,
   fetchProfilesByIds, fetchAuthorChapterTotal,
   createNotification, notifyAdminUsers,
+  fetchTopStoryIdsByViews, fetchTopAuthorRanks,
 } from './api.js';
 import {
   escapeHtml, readUrl, formatViews, timeAgo, progressInfo, toProgressValue, formatDate, svgIcon, getAuthorRank,
   isFollowed, toggleFollow, isNominated, toggleNominated, getProgressFor,
   avatarHtml, formatUserIdentity, updateSeoMeta, seoDescriptionText,
+  adminTierOf, identityBadgesHtml, glowNameClass, topAuthorStyle,
+  topStoryBadgeHtml, topStoryRankOf,
 } from './utils.js';
 
 const params = new URLSearchParams(location.search);
@@ -37,6 +40,21 @@ const els = {
 
 // Dữ liệu truyện hiện tại (dùng cho các nút hành động)
 const storyData = { story: null, chapters: [], firstChapterId: null, chapterSort: 'asc' };
+
+// #85: hạng Top của truyện này (theo lượt xem) + hạng Top tác giả (theo tổng
+// lượt xem) — nạp trong init()/loadComments()/loadRatings() rồi dùng khi render.
+let storyTopRank = null;
+let topAuthorRanks = new Map();
+
+// Class cho tên hiển thị ở bình luận/đánh giá (#85): OWNER dùng ánh kim
+// shimmer sẵn có trong story.html, PHÓ ADMIN dùng .tvc-vice-name (story.html),
+// tác giả Top dùng hào quang gradient của utils, còn lại giữ màu gốc.
+function storyNameClass(profile, topRank, fallbackCls) {
+  const tier = adminTierOf(profile);
+  if (tier === 'owner') return 'tvc-admin-name';
+  if (tier === 'vice_admin') return 'tvc-vice-name';
+  return glowNameClass(profile, topRank) || fallbackCls;
+}
 
 // Từ khóa gửi Admin trong bình luận (nhờ hỗ trợ / báo lỗi / hỏi thể lệ)
 const ADMIN_KEYWORDS = /@admin|\badmin\b|hỗ trợ|ho\s*tro|báo lỗi|bao loi|nhờ admin|nho admin/i;
@@ -137,18 +155,22 @@ function coverHtml(story) {
       <span class="text-6xl font-serif font-bold opacity-70">${initial}</span>
       ${svgIcon('book', 'h-10 w-10 opacity-50')}
     </div>`;
-  // Huy hiệu TRUYỆN CHAT nổi góc trên-trái ảnh bìa (#73) — hiện cả khi dùng fallback
+  // Huy hiệu góc trên-trái ảnh bìa (#73 + #85): TOP 1-3 theo lượt xem đứng
+  // đầu cột huy hiệu, TRUYỆN CHAT xếp ngay bên dưới — hiện cả với fallback.
   const chatBadge = story.story_type === 'chat'
-    ? `<span class="absolute left-2 top-2 z-10 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-[#251300] shadow-md">${svgIcon('message', 'h-3.5 w-3.5')} Truyện Chat</span>`
+    ? `<span class="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-[#251300] shadow-md">${svgIcon('message', 'h-3.5 w-3.5')} Truyện Chat</span>`
     : '';
-  if (!story.cover_url) return `${fallback}${chatBadge}`;
+  const topBadge = topStoryBadgeHtml(storyTopRank);
+  const badgesHtml = (topBadge || chatBadge)
+    ? `<div class="absolute left-2 top-2 z-10 flex flex-col items-start gap-1">${topBadge}${chatBadge}</div>` : '';
+  if (!story.cover_url) return `${fallback}${badgesHtml}`;
   // Fallback TRƯỚC, ảnh SAU, cả hai absolute inset-0: ảnh luôn vẽ đè lên
   // placeholder (ảnh lỗi -> onerror ẩn ảnh để lộ fallback).
   return `
     ${fallback}
     <img src="${escapeHtml(story.cover_url)}" alt="${escapeHtml(story.title)}"
          class="absolute inset-0 h-full w-full object-cover"
-         onerror="this.classList.add('hidden');" />${chatBadge}`;
+         onerror="this.classList.add('hidden');" />${badgesHtml}`;
 }
 
 // Tag viên thuốc tình trạng kèm chấm trạng thái: hoàn thành = xanh lá trầm,
@@ -413,9 +435,10 @@ function renderRating() {
                 const rp = ratingState.profile || {};
                 const ident = formatUserIdentity(rp, ratingState.user.email || '');
                 const isAdmin = rp.role === 'admin';
-                return `${avatarHtml(rp, ratingState.user.email || '', { size: 'h-6 w-6', ringGold: isAdmin })}
-                  <span class="text-sm font-medium ${isAdmin ? 'tvc-admin-name' : 'text-stone-500 dark:text-stone-400'}">${escapeHtml(ident.name)}</span>
-                  ${isAdmin ? `<span class="inline-flex items-center gap-0.5 rounded-full border border-amber-300/80 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">${svgIcon('crown', 'h-3 w-3')} ADMIN ĐÁNH GIÁ</span>` : ''}`;
+                const rTopRank = topAuthorRanks.get(ratingState.user.id) || null;
+                return `${avatarHtml(rp, ratingState.user.email || '', { size: 'h-6 w-6', ringGold: isAdmin, topRank: rTopRank })}
+                  <span class="text-sm font-medium ${storyNameClass(rp, rTopRank, 'text-stone-500 dark:text-stone-400')}">${escapeHtml(ident.name)}</span>
+                  ${identityBadgesHtml(rp, rTopRank)}`;
               })()
             : ''}
         </div>
@@ -456,6 +479,8 @@ function isRatingBanned() {
 async function loadRatings() {
   ratingState.loading = true;
   renderRating();
+  // Hạng Top tác giả (#85) cho danh tính cạnh khung sao — cache ở api.js.
+  try { topAuthorRanks = await fetchTopAuthorRanks(); } catch { /* giữ map rỗng */ }
   try {
     if (!ratingState.user) {
       try { ratingState.user = await getCurrentUser(); } catch { /* khách */ }
@@ -653,12 +678,14 @@ function renderComments() {
   const me = commentState.profile || {};
   const meIdentity = formatUserIdentity(me, commentState.user?.email || '');
   const meIsAdmin = me.role === 'admin';
+  const meTopRank = commentState.user ? (topAuthorRanks.get(commentState.user.id) || null) : null;
   const composer = commentState.user
     ? `
       <form id="comment-form" class="mb-5 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
         <div class="mb-2 flex items-center gap-2">
-          ${avatarHtml(me, commentState.user?.email || '', { size: 'h-7 w-7', ringGold: meIsAdmin })}
-          <span class="text-sm font-medium ${meIsAdmin ? 'tvc-admin-name' : 'text-stone-700 dark:text-stone-200'}">${escapeHtml(meIdentity.name)}${meIsAdmin ? ` ${svgIcon('crown', 'h-3.5 w-3.5 text-amber-500')}` : ''}</span>
+          ${avatarHtml(me, commentState.user?.email || '', { size: 'h-7 w-7', ringGold: meIsAdmin, topRank: meTopRank })}
+          <span class="text-sm font-medium ${storyNameClass(me, meTopRank, 'text-stone-700 dark:text-stone-200')}">${escapeHtml(meIdentity.name)}</span>
+          ${identityBadgesHtml(me, meTopRank)}
         </div>
         <textarea id="comment-input" rows="3" maxlength="1000"
                   placeholder="Chia sẻ cảm nhận về truyện..."
@@ -687,9 +714,15 @@ function renderComments() {
         const prof = commentState.profiles.get(c.user_id);
         const { name } = formatUserIdentity(prof, c.email || '');
         const isAdmin = prof?.role === 'admin';
-        const cardCls = isAdmin
+        const tier = adminTierOf(prof);
+        const topRank = topAuthorRanks.get(c.user_id) || null;
+        const cardCls = tier === 'owner'
           ? 'tvc-admin-card rounded-2xl p-4 shadow-sm'
-          : 'rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]';
+          : tier === 'vice_admin'
+            ? 'tvc-vice-card rounded-2xl p-4 shadow-sm'
+            : topRank
+              ? `rounded-2xl border bg-white p-4 dark:border-white/10 dark:bg-[#1c1c1c] ${topAuthorStyle(topRank).card}`
+              : 'rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]';
         // #81: bình luận theo chương -> badge "Chương N" cạnh tên người
         // bình luận, bấm vào mở thẳng chương đó. fetchComments() đã join
         // chapters(id, chapter_number, title) vào c.chapter/c.chapters.
@@ -701,12 +734,12 @@ function renderComments() {
         return `
           <li class="${cardCls}">
             <div class="flex items-center gap-3">
-              ${avatarHtml(prof, c.email || '', { size: 'h-8 w-8', ringGold: isAdmin })}
+              ${avatarHtml(prof, c.email || '', { size: 'h-8 w-8', ringGold: isAdmin, topRank })}
               <div class="min-w-0 flex-1">
-                <p class="flex min-w-0 items-center gap-1.5 text-sm font-medium ${isAdmin ? 'tvc-admin-name' : 'text-stone-700 dark:text-stone-200'}">
-                  <span class="truncate">${escapeHtml(name)}</span>
+                <p class="flex min-w-0 items-center gap-1.5 text-sm font-medium">
+                  <span class="truncate ${storyNameClass(prof, topRank, 'text-stone-700 dark:text-stone-200')}">${escapeHtml(name)}</span>
+                  ${identityBadgesHtml(prof, topRank)}
                   ${chapterBadge}
-                  ${isAdmin ? `<span class="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-300/80 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">${svgIcon('crown', 'h-3 w-3')} ADMIN</span>` : ''}
                 </p>
                 <p class="text-xs text-stone-400">${timeAgo(c.created_at)}</p>
               </div>
@@ -747,6 +780,9 @@ async function loadComments() {
       const { map } = await fetchProfilesByIds(commenterIds);
       commentState.profiles = map;
     }
+    // Hạng Top tác giả (#85) cho hào quang tên + khung viền — promise cache
+    // ở api.js nên cả khu đánh giá dùng chung, lỗi chỉ console.warn bên trong.
+    topAuthorRanks = await fetchTopAuthorRanks();
   } catch (e) {
     console.error('[story] Lỗi tải bình luận:', e);
     els.comments.innerHTML =
@@ -990,6 +1026,9 @@ async function init() {
   if (!story) { renderMessage('Không tìm thấy truyện.', true); return; }
 
   storyData.story = story;
+  // Hạng Top 1-3 của truyện theo lượt xem (#85) cho huy hiệu trên ảnh bìa.
+  try { storyTopRank = topStoryRankOf(await fetchTopStoryIdsByViews(), story.id); }
+  catch { /* không gắn huy hiệu TOP */ }
   // SEO động: title/meta/OG theo đúng truyện vừa tải (ảnh bìa thật)
   updateSeoMeta({
     title: `${story.title} — Tài Văn Các`,
