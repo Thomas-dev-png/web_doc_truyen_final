@@ -1229,13 +1229,14 @@ function renderChapterCommentComposer() {
   const meIdentity = formatUserIdentity(me, social.user.email || '');
   const meIsAdmin = me.role === 'admin';
   const meTopRank = readTopAuthorRanks.get(social.user?.id) || null;
+  const meBadges = identityBadgesHtml(me, meTopRank, { level: true });
   wrap.innerHTML = `
     <form id="chapter-comment-form" class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
-      <div class="mb-2 flex items-center gap-2">
+      <div class="flex items-center gap-2">
         ${avatarHtml(me, social.user.email || '', { size: 'h-7 w-7', ringGold: meIsAdmin, topRank: meTopRank })}
-        <span class="truncate text-sm font-medium ${glowNameClass(me, meTopRank) || 'text-stone-700 dark:text-stone-200'}">${escapeHtml(meIdentity.name)}</span>
-        ${identityBadgesHtml(me, meTopRank, { level: true })}
+        <span class="min-w-0 flex-1 truncate text-sm font-medium ${glowNameClass(me, meTopRank) || 'text-stone-700 dark:text-stone-200'}">${escapeHtml(meIdentity.name)}</span>
       </div>
+      ${meBadges ? `<div class="mt-1.5 mb-2 flex flex-wrap items-center gap-1.5">${meBadges}</div>` : ''}
       <textarea id="chapter-comment-input" rows="3" maxlength="1000"
                 placeholder="Cảm nhận của bạn về chương này..."
                 class="w-full resize-y rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100"></textarea>
@@ -1290,6 +1291,7 @@ function renderChapterCommentList() {
     const isAdmin = prof?.role === 'admin';
     const tier = adminTierOf(prof);
     const topRank = readTopAuthorRanks.get(c.user_id) || null;
+    const badges = identityBadgesHtml(prof, topRank, { level: true });
     const canDelete = social.user && (social.isAdmin || c.user_id === social.user.id);
     const cardCls = tier === 'owner'
       ? 'rounded-2xl border border-amber-400 bg-amber-50 p-4 shadow-[0_0_16px_rgba(245,158,11,0.38),inset_0_0_0_1px_rgba(184,92,72,0.65)] dark:border-amber-400/60 dark:bg-amber-950/30'
@@ -1302,11 +1304,11 @@ function renderChapterCommentList() {
       <li class="${cardCls}">
         <div class="flex items-center gap-3">
           ${avatarHtml(prof, c.email || '', { size: 'h-8 w-8', ringGold: isAdmin, topRank })}
-          <div class="min-w-0 flex-1">
+          <div class="min-w-0 flex-1 overflow-x-hidden">
             <p class="flex min-w-0 items-center gap-1.5 text-sm font-medium">
-              <span class="truncate ${glowNameClass(prof, topRank) || 'text-stone-700 dark:text-stone-200'}">${escapeHtml(name)}</span>
-              ${identityBadgesHtml(prof, topRank, { level: true })}
+              <span class="min-w-0 truncate ${glowNameClass(prof, topRank) || 'text-stone-700 dark:text-stone-200'}">${escapeHtml(name)}</span>
             </p>
+            ${badges ? `<p class="mt-1 flex flex-wrap items-center gap-1.5">${badges}</p>` : ''}
             <p class="text-xs text-stone-400">${timeAgo(c.created_at)}</p>
           </div>
           ${canDelete

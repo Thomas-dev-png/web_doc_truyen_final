@@ -439,21 +439,24 @@ function renderRating() {
           ? '<p class="mt-1 text-xs text-stone-400">Chưa có đánh giá nào — hãy là người đầu tiên!</p>' : ''}
       </div>
       <div>
-        <div class="flex items-center gap-2">
-          <p class="text-sm font-medium text-stone-700 dark:text-stone-200">Đánh giá của bạn</p>
-          ${ratingState.user
-            ? (() => {
-                const rp = ratingState.profile || {};
-                const ident = formatUserIdentity(rp, ratingState.user.email || '');
-                const isAdmin = rp.role === 'admin';
-                const rTopRank = topAuthorRanks.get(ratingState.user.id) || null;
-                return `${avatarHtml(rp, ratingState.user.email || '', { size: 'h-6 w-6', ringGold: isAdmin, topRank: rTopRank })}
-                  <span class="text-sm font-medium ${storyNameClass(rp, rTopRank, 'text-stone-500 dark:text-stone-400')}">${escapeHtml(ident.name)}</span>
-                  ${identityBadgesHtml(rp, rTopRank, { level: true })}`;
-              })()
-            : ''}
-        </div>
-        <div id="rating-stars" class="mt-1 flex items-center gap-1" role="radiogroup" aria-label="Chọn số sao đánh giá">
+        <p class="text-sm font-medium text-stone-700 dark:text-stone-200">Đánh giá của bạn</p>
+        ${ratingState.user
+          ? (() => {
+              const rp = ratingState.profile || {};
+              const ident = formatUserIdentity(rp, ratingState.user.email || '');
+              const isAdmin = rp.role === 'admin';
+              const rTopRank = topAuthorRanks.get(ratingState.user.id) || null;
+              const rBadges = identityBadgesHtml(rp, rTopRank, { level: true });
+              // #93: Avatar + Tên một hàng, dải huy hiệu xuống dòng riêng
+              // (flex-wrap) — không tràn ngang/ép dọc tên trên mobile.
+              return `<div class="mt-1.5 flex min-w-0 items-center gap-2">
+                  ${avatarHtml(rp, ratingState.user.email || '', { size: 'h-6 w-6', ringGold: isAdmin, topRank: rTopRank })}
+                  <span class="min-w-0 truncate text-sm font-medium ${storyNameClass(rp, rTopRank, 'text-stone-500 dark:text-stone-400')}">${escapeHtml(ident.name)}</span>
+                </div>
+                ${rBadges ? `<div class="mt-1 flex flex-wrap items-center gap-1.5">${rBadges}</div>` : ''}`;
+            })()
+          : ''}
+        <div id="rating-stars" class="mt-2 flex items-center gap-1" role="radiogroup" aria-label="Chọn số sao đánh giá">
           ${[1, 2, 3, 4, 5].map((i) => `
             <button type="button" data-rate-star="${i}" ${starsDisabled ? 'disabled' : ''}
                     class="p-0.5 text-stone-300 transition hover:text-[#f59e0b] disabled:cursor-not-allowed dark:text-stone-600"
@@ -690,14 +693,15 @@ function renderComments() {
   const meIdentity = formatUserIdentity(me, commentState.user?.email || '');
   const meIsAdmin = me.role === 'admin';
   const meTopRank = commentState.user ? (topAuthorRanks.get(commentState.user.id) || null) : null;
+  const meBadges = identityBadgesHtml(me, meTopRank, { level: true });
   const composer = commentState.user
     ? `
       <form id="comment-form" class="mb-5 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
-        <div class="mb-2 flex items-center gap-2">
+        <div class="flex items-center gap-2">
           ${avatarHtml(me, commentState.user?.email || '', { size: 'h-7 w-7', ringGold: meIsAdmin, topRank: meTopRank })}
-          <span class="text-sm font-medium ${storyNameClass(me, meTopRank, 'text-stone-700 dark:text-stone-200')}">${escapeHtml(meIdentity.name)}</span>
-          ${identityBadgesHtml(me, meTopRank, { level: true })}
+          <span class="min-w-0 flex-1 truncate text-sm font-medium ${storyNameClass(me, meTopRank, 'text-stone-700 dark:text-stone-200')}">${escapeHtml(meIdentity.name)}</span>
         </div>
+        ${meBadges ? `<div class="mt-1.5 mb-2 flex flex-wrap items-center gap-1.5">${meBadges}</div>` : ''}
         <textarea id="comment-input" rows="3" maxlength="1000"
                   placeholder="Chia sẻ cảm nhận về truyện..."
                   class="w-full resize-y rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
@@ -739,6 +743,7 @@ function renderComments() {
         // chapters(id, chapter_number, title) vào c.chapter/c.chapters.
         const chapterInfo = c.chapter || c.chapters;
         const chapterId = c.chapter_id || chapterInfo?.id;
+        const badges = identityBadgesHtml(prof, topRank, { level: true });
         const chapterBadge = chapterId
           ? `<a href="${readUrl(storyId, chapterId)}" title="Mở chương này" class="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#b85c48]/30 bg-[#b85c48]/10 px-2 py-0.5 text-[10px] font-bold text-[#b85c48] transition hover:bg-[#b85c48]/20 dark:border-[#b85c48]/40 dark:text-[#d1745f]">${svgIcon('message-circle', 'h-3 w-3')} Chương${chapterInfo?.chapter_number != null ? ` ${chapterInfo.chapter_number}` : ''}</a>`
           : '';
@@ -746,12 +751,12 @@ function renderComments() {
           <li class="${cardCls}">
             <div class="flex items-center gap-3">
               ${avatarHtml(prof, c.email || '', { size: 'h-8 w-8', ringGold: isAdmin, topRank })}
-              <div class="min-w-0 flex-1">
+              <div class="min-w-0 flex-1 overflow-x-hidden">
                 <p class="flex min-w-0 items-center gap-1.5 text-sm font-medium">
-                  <span class="truncate ${storyNameClass(prof, topRank, 'text-stone-700 dark:text-stone-200')}">${escapeHtml(name)}</span>
-                  ${identityBadgesHtml(prof, topRank, { level: true })}
+                  <span class="min-w-0 truncate ${storyNameClass(prof, topRank, 'text-stone-700 dark:text-stone-200')}">${escapeHtml(name)}</span>
                   ${chapterBadge}
                 </p>
+                ${badges ? `<p class="mt-1 flex flex-wrap items-center gap-1.5">${badges}</p>` : ''}
                 <p class="text-xs text-stone-400">${timeAgo(c.created_at)}</p>
               </div>
               <span class="flex shrink-0 items-center gap-1">
@@ -766,7 +771,7 @@ function renderComments() {
                   : ''}
               </span>
             </div>
-            <p class="mt-2 whitespace-pre-line text-sm leading-relaxed text-stone-700 dark:text-stone-200">${escapeHtml(c.content)}</p>
+            <p class="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-stone-700 dark:text-stone-200">${escapeHtml(c.content)}</p>
           </li>`;
       }).join('')}</ul>`
     : `<p class="rounded-2xl border border-dashed border-white/20 p-6 text-center text-sm text-stone-500 dark:text-stone-400">
