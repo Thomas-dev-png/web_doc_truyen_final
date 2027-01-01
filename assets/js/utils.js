@@ -368,7 +368,7 @@ export function parseChatContent(content) {
         id: m.id || makeChatMessageId(),
         type: ['dialogue', 'narrator', 'system'].includes(m.type) ? m.type : 'dialogue',
         character_id: m.character_id || null,
-        text: m.text,
+        text: String(m.text).normalize('NFC'),
       }));
   } catch {
     return [];
@@ -382,7 +382,7 @@ export function serializeChatContent(messages) {
       id: m.id || makeChatMessageId(),
       type: ['dialogue', 'narrator', 'system'].includes(m.type) ? m.type : 'dialogue',
       character_id: m.type === 'dialogue' ? (m.character_id || null) : null,
-      text: String(m.text ?? '').trim(),
+      text: String(m.text ?? '').normalize('NFC').trim(),
     }))
     .filter((m) => m.text.length > 0);
   return JSON.stringify(list);

@@ -135,6 +135,7 @@ const els = {
   chSplitToggle: document.getElementById('ch-split-toggle'),
   chFocusToggle: document.getElementById('ch-focus-toggle'),
   chEditorWrap: document.getElementById('ch-editor-wrap'),
+  chEditorBody: document.getElementById('chapter-editor-body'),
   chStarterBar: document.getElementById('ch-starter-bar'),
 
   storyView: document.getElementById('story-view'),
@@ -1895,13 +1896,11 @@ function updateEditorStats() {
   const words = els.chapterContent.value.trim().split(/\s+/).filter(Boolean).length;
   els.chWordCount.textContent = `${words.toLocaleString('vi-VN')} từ`;
   updateChapterGoal(words);
-  if (!words) {
-    els.chReadTime.textContent = '—';
-  } else if (words < WORDS_PER_MINUTE) {
-    els.chReadTime.textContent = '< 1 phút đọc';
-  } else {
-    els.chReadTime.textContent = `~${Math.ceil(words / WORDS_PER_MINUTE)} phút đọc`;
-  }
+  // #83: 0 từ -> "0 phút đọc"; còn lại luôn ~N phút với N = max(1, ceil(words/220))
+  // (tuyệt đối không dính dấu "-" hay placeholder "—" vào số phút).
+  els.chReadTime.textContent = !words
+    ? '0 phút đọc'
+    : `~${Math.max(1, Math.ceil(words / WORDS_PER_MINUTE))} phút đọc`;
 }
 
 // Chuẩn hóa toàn bộ chương (utils.normalizeChapterText): NFC ghép dấu,
@@ -1953,6 +1952,11 @@ function renderChapterPreview() {
 function setEditorMode(mode) {
   editorMode = mode;
   const split = mode === 'split';
+  // #83: đánh dấu mode lên vùng thân + wrap để CSS mobile cho phép cuộn tổng
+  // duy nhất ở Chia đôi/Xem trước nhỏ màn hình (còn lại thân overflow-hidden,
+  // chỉ khung viết tự cuộn).
+  if (els.chEditorWrap) els.chEditorWrap.dataset.editorMode = mode;
+  if (els.chEditorBody) els.chEditorBody.dataset.editorMode = mode;
   els.chapterContent.classList.toggle('hidden', mode === 'preview');
   els.chapterPreview.classList.toggle('hidden', mode === 'edit');
   // Chia đôi: trái viết — phải xem trước (CSS .ch-split ở admin.html, chỉ lg)
@@ -2128,8 +2132,10 @@ async function initChatBuilder(chapter) {
     console.warn('[admin] Không tải được dàn nhân vật truyện chat:', error);
     toast('Không tải được dàn nhân vật — kiểm tra đã chạy sql/chat_stories.sql chưa.', 'error');
   }
-  chatState.characters = characters ?? [];
-  chatState.messages = parseChatContent(els.chapterContent.value || chapter?.content || '');
+  // Tên nhân vật + thoại từ DB cũng ép NFC ngay khi nạp (#83) — chương cũ lưu
+  // NFD sẽ hiển thị dấu chuẩn trong Chat Builder; parseChatContent cũng tự NFC từng thoại.
+  chatState.characters = (characters ?? []).map((c) => ({ ...c, name: normalizeUnicode(c?.name || '') }));
+  chatState.messages = parseChatContent(normalizeUnicode(els.chapterContent.value || chapter?.content || ''));
   chatState.speaker = chatState.characters[0]?.id || 'narrator';
   renderChatCast();
   renderChatSpeakers();
