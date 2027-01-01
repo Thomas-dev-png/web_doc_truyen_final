@@ -120,6 +120,7 @@ const ICON_PATHS = {
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
   sparkles: '<path d="M12 3l1.8 4.6L18.4 9l-4.6 1.4L12 15l-1.8-4.6L5.6 9l4.6-1.4z"/><path d="M19 14l.9 2.2L22 17l-2.1.8L19 20l-.9-2.2L16 17l2.1-.8z"/>',
+  scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.56" y1="14.56" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/>',
 };
 
 const ICON_FILLED = {
@@ -171,6 +172,52 @@ export function normalizeChapterText(value) {
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+// Tách đoạn thoại dính liền trong đoạn văn dài thành từng đoạn riêng (#82):
+// ngắt dòng kép trước/sau câu hội thoại mở bằng dấu ngoặc kép cong/thẳng
+// (“...” / "...") hoặc gạch đầu dòng thoại "- ", kể cả khi thoại nằm giữa
+// dòng hoặc đầu dòng đơn. Ngoặc kép thẳng được ghép cặp thành ngoặc cong
+// trước khi tách; văn bản không có thoại dính liền thì giữ nguyên.
+export function splitDialogueParagraphs(value) {
+  let text = String(value ?? '').normalize('NFC').replace(/\r\n?/g, '\n');
+  let quoteOpen = false;
+  let converted = '';
+  for (const ch of text) {
+    if (ch === '"') {
+      converted += quoteOpen ? '”' : '“';
+      quoteOpen = !quoteOpen;
+    } else {
+      converted += ch;
+    }
+  }
+  text = normalizeChapterText(converted);
+  return text.split(/\n{2,}/).map((paragraph) => {
+    const out = paragraph
+      .replace(/([^\s])\s+(“)/g, '$1\n\n$2')
+      .replace(/”\s+(?=[“A-ZÀ-Ỹ])/g, '”\n\n')
+      .replace(/([.!?…])\s+-\s+/g, '$1\n\n- ')
+      .replace(/”\s+-\s+/g, '”\n\n- ')
+      .replace(/([^\s])\s+-\s+(?=[A-ZÀ-Ỹ])/g, '$1\n\n- ');
+    const parts = [];
+    let current = [];
+    for (const rawLine of out.split('\n')) {
+      const line = rawLine.trim();
+      if (!line) {
+        if (current.length) { parts.push(current.join('\n')); current = []; }
+        continue;
+      }
+      const startsDialogue = line.startsWith('- ') || line.startsWith('“');
+      if (startsDialogue && current.length) {
+        parts.push(current.join('\n'));
+        current = [line];
+      } else {
+        current.push(line);
+      }
+    }
+    if (current.length) parts.push(current.join('\n'));
+    return parts.join('\n\n');
+  }).join('\n\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 // Escape HTML rồi chuyển marker thành thẻ định dạng (an toàn cho trang đọc + xem trước).
