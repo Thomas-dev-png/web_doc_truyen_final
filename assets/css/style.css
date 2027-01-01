@@ -1,0 +1,32 @@
+/* ============================================================
+   assets/css/style.css — quy tắc CSS toàn cục dùng chung mọi trang (#99)
+   Nạp kèm sau Tailwind CDN ở <head> của từng trang.
+   ============================================================ */
+
+/* Native controls (popup <select>/<option>, thanh cuộn, ô ngày...) bám
+   theo đúng chế độ Sáng/Tối của trang thay vì mặc định của hệ điều hành:
+   thiếu khai báo này, Dark Mode vẫn vẽ danh sách lựa chọn nền trắng. */
+html.dark {
+  color-scheme: dark;
+}
+
+html:not(.dark) {
+  color-scheme: light;
+}
+
+/* Popup lựa chọn của <select>: nền và chữ luôn tương phản đúng token
+   Dark-first (#1c1c1c / #f4f4f5) hoặc Light (#ffffff / #18181b),
+   không bao giờ "trắng bóc chữ trắng" trên Dark Mode (#99). */
+html.dark select,
+html.dark select option,
+html.dark select optgroup {
+  background-color: #1c1c1c;
+  color: #f4f4f5;
+}
+
+html:not(.dark) select,
+html:not(.dark) select option,
+html:not(.dark) select optgroup {
+  background-color: #ffffff;
+  color: #18181b;
+}
