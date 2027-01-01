@@ -157,6 +157,22 @@ const els = {
   chEditorBody: document.getElementById('chapter-editor-body'),
   chStarterBar: document.getElementById('ch-starter-bar'),
 
+  // Trợ lý bút pháp AI (#114)
+  chAiBar: document.getElementById('ch-ai-bar'),
+  chAiIcon: document.getElementById('ch-ai-icon'),
+  aiContinueBtn: document.getElementById('ai-continue-btn'),
+  aiPolishBtn: document.getElementById('ai-polish-btn'),
+  aiStatus: document.getElementById('ai-status'),
+  aiPanel: document.getElementById('ai-result-panel'),
+  aiResultTitle: document.getElementById('ai-result-title'),
+  aiResultMeta: document.getElementById('ai-result-meta'),
+  aiResultText: document.getElementById('ai-result-text'),
+  aiResultError: document.getElementById('ai-result-error'),
+  aiApplyBtn: document.getElementById('ai-apply-btn'),
+  aiRetryBtn: document.getElementById('ai-retry-btn'),
+  aiPanelClose: document.getElementById('ai-panel-close'),
+  aiPanelCloseIcon: document.getElementById('ai-panel-close-icon'),
+
   storyView: document.getElementById('story-view'),
   chapterView: document.getElementById('chapter-view'),
   storyList: document.getElementById('story-list'),
@@ -184,6 +200,18 @@ const els = {
   storyType: document.getElementById('story-type'),
   storyTags: document.getElementById('story-tags'),
   storyTagsChips: document.getElementById('story-tags-chips'),
+
+  // Trợ lý AI văn án (#114)
+  storyAiBtn: document.getElementById('story-ai-synopsis-btn'),
+  storyAiBtnIcon: document.getElementById('story-ai-btn-icon'),
+  storyAiBtnLabel: document.getElementById('story-ai-btn-label'),
+  storyAiMsg: document.getElementById('story-ai-msg'),
+  storyAiPanel: document.getElementById('story-ai-panel'),
+  storyAiPanelIcon: document.getElementById('story-ai-panel-icon'),
+  storyAiResult: document.getElementById('story-ai-result'),
+  storyAiApply: document.getElementById('story-ai-apply'),
+  storyAiRetry: document.getElementById('story-ai-retry'),
+  storyAiClose: document.getElementById('story-ai-close'),
 
   // Sự kiện (chỉ admin)
   eventEnabled: document.getElementById('event-enabled'),
@@ -1720,6 +1748,7 @@ export function openStoryModal(story) {
     story?.cover_url ? 'Ảnh bìa hiện tại — chọn ảnh mới để thay thế.' : '',
   );
   showCoverError('');
+  resetAiSynopsisPanel();
 
   openModal('story-modal');
 }
@@ -2620,15 +2649,16 @@ function setChatBuilderMode(isChat) {
   if (isChat) {
     [els.chapterContent, els.chapterPreview, els.chStarterBar, els.chFormatBar, els.chFindBar,
      els.chNormalize, els.chSplitDialogue, els.chGlossaryToggle, els.chGlossaryBar, els.chGoalBar,
-     els.chFindToggle, els.chSplitToggle, els.chFocusToggle, els.chPreviewToggle]
+     els.chFindToggle, els.chSplitToggle, els.chFocusToggle, els.chPreviewToggle, els.chAiBar]
       .forEach((el) => el?.classList.add('hidden'));
+    els.aiPanel?.classList.add('hidden'); // panel AI chỉ thuộc soạn thường (#114)
     els.chEditorWrap?.classList.remove('ch-split');
   } else {
     // Khôi phục đúng trạng thái soạn thường (setEditorMode lo phần edit/preview/split);
     // thanh sổ tay từ khóa giữ trạng thái đóng mặc định mỗi lần mở modal (openChapterModal lo).
     [els.chStarterBar, els.chFormatBar, els.chFindBar,
      els.chNormalize, els.chSplitDialogue, els.chGlossaryToggle, els.chGoalBar,
-     els.chFindToggle, els.chFocusToggle]
+     els.chFindToggle, els.chFocusToggle, els.chAiBar]
       .forEach((el) => el?.classList.remove('hidden'));
     setEditorMode(editorMode);
   }
@@ -3081,6 +3111,7 @@ async function openChapterModal(chapterId) {
     setGlossaryOpen(false);
     setDraftNote('');
     hideChapterDraftBanner();
+    resetAiChapterPanel();
 
     const draft = loadChapterDraftFor(state.currentStory.id, chapter?.id || null);
     pendingChapterDraft = null;
@@ -3108,6 +3139,288 @@ async function openChapterModal(chapterId) {
     suppressDraftSave = false;
   }
 }
+
+// ============================================================
+// TRỢ LÝ BÚT PHÁP AI (#114) — gọi Pages Function /api/ai-assistant
+// (Gemini proxy phía server, khóa API không nằm ở client). Mọi lỗi
+// đều êm: console.warn + thông báo inline gọn, không chặn luồng
+// soạn thảo / lưu truyện. Chèn kết quả qua insertTextAtCursor nên
+// tự động ké theo Hoàn tác (#84) + lưu nháp + đếm từ như gõ tay.
+// ============================================================
+
+const AI_FRIENDLY_ERROR = 'Trợ lý AI đang tạm nghỉ hoặc chưa cấu hình khóa API, vui lòng thử lại sau.';
+const AI_CALL_TIMEOUT_MS = 20000;
+const aiSynopsisState = { busy: false, applied: false, prevDescription: '' };
+const aiChapterState = { busy: false, mode: null, text: '', rangeStart: 0, rangeEnd: 0, polishSource: 'last', lastMode: null };
+
+function aiErrorMessage(e) {
+  if (e?.name === 'AbortError') return AI_FRIENDLY_ERROR;
+  return String(e?.message || AI_FRIENDLY_ERROR);
+}
+
+async function callAiAssistant(payload) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_CALL_TIMEOUT_MS);
+  try {
+    const res = await fetch('/api/ai-assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    let data = null;
+    try { data = await res.json(); } catch { /* môi trường chưa bật Pages Functions */ }
+    if (!res.ok || !data?.ok || !String(data.text || '').trim()) {
+      throw new Error(String(data?.error || AI_FRIENDLY_ERROR));
+    }
+    return String(data.text).trim();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function setAiButtonBusy(btn, busy, busyLabel) {
+  if (!btn) return;
+  if (busy) {
+    btn.dataset.aiOrigHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = `${svgIcon('refresh', 'h-3.5 w-3.5 animate-spin')} ${escapeHtml(busyLabel || 'Đang xử lý…')}`;
+  } else {
+    btn.disabled = false;
+    if (btn.dataset.aiOrigHtml) btn.innerHTML = btn.dataset.aiOrigHtml;
+  }
+}
+
+// ---------- AI Gợi ý văn án (modal truyện) ----------
+
+function resetAiSynopsisPanel() {
+  aiSynopsisState.applied = false;
+  aiSynopsisState.prevDescription = '';
+  els.storyAiPanel?.classList.add('hidden');
+  if (els.storyAiApply) els.storyAiApply.textContent = 'Áp dụng vào ô giới thiệu';
+  if (els.storyAiResult) els.storyAiResult.textContent = '';
+  showStoryAiMsg('');
+}
+
+function showStoryAiMsg(msg) {
+  if (!els.storyAiMsg) return;
+  els.storyAiMsg.textContent = msg || '';
+  els.storyAiMsg.classList.toggle('hidden', !msg);
+}
+
+async function requestAiSynopsis() {
+  if (aiSynopsisState.busy) return;
+  const title = (els.storyTitle?.value || '').trim();
+  const genre = els.storyGenre?.value || '';
+  const idea = (els.storyDescription?.value || '').trim();
+  if (!title && !idea) {
+    showStoryAiMsg('Hãy nhập tên truyện hoặc ý tưởng sơ bộ, rồi nhờ AI viết văn án.');
+    els.storyTitle?.focus();
+    return;
+  }
+  showStoryAiMsg('');
+  aiSynopsisState.busy = true;
+  setAiButtonBusy(els.storyAiBtn, true, 'Đang nghĩ…');
+  if (els.storyAiRetry) els.storyAiRetry.disabled = true;
+  try {
+    const text = await callAiAssistant({ mode: 'synopsis', title, genre, idea });
+    if (els.storyAiResult) els.storyAiResult.textContent = text;
+    aiSynopsisState.applied = false;
+    if (els.storyAiApply) els.storyAiApply.textContent = 'Áp dụng vào ô giới thiệu';
+    els.storyAiPanel?.classList.remove('hidden');
+  } catch (e) {
+    console.warn('[admin] AI gợi ý văn án lỗi:', e);
+    showStoryAiMsg(aiErrorMessage(e));
+  } finally {
+    aiSynopsisState.busy = false;
+    setAiButtonBusy(els.storyAiBtn, false);
+    if (els.storyAiRetry) els.storyAiRetry.disabled = false;
+  }
+}
+
+els.storyAiBtn?.addEventListener('click', requestAiSynopsis);
+els.storyAiRetry?.addEventListener('click', requestAiSynopsis);
+els.storyAiApply?.addEventListener('click', () => {
+  if (!els.storyDescription) return;
+  if (!aiSynopsisState.applied) {
+    aiSynopsisState.prevDescription = els.storyDescription.value;
+    els.storyDescription.value = els.storyAiResult?.textContent || '';
+    aiSynopsisState.applied = true;
+    if (els.storyAiApply) els.storyAiApply.textContent = 'Hoàn tác';
+  } else {
+    els.storyDescription.value = aiSynopsisState.prevDescription;
+    aiSynopsisState.applied = false;
+    if (els.storyAiApply) els.storyAiApply.textContent = 'Áp dụng vào ô giới thiệu';
+  }
+  els.storyDescription.focus();
+});
+els.storyAiClose?.addEventListener('click', () => els.storyAiPanel?.classList.add('hidden'));
+
+// ---------- Trợ lý bút pháp trong editor chương ----------
+
+function aiStatusShow(msg, isError = false) {
+  if (!els.aiStatus) return;
+  els.aiStatus.textContent = msg || '';
+  els.aiStatus.classList.remove('hidden');
+  els.aiStatus.className = 'min-w-0 text-xs ' + (isError ? 'text-red-600' : 'text-stone-500 dark:text-stone-400');
+}
+
+function aiStatusHide() {
+  if (!els.aiStatus) return;
+  els.aiStatus.classList.add('hidden');
+  els.aiStatus.textContent = '';
+}
+
+function showAiChapterError(msg) {
+  if (!els.aiResultError) return;
+  els.aiResultError.textContent = msg || '';
+  els.aiResultError.classList.toggle('hidden', !msg);
+}
+
+function resetAiChapterPanel() {
+  aiChapterState.busy = false;
+  aiChapterState.mode = null;
+  aiChapterState.text = '';
+  aiChapterState.lastMode = null;
+  els.aiPanel?.classList.add('hidden');
+  if (els.aiResultText) els.aiResultText.textContent = '';
+  if (els.aiResultError) { els.aiResultError.classList.add('hidden'); els.aiResultError.textContent = ''; }
+  if (els.aiApplyBtn) els.aiApplyBtn.disabled = true;
+  aiStatusHide();
+}
+
+// Khoảng của đoạn cuối cùng (tách bằng dòng trống) trong toàn văn.
+function aiLastParagraphRange(text) {
+  const endTrimmed = String(text || '').replace(/\s+$/, '');
+  if (!endTrimmed.trim()) return null;
+  let start = 0;
+  const re = /\n[ \t]*\n/g;
+  let m;
+  while ((m = re.exec(endTrimmed))) start = m.index + m[0].length;
+  return { start, end: endTrimmed.length };
+}
+
+function renderAiChapterResult() {
+  const isContinue = aiChapterState.mode === 'continue';
+  if (els.aiResultTitle) {
+    els.aiResultTitle.innerHTML = `${svgIcon('sparkles', 'h-4 w-4 shrink-0 text-[#f59e0b]')} ${isContinue ? 'AI gợi ý viết tiếp' : 'Đoạn văn đã chuốt lại'}`;
+  }
+  if (els.aiResultMeta) {
+    els.aiResultMeta.textContent = isContinue
+      ? 'Gợi ý nối tiếp đoạn đang viết dở — đọc thử rồi chèn vào cuối chương, hoặc tạo gợi ý khác.'
+      : aiChapterState.polishSource === 'selection'
+        ? 'Bản chuốt của đoạn đang bôi đen — đối chiếu trong khung viết rồi thay thế (Hoàn tác ở thanh công cụ nếu không ưng).'
+        : 'Bản chuốt của đoạn cuối chương — đối chiếu trong khung viết rồi thay thế (Hoàn tác ở thanh công cụ nếu không ưng).';
+    els.aiResultMeta.classList.remove('hidden');
+  }
+  if (els.aiResultText) els.aiResultText.textContent = aiChapterState.text || '';
+  if (els.aiApplyBtn) {
+    els.aiApplyBtn.textContent = isContinue ? 'Chèn vào cuối chương' : 'Thay thế đoạn này';
+    els.aiApplyBtn.disabled = !aiChapterState.text;
+  }
+  els.aiPanel?.classList.remove('hidden');
+  try { els.aiPanel?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch { /* bỏ qua */ }
+}
+
+async function runAiChapter(mode) {
+  const ta = els.chapterContent;
+  if (!ta || aiChapterState.busy || chatState.active) return;
+  const value = ta.value;
+  let payload = null;
+  let rangeStart = 0;
+  let rangeEnd = 0;
+  let polishSource = 'last';
+
+  if (mode === 'continue') {
+    const tail = value.slice(-2500);
+    if (tail.trim().length < 50) {
+      aiStatusShow('Hãy viết thêm một đoạn (khoảng 50+ ký tự) rồi nhờ AI viết tiếp giúp.', true);
+      return;
+    }
+    payload = { mode, text: tail };
+  } else {
+    const selStart = ta.selectionStart ?? value.length;
+    const selEnd = ta.selectionEnd ?? selStart;
+    if (selEnd > selStart && value.slice(selStart, selEnd).trim()) {
+      rangeStart = selStart;
+      rangeEnd = selEnd;
+      polishSource = 'selection';
+    } else {
+      const range = aiLastParagraphRange(value);
+      if (!range) {
+        aiStatusShow('Chưa có nội dung để chuốt lại văn phong.', true);
+        return;
+      }
+      rangeStart = range.start;
+      rangeEnd = range.end;
+    }
+    payload = { mode, text: value.slice(rangeStart, rangeEnd) };
+  }
+
+  aiStatusHide();
+  showAiChapterError('');
+  aiChapterState.busy = true;
+  aiChapterState.lastMode = mode;
+  const activeBtn = mode === 'continue' ? els.aiContinueBtn : els.aiPolishBtn;
+  setAiButtonBusy(activeBtn, true, 'Đang xử lý…');
+  if (els.aiContinueBtn) els.aiContinueBtn.disabled = true;
+  if (els.aiPolishBtn) els.aiPolishBtn.disabled = true;
+  if (els.aiApplyBtn) els.aiApplyBtn.disabled = true;
+  if (els.aiRetryBtn) els.aiRetryBtn.disabled = true;
+  try {
+    const text = await callAiAssistant(payload);
+    aiChapterState.mode = mode;
+    aiChapterState.text = text;
+    aiChapterState.rangeStart = rangeStart;
+    aiChapterState.rangeEnd = rangeEnd;
+    aiChapterState.polishSource = polishSource;
+    aiStatusShow(mode === 'continue' ? 'AI đã gợi ý đoạn tiếp theo — xem ở hộp bên dưới.' : 'AI đã chuốt xong — đối chiếu ở hộp bên dưới.');
+    renderAiChapterResult();
+  } catch (e) {
+    console.warn('[admin] AI bút pháp lỗi:', e);
+    aiChapterState.mode = mode;
+    aiChapterState.text = '';
+    aiChapterState.rangeStart = rangeStart;
+    aiChapterState.rangeEnd = rangeEnd;
+    aiChapterState.polishSource = polishSource;
+    renderAiChapterResult();
+    showAiChapterError(aiErrorMessage(e));
+  } finally {
+    aiChapterState.busy = false;
+    setAiButtonBusy(activeBtn, false);
+    if (els.aiContinueBtn) els.aiContinueBtn.disabled = false;
+    if (els.aiPolishBtn) els.aiPolishBtn.disabled = false;
+    if (els.aiRetryBtn) els.aiRetryBtn.disabled = false;
+    if (els.aiApplyBtn) els.aiApplyBtn.disabled = !aiChapterState.text;
+  }
+}
+
+els.aiContinueBtn?.addEventListener('click', () => runAiChapter('continue'));
+els.aiPolishBtn?.addEventListener('click', () => runAiChapter('polish'));
+els.aiRetryBtn?.addEventListener('click', () => {
+  if (aiChapterState.lastMode) runAiChapter(aiChapterState.lastMode);
+});
+els.aiPanelClose?.addEventListener('click', () => els.aiPanel?.classList.add('hidden'));
+els.aiApplyBtn?.addEventListener('click', () => {
+  const ta = els.chapterContent;
+  if (!ta || !aiChapterState.text || chatState.active) return;
+  if (aiChapterState.mode === 'continue') {
+    const cur = ta.value;
+    const sep = /\n\s*\n$/.test(cur) ? '' : (/\n$/.test(cur) ? '\n' : '\n\n');
+    ta.focus();
+    ta.setSelectionRange(cur.length, cur.length);
+    insertTextAtCursor(ta, sep + aiChapterState.text);
+  } else {
+    const start = Math.min(aiChapterState.rangeStart, ta.value.length);
+    const end = Math.min(Math.max(aiChapterState.rangeEnd, start), ta.value.length);
+    ta.focus();
+    ta.setSelectionRange(start, end);
+    insertTextAtCursor(ta, aiChapterState.text);
+  }
+  els.aiPanel?.classList.add('hidden');
+  aiChapterState.text = '';
+  aiChapterState.mode = null;
+});
 
 // Ctrl+B / Ctrl+I / Ctrl+U: bọc ** / * / __ quanh vùng chọn; Tab = thụt lề
 // Ctrl+Z / Cmd+Z (không Shift): Hoàn tác; Ctrl+Y, Ctrl+Shift+Z / Cmd+Shift+Z:
@@ -3909,6 +4222,11 @@ async function init() {
   // Icon đóng X trên header modal truyện (svgIcon vector)
   const storyCloseIcon = document.getElementById('story-close-icon');
   if (storyCloseIcon) storyCloseIcon.innerHTML = svgIcon('close', 'h-5 w-5');
+  // Icon Trợ lý AI (#114)
+  if (els.storyAiBtnIcon) els.storyAiBtnIcon.innerHTML = svgIcon('sparkles', 'h-3.5 w-3.5');
+  if (els.storyAiPanelIcon) els.storyAiPanelIcon.innerHTML = svgIcon('sparkles', 'h-3.5 w-3.5');
+  if (els.chAiIcon) els.chAiIcon.innerHTML = svgIcon('sparkles', 'h-4 w-4');
+  if (els.aiPanelCloseIcon) els.aiPanelCloseIcon.innerHTML = svgIcon('close', 'h-4 w-4');
 
   els.loading.classList.add('hidden');
   els.app.classList.remove('hidden');
