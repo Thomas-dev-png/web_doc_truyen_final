@@ -485,6 +485,9 @@ function ensureNotifPopover() {
 function notifTypeIcon(n) {
   const type = typeof n === 'string' ? n : n?.type;
   const title = typeof n === 'string' ? '' : (n?.title || '');
+  // Tặng Linh Thạch (#88/#91): RPC ghi type 'system' kèm tiền tố tiêu đề này
+  // (CHECK của notifications chỉ cho comment/rating/author_approved/system).
+  if (type === 'spirit_gift' || title.startsWith('Tặng Linh Thạch')) return svgIcon('gem', 'h-4 w-4 shrink-0 text-[#f59e0b]');
   if (type === 'system') return svgIcon('megaphone', 'h-4 w-4 shrink-0 text-[#f59e0b]');
   if (type === 'rating') return svgIcon('star', 'h-4 w-4 shrink-0 text-[#f59e0b]');
   if (type === 'author_approved') return svgIcon('crown', 'h-4 w-4 shrink-0 text-amber-500');
@@ -506,6 +509,11 @@ function notifTypeIcon(n) {
 // type / title), tuyệt đối không phụ thuộc vào cột `link` không tồn tại
 // trong public.notifications. chapter_id (tùy chọn, #81) mở thẳng chương.
 function notifHref(n) {
+  // Tặng Linh Thạch (#88/#91): bấm vào mở thẳng trang truyện được tặng
+  // (đặt trước nhánh 'system' vốn về trang chủ).
+  if (String(n?.title || '').startsWith('Tặng Linh Thạch') || n?.type === 'spirit_gift') {
+    return n?.story_id ? `story.html?id=${encodeURIComponent(n.story_id)}` : 'javascript:void(0)';
+  }
   // Thông báo hệ thống toàn trang: bấm vào (Chuông hay popup PWA) về trang chủ
   if (n?.type === 'system') return '/index.html';
   if (n?.title === 'Admin đã trả lời tin nhắn của bạn') return 'profile.html#admin-messages';
