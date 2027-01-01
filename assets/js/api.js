@@ -1140,7 +1140,7 @@ export async function fetchStoryGifts(storyId, limit = 50) {
 // và thẻ Ví nơi khác đồng bộ số dư ngay.
 // ============================================================
 
-function dispatchStonesChanged(delta) {
+export function dispatchStonesChanged(delta) {
   try { window.dispatchEvent(new CustomEvent('tvc:stones-changed', { detail: { delta } })); } catch { /* bỏ qua */ }
 }
 
@@ -1198,7 +1198,7 @@ export async function boostStoryWithStones(storyId, cost) {
 // Mở Rương Báu May Mắn (#100): RPC open_mystery_chest trừ p_cost, quay
 // thưởng Linh Thạch hoặc vật phẩm hiếm độc quyền và trả jsonb chi tiết.
 // Cập nhật số dư qua tvc:stones-changed (delta ròng) để Header/Ví đồng bộ.
-export async function openMysteryChest(cost = 30) {
+export async function openMysteryChest(cost = 30, opts = {}) {
   const c = Math.max(1, Math.floor(Number(cost) || 30));
   try {
     const { data, error } = await withTimeout(
@@ -1211,7 +1211,9 @@ export async function openMysteryChest(cost = 30) {
     }
     const reward = (data && typeof data === 'object') ? data : {};
     const net = (Number(reward.reward_stones) || 0) - c;
-    if (net !== 0) dispatchStonesChanged(net);
+    // opts.dispatch === false: shop.js tự bắn sự kiện sau hiệu ứng hạt ngọc
+    // bay lên Ví (#102) để Header/Ví nhảy số đúng khoảnh khắc chạm đích.
+    if (net !== 0 && opts?.dispatch !== false) dispatchStonesChanged(net);
     return { ok: reward.ok !== false, reward, error: null };
   } catch (e) {
     console.warn('[api] openMysteryChest thất bại:', e);

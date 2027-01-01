@@ -12,21 +12,25 @@
 --   2) RPC equip_spirit_item(p_slot, p_item_id) — mở rộng 4 khe:
 --      'title' | 'frame' | 'name_color' | 'comment_skin'
 --   3) RPC open_mystery_chest(p_cost = 30) — Rương Báu May Mắn:
---      trừ p_cost Linh Thạch, quay thưởng:
---        · 48% Túi Khích Lệ       +15 Linh Thạch
---        · 28% Túi Trung Phẩm     +40 Linh Thạch
---        · 12% Túi Đại Cát        +80 Linh Thạch
---        · 12% Vật phẩm Hiếm Độc quyền (frame_tinh_tu | title_thien_menh,
---          chưa sở hữu; nếu đã có cả hai thì rơi về Túi Đại Cát +80)
+--      trừ p_cost Linh Thạch, quay thưởng (#102 cập nhật tỷ lệ + bảo hiểm):
+--        · 44% Túi Khích Lệ       +15 Linh Thạch
+--        · 34% Túi Trung Phẩm     +30 Linh Thạch
+--        · 18% Túi Đại Cát        +60 Linh Thạch
+--        ·  4% Vật phẩm Hiếm Độc quyền (frame_tinh_tu | title_thien_menh,
+--          chưa sở hữu; nếu đã có cả hai thì rơi về Túi Đại Cát +60)
+--      Bảo hiểm vận may: cột profiles.chest_pity_count đếm lượt mở liên
+--      tiếp chưa trúng hiếm — đạt 24 thì lượt mở thứ 25 chắc chắn nổ ô
+--      vật phẩm hiếm; trúng hiếm thì reset về 0.
 --      Trả jsonb: { ok, balance, reward_type ('stones' | 'item'),
 --                   reward_stones, reward_item, reward_label,
---                   unlocked_items }
+--                   unlocked_items, pity_count, pity_max }
 -- ============================================================
 
 -- 1) Hai khe trang bị mới trên profiles
 alter table public.profiles
   add column if not exists equipped_name_color text,
-  add column if not exists equipped_comment_skin text;
+  add column if not exists equipped_comment_skin text,
+  add column if not exists chest_pity_count integer not null default 0;
 
 -- 2) Trang bị / tháo theo 4 khe (p_item_id null = tháo)
 create or replace function public.equip_spirit_item(p_slot text, p_item_id text)
@@ -78,7 +82,10 @@ begin
 end;
 $$;
 
--- 3) Rương Báu May Mắn: trừ phí mở + quay thưởng minh bạch
+-- 3) Rương Báu May Mắn (#102): trừ phí mở + quay thưởng minh bạch kèm
+--    bảo hiểm vận may (pity): 4% vật phẩm hiếm độc quyền, chắc chắn nổ ở
+--    lượt mở thứ 25 liên tiếp chưa trúng; còn lại 18% Túi Đại Cát +60 LT,
+--    34% Túi Trung Phẩm +30 LT, 44% Túi Khích Lệ +15 LT.
 create or replace function public.open_mystery_chest(p_cost integer default 30)
 returns jsonb
 language plpgsql
@@ -90,13 +97,16 @@ declare
   v_cost integer := coalesce(nullif(p_cost, 0), 30);
   v_balance integer;
   v_owned text[];
+  v_pity integer;
   v_roll double precision := random();
+  v_force_item boolean := false;
   v_reward_type text := 'stones';
   v_reward_stones integer := 0;
   v_reward_item text := null;
   v_reward_label text := '';
   v_pool text[] := array[]::text[];
   v_item text;
+  v_new_pity integer := null;
 begin
   if v_uid is null then
     raise exception 'Bạn cần đăng nhập để mở Rương Báu.';
@@ -105,8 +115,9 @@ begin
     raise exception 'Chi phí mở Rương Báu không hợp lệ.';
   end if;
 
-  select coalesce(spirit_stones, 0), coalesce(unlocked_items, '{}'::text[])
-    into v_balance, v_owned
+  select coalesce(spirit_stones, 0), coalesce(unlocked_items, '{}'::text[]),
+         coalesce(chest_pity_count, 0)
+    into v_balance, v_owned, v_pity
   from public.profiles
   where id = v_uid
   for update;
@@ -121,15 +132,19 @@ begin
   -- Trừ phí mở rương trước khi quay
   v_balance := v_balance - v_cost;
 
-  -- Quay thưởng: 12% vật phẩm độc quyền, còn lại là túi Linh Thạch
-  if v_roll < 0.12 then
+  -- Bảo hiểm vận may: 24 lượt trước chưa trúng hiếm -> lượt này (thứ 25)
+  -- chắc chắn vào ô vật phẩm hiếm nếu còn vật phẩm chưa sở hữu (#102).
+  v_force_item := v_pity >= 24;
+
+  -- Quay thưởng: 4% vật phẩm độc quyền, 18% +60, 34% +30, 44% +15
+  if v_force_item or v_roll < 0.04 then
     foreach v_item in array array['frame_tinh_tu', 'title_thien_menh'] loop
       if not (v_item = any (v_owned)) then
         v_pool := array_append(v_pool, v_item);
       end if;
     end loop;
 
-    if array_length(v_pool, 1) is not null and coalesce(array_length(v_pool, 1), 0) > 0 then
+    if coalesce(array_length(v_pool, 1), 0) > 0 then
       v_reward_item := v_pool[1 + floor(random() * array_length(v_pool, 1))::int];
       v_reward_type := 'item';
       v_reward_label := case v_reward_item
@@ -138,31 +153,39 @@ begin
         else v_reward_item
       end;
       v_owned := array_append(v_owned, v_reward_item);
+      v_new_pity := 0;
       update public.profiles
       set spirit_stones = v_balance,
-          unlocked_items = v_owned
+          unlocked_items = v_owned,
+          chest_pity_count = 0
       where id = v_uid;
     else
-      -- Đã sở hữu cả hai vật phẩm độc quyền -> rơi về Túi Đại Cát
-      -- (khối cộng Linh Thạch bên dưới sẽ xử lý)
-      v_reward_stones := 80;
-      v_reward_label := 'Túi Đại Cát · +80 Linh Thạch';
+      -- Đã sở hữu cả hai vật phẩm độc quyền -> rơi về Túi Đại Cát +60 LT
+      -- (khối cộng Linh Thạch bên dưới xử lý, bảo hiểm reset về 0)
+      v_reward_stones := 60;
+      v_reward_label := 'Túi Đại Cát · +60 Linh Thạch';
+      v_new_pity := 0;
     end if;
-  elsif v_roll < 0.24 then
-    v_reward_stones := 80;
-    v_reward_label := 'Túi Đại Cát · +80 Linh Thạch';
-  elsif v_roll < 0.52 then
-    v_reward_stones := 40;
-    v_reward_label := 'Túi Trung Phẩm · +40 Linh Thạch';
+  elsif v_roll < 0.22 then
+    v_reward_stones := 60;
+    v_reward_label := 'Túi Đại Cát · +60 Linh Thạch';
+  elsif v_roll < 0.56 then
+    v_reward_stones := 30;
+    v_reward_label := 'Túi Trung Phẩm · +30 Linh Thạch';
   else
     v_reward_stones := 15;
     v_reward_label := 'Túi Khích Lệ · +15 Linh Thạch';
   end if;
 
   if v_reward_type = 'stones' and v_reward_item is null then
+    -- Lượt chưa trúng hiếm: tích lũy bảo hiểm + cộng Linh Thạch thưởng
+    if v_new_pity is null then
+      v_new_pity := least(v_pity + 1, 24);
+    end if;
     v_balance := v_balance + v_reward_stones;
     update public.profiles
-    set spirit_stones = v_balance
+    set spirit_stones = v_balance,
+        chest_pity_count = v_new_pity
     where id = v_uid;
   end if;
 
@@ -173,13 +196,15 @@ begin
     'reward_stones', v_reward_stones,
     'reward_item', v_reward_item,
     'reward_label', v_reward_label,
-    'unlocked_items', v_owned
+    'unlocked_items', v_owned,
+    'pity_count', v_new_pity,
+    'pity_max', 25
   );
 end;
 $$;
 
 -- ============================================================
 -- Kiểm tra nhanh sau khi chạy (tùy chọn):
---   select equipped_name_color, equipped_comment_skin from public.profiles limit 5;
+--   select equipped_name_color, equipped_comment_skin, chest_pity_count from public.profiles limit 5;
 --   select public.open_mystery_chest(30); -- chạy bằng tài khoản đã đăng nhập
 -- ============================================================

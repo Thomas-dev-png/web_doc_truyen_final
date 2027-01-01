@@ -7,6 +7,8 @@
 //   — mua + trang bị + đề cử qua RPC ở api.js
 // - V2 (#100): Rương Báu May Mắn 30 LT/lượt, Màu Tên Hiển Thị,
 //   Khung Thẻ Bình Luận và vật phẩm độc quyền chỉ mở từ rương.
+// - #102: tỷ lệ Rương 4% hiếm + bảo hiểm 25 lượt, Linh Thạch bay lên Ví
+//   kèm nhảy số, pháo hoa & reveal vật phẩm khi trúng hiếm.
 // - Chưa đăng nhập: xem trước toàn bộ danh mục, bấm Đổi/Đề cử
 //   sẽ dẫn tới login.html
 // ============================================================
@@ -15,7 +17,7 @@ import { mountHeader, mountFooter } from './layout.js';
 import { getCurrentUser } from './auth.js';
 import {
   fetchMyProfile,
-  buySpiritItem, equipSpiritItem, boostStoryWithStones, fetchBoostableStories, openMysteryChest,
+  buySpiritItem, equipSpiritItem, boostStoryWithStones, fetchBoostableStories, openMysteryChest, dispatchStonesChanged,
 } from './api.js';
 import {
   escapeHtml, svgIcon, avatarHtml,
@@ -23,6 +25,7 @@ import {
 } from './utils.js';
 
 const CHEST_COST = 30; // Linh Thạch mỗi lượt mở Rương Báu (#100)
+const CHEST_PITY_MAX = 25; // Bảo hiểm vận may: lượt 25 liên tiếp chưa trúng hiếm chắc chắn nổ (#102)
 
 const els = {
   root: document.getElementById('shop-root'),
@@ -182,18 +185,231 @@ function shopSectionsHtml(profile) {
 }
 
 // ============================================================
+// HIỆU ỨNG MỞ RƯƠNG BÁU (#102)
+// - Trúng Linh Thạch: hạt ngọc SVG bung quanh rương rồi bay cong lên
+//   pill số dư (Header/Banner), chạm đâu nhảy số cộng dồn tới đó, rồi
+//   bắn tvc:stones-changed để đồng bộ cache Header/Ví.
+// - Trúng vật phẩm hiếm: pháo hoa đa sắc + modal reveal (avatar thật
+//   trong Khung Tinh Tú với hào quang xoay / huy hiệu Thiên Mệnh lướt
+//   ánh kim) kèm nút Trang bị ngay.
+// - prefers-reduced-motion: bỏ qua hạt/pháo hoa, báo kết quả trực tiếp.
+// ============================================================
+// === CHEST FX BEGIN (#102) ===
+
+const prefersReducedMotion = () => {
+  try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
+  catch { return false; }
+};
+const fmtStones = (n) => (Number(n) || 0).toLocaleString('vi-VN');
+
+function stonesPillTargets() {
+  const all = [...document.querySelectorAll('[data-stones-balance]')];
+  const visible = all.filter((el) => el.getClientRects().length > 0);
+  return visible.length ? visible : all;
+}
+
+function setPillBalances(value) {
+  const txt = fmtStones(value);
+  stonesPillTargets().forEach((el) => { el.textContent = txt; });
+}
+
+function bumpPillBalances() {
+  stonesPillTargets().forEach((el) => {
+    el.classList.remove('tvc-stones-bump');
+    void el.offsetWidth; // restart animation
+    el.classList.add('tvc-stones-bump');
+  });
+}
+
+function flyStonesToWallet({ fromRect, baseBalance, newBalance }) {
+  const COUNT = 9;
+  const pills = stonesPillTargets();
+  const tRect = pills[0]?.getBoundingClientRect();
+  const sx = fromRect ? fromRect.left + fromRect.width / 2 : window.innerWidth / 2;
+  const sy = fromRect ? fromRect.top + fromRect.height / 2 : window.innerHeight / 2;
+  const hasTarget = Boolean(tRect && tRect.width > 0);
+  const tx = hasTarget ? tRect.left + tRect.width / 2 : sx;
+  const ty = hasTarget ? tRect.top + tRect.height / 2 : Math.max(40, sy - 160);
+  const total = newBalance - baseBalance;
+  return new Promise((resolve) => {
+    let landed = 0;
+    let settled = false;
+    const spans = [];
+    const finishAll = () => {
+      if (settled) return;
+      settled = true;
+      setPillBalances(newBalance);
+      resolve();
+    };
+    for (let i = 0; i < COUNT; i++) {
+      const el = document.createElement('span');
+      el.className = 'pointer-events-none fixed left-0 top-0 z-[70]';
+      el.setAttribute('aria-hidden', 'true');
+      const gemCls = ['text-[#f59e0b]', 'text-amber-300', 'text-[#e08a73]'][i % 3];
+      el.innerHTML = svgIcon('gem', `h-4 w-4 ${gemCls} drop-shadow-[0_0_6px_rgba(245,158,11,0.7)]`);
+      el.style.transform = `translate(${sx}px, ${sy}px)`;
+      document.body.appendChild(el);
+      spans.push(el);
+      const onLanded = () => {
+        el.remove();
+        landed += 1;
+        const shown = landed >= COUNT ? newBalance : Math.round(baseBalance + (total * landed) / COUNT);
+        setPillBalances(shown);
+        if (landed >= COUNT) finishAll();
+      };
+      try {
+        const ang = Math.random() * Math.PI * 2;
+        const dist = 34 + Math.random() * 42;
+        const bx = sx + Math.cos(ang) * dist;
+        const by = sy + Math.sin(ang) * dist * 0.7;
+        const mx = (bx + tx) / 2;
+        const my = (by + ty) / 2 - (70 + Math.random() * 60);
+        const anim = el.animate([
+          { transform: `translate(${sx}px, ${sy}px) scale(1)`, opacity: 1, offset: 0 },
+          { transform: `translate(${bx}px, ${by}px) scale(1.15)`, opacity: 1, offset: 0.22 },
+          { transform: `translate(${mx}px, ${my}px) scale(0.9)`, opacity: 1, offset: 0.58 },
+          { transform: `translate(${tx}px, ${ty}px) scale(0.35)`, opacity: 0.85, offset: 1 },
+        ], { duration: 820, delay: i * 65, easing: 'cubic-bezier(.35,.6,.3,1)', fill: 'backwards' });
+        anim.onfinish = onLanded;
+        anim.oncancel = onLanded;
+      } catch (e) {
+        console.warn('[shop] khong bay duoc hat Linh Thach:', e);
+        onLanded();
+      }
+    }
+    // Dọn an toàn mọi trường hợp (tab ẩn, animation bị hủy...).
+    setTimeout(() => { spans.forEach((el) => el.remove()); finishAll(); }, 2600);
+  });
+}
+
+function spawnFireworks() {
+  const wrap = document.createElement('div');
+  wrap.className = 'pointer-events-none fixed inset-0 z-[70] overflow-hidden';
+  wrap.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(wrap);
+  const colors = ['#f59e0b', '#b85c48', '#10b981', '#a78bfa', '#38bdf8', '#fde68a'];
+  const bursts = [
+    { x: window.innerWidth / 2, y: window.innerHeight * 0.42, n: 16 },
+    { x: window.innerWidth * 0.28, y: window.innerHeight * 0.28, n: 12 },
+    { x: window.innerWidth * 0.72, y: window.innerHeight * 0.28, n: 12 },
+  ];
+  bursts.forEach((b, bi) => {
+    for (let i = 0; i < b.n; i++) {
+      const ang = (i / b.n) * Math.PI * 2 + Math.random() * 0.3;
+      const dist = 70 + Math.random() * 95;
+      const dx = Math.cos(ang) * dist;
+      const dy = Math.sin(ang) * dist + 30; // hơi chùng xuống như pháo hoa thật
+      const color = colors[(i + bi * 2) % colors.length];
+      const p = document.createElement('span');
+      const sz = (3 + Math.random() * 4).toFixed(1);
+      p.style.cssText = `position:absolute;left:${b.x}px;top:${b.y}px;width:${sz}px;height:${sz}px;border-radius:9999px;background:${color};box-shadow:0 0 8px ${color}`;
+      wrap.appendChild(p);
+      try {
+        p.animate([
+          { transform: 'translate(-50%,-50%) scale(1)', opacity: 1 },
+          { transform: `translate(calc(-50% + ${dx.toFixed(1)}px), calc(-50% + ${dy.toFixed(1)}px)) scale(.35)`, opacity: 0 },
+        ], { duration: 950 + Math.random() * 450, delay: bi * 160, easing: 'cubic-bezier(.17,.67,.35,1)', fill: 'forwards' });
+      } catch (e) {
+        console.warn('[shop] khong ban duoc phao hoa:', e);
+      }
+    }
+  });
+  setTimeout(() => wrap.remove(), 2200); // tự dọn sạch DOM sau 2.2s (#102)
+}
+
+function chestEquipField(slot) {
+  return slot === 'title' ? 'equipped_title'
+    : slot === 'frame' ? 'equipped_frame'
+    : slot === 'name_color' ? 'equipped_name_color'
+    : 'equipped_comment_skin';
+}
+
+function showChestRewardModal(reward) {
+  return new Promise((resolve) => {
+    const item = spiritItemOf(reward?.reward_item);
+    const isFrame = item?.slot === 'frame';
+    const isTitle = item?.slot === 'title';
+    const overlay = document.createElement('div');
+    overlay.className = 'fixed inset-0 z-[80] flex items-center justify-center p-4';
+    overlay.innerHTML = `
+      <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" data-reward-close></div>
+      <div class="tvc-reveal-pop relative w-full max-w-sm rounded-3xl border border-[#f59e0b]/50 bg-white p-6 text-center shadow-2xl dark:bg-[#1c1c1c]" role="dialog" aria-modal="true">
+        <p class="flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-widest text-amber-600 dark:text-amber-300">${svgIcon('sparkles', 'h-4 w-4')} Vật phẩm hiếm độc quyền</p>
+        ${isFrame ? `
+        <div class="relative mx-auto mt-5 h-40 w-40">
+          <div class="tvc-reveal-rays absolute -inset-10 rounded-full"></div>
+          <div class="absolute inset-0 flex items-center justify-center">${avatarHtml({ ...(liveProfile || {}), equipped_frame: item.id }, liveProfile?.email || '', { size: 'h-28 w-28' })}</div>
+        </div>` : isTitle ? `
+        <div class="mt-6 flex justify-center">
+          <span class="tvc-shimmer inline-flex items-center gap-2 rounded-full border px-5 py-2 text-base font-extrabold uppercase tracking-wide ${item.chip}">${svgIcon('sparkles', 'h-5 w-5')} ${escapeHtml(item.name)}</span>
+        </div>` : `
+        <div class="mx-auto mt-5 flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-[#f59e0b] to-[#b85c48] text-white shadow-[0_0_28px_rgba(245,158,11,0.5)]">${svgIcon('gift', 'h-10 w-10')}</div>`}
+        <p class="mt-5 text-lg font-extrabold text-stone-900 dark:text-white">${escapeHtml(item?.name || reward?.reward_label || 'Vật phẩm hiếm')}</p>
+        <p class="mt-1 text-sm text-stone-500 dark:text-stone-400">Chúc mừng! Vật phẩm độc quyền chỉ mở từ Rương Báu May Mắn đã thuộc về bạn.</p>
+        <div class="mt-6 flex gap-2">
+          <button type="button" data-reward-equip class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-4 py-2.5 text-sm font-bold text-[#251300] shadow-[0_6px_20px_rgba(245,158,11,0.4)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50">${svgIcon('sparkles', 'h-4 w-4')} Trang bị ngay</button>
+          <button type="button" data-reward-close class="inline-flex items-center justify-center rounded-full border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-600 transition hover:bg-stone-100 dark:border-white/15 dark:text-stone-300 dark:hover:bg-white/5">Để sau</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    const onKey = (e) => { if (e.key === 'Escape') close('later'); };
+    const close = (result) => {
+      document.removeEventListener('keydown', onKey);
+      overlay.remove();
+      resolve(result);
+    };
+    overlay.querySelectorAll('[data-reward-close]').forEach((el) => {
+      el.addEventListener('click', () => close('later'));
+    });
+    document.addEventListener('keydown', onKey);
+    const equipBtn = overlay.querySelector('[data-reward-equip]');
+    equipBtn?.addEventListener('click', async () => {
+      if (!item || !liveProfile || guest) { close('later'); return; }
+      equipBtn.disabled = true;
+      equipBtn.textContent = 'Đang trang bị…';
+      const { error } = await equipSpiritItem(item.slot, item.id);
+      if (error) {
+        console.warn('[shop] trang bị vật phẩm rương lỗi:', error.message || error);
+        shopMsg(`Chưa trang bị được: ${error.message || 'Lỗi máy chủ.'}`, true);
+        equipBtn.disabled = false;
+        equipBtn.innerHTML = `${svgIcon('sparkles', 'h-4 w-4')} Trang bị ngay`;
+        return;
+      }
+      liveProfile[chestEquipField(item.slot)] = item.id;
+      close('equipped');
+      renderShop();
+      shopMsg('Đã trang bị vật phẩm mới.');
+    });
+  });
+}
+
+// === CHEST FX END (#102) ===
+
+// ============================================================
 // RƯƠNG BÁU MAY MẮN (#100) — 30 Linh Thạch/lượt ngay dưới Banner.
 // Bấm mở: rung rương 0.8s -> RPC open_mystery_chest -> chúc mừng
 // phần thưởng (số dư tự đồng bộ qua tvc:stones-changed).
 // ============================================================
 
-function chestSectionHtml(balance) {
+function chestSectionHtml(balance, pityCount = 0, showPity = false) {
   const odds = [
     { label: 'Túi Khích Lệ', value: '+15 LT' },
-    { label: 'Túi Trung Phẩm', value: '+40 LT' },
-    { label: 'Túi Đại Cát', value: '+80 LT' },
-    { label: 'Vật phẩm Hiếm Độc quyền', value: '12%' },
+    { label: 'Túi Trung Phẩm', value: '+30 LT' },
+    { label: 'Túi Đại Cát', value: '+60 LT' },
+    { label: 'Vật phẩm Hiếm Độc quyền', value: '4%' },
   ];
+  const pity = Math.min(CHEST_PITY_MAX, Math.max(0, Number(pityCount) || 0));
+  const pityPct = Math.round((pity / CHEST_PITY_MAX) * 100);
+  const pityHtml = showPity ? `
+        <div class="mt-3">
+          <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[11px] font-semibold text-stone-500 dark:text-stone-400">
+            <span class="inline-flex items-center gap-1">${svgIcon('sparkles', 'h-3 w-3 text-[#f59e0b]')} Tích lũy vận may: ${pity}/${CHEST_PITY_MAX} lượt</span>
+            <span class="${pity >= CHEST_PITY_MAX - 1 ? 'font-bold text-amber-600 dark:text-amber-300' : ''}">${pity >= CHEST_PITY_MAX - 1 ? 'Lượt mở tiếp theo chắc chắn trúng hiếm!' : 'Bảo hiểm vật phẩm hiếm'}</span>
+          </div>
+          <div class="mt-1 h-2 overflow-hidden rounded-full bg-stone-200 dark:bg-white/10">
+            <div class="h-full rounded-full bg-gradient-to-r from-[#f59e0b] to-[#b85c48] transition-all duration-500" style="width:${pityPct}%"></div>
+          </div>
+        </div>` : '';
   const btnCls = 'inline-flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-5 py-2.5 text-sm font-bold text-[#251300] shadow-[0_6px_20px_rgba(245,158,11,0.4)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50';
   return `
   <section class="mt-4 overflow-hidden rounded-3xl border border-[#f59e0b]/50 bg-gradient-to-br from-[#f59e0b]/15 via-white to-white shadow-sm dark:from-[#f59e0b]/15 dark:via-[#1c1c1c] dark:to-[#1c1c1c]">
@@ -215,6 +431,8 @@ function chestSectionHtml(balance) {
             <p class="text-sm font-extrabold text-amber-600 dark:text-amber-300">${escapeHtml(o.value)}</p>
           </div>`).join('')}
         </div>
+        <p class="mt-2 text-[11px] leading-relaxed text-stone-400">Vật phẩm Hiếm Độc quyền: <span class="font-bold text-amber-600 dark:text-amber-300">4% (Bảo hiểm ${CHEST_PITY_MAX} lượt)</span> — chắc chắn nổ ở lượt mở thứ ${CHEST_PITY_MAX} liên tiếp chưa trúng.</p>
+        ${pityHtml}
       </div>
       <div class="w-full shrink-0 md:w-auto">
         ${guest
@@ -228,16 +446,19 @@ function chestSectionHtml(balance) {
 
 async function handleOpenChest() {
   if (guest || !liveProfile) return;
-  if ((Number(liveProfile.spirit_stones) || 0) < CHEST_COST) {
+  const oldBalance = Number(liveProfile.spirit_stones) || 0;
+  if (oldBalance < CHEST_COST) {
     shopMsg(`Chưa đủ ${CHEST_COST} Linh Thạch để mở Rương Báu.`, true);
     return;
   }
   const box = document.getElementById('mystery-chest-box');
   const btn = document.getElementById('btn-open-chest');
+  const fromRect = box?.getBoundingClientRect() || btn?.getBoundingClientRect() || null;
   if (btn) btn.disabled = true;
   box?.classList.add('tvc-chest-shaking');
   await new Promise((r) => setTimeout(r, 800)); // rung rương 0.8s (#100)
-  const { ok, reward, error } = await openMysteryChest(CHEST_COST);
+  // Hoãn bắn tvc:stones-changed: shop.js tự bắn sau hiệu ứng bay (#102)
+  const { ok, reward, error } = await openMysteryChest(CHEST_COST, { dispatch: false });
   box?.classList.remove('tvc-chest-shaking');
   if (!ok || error) {
     shopMsg(`Chưa mở được Rương Báu: ${error?.message || 'Lỗi máy chủ.'}`, true);
@@ -246,16 +467,50 @@ async function handleOpenChest() {
   }
   if (reward && Array.isArray(reward.unlocked_items)) liveProfile.unlocked_items = reward.unlocked_items;
   if (reward && typeof reward.balance === 'number') liveProfile.spirit_stones = reward.balance;
-  shopMsg(reward?.reward_label
+  if (reward && typeof reward.pity_count === 'number') liveProfile.chest_pity_count = reward.pity_count;
+  const rewardStones = Number(reward?.reward_stones) || 0;
+  const net = rewardStones - CHEST_COST;
+  const labelMsg = reward?.reward_label
     ? `Chúc mừng! Bạn mở được: ${reward.reward_label}`
-    : 'Đã mở Rương Báu May Mắn!');
+    : 'Đã mở Rương Báu May Mắn!';
   renderShop();
+
+  if (reward?.reward_type === 'item' && reward?.reward_item) {
+    // Trúng vật phẩm hiếm: pháo hoa + modal reveal kèm Trang bị ngay (#102)
+    if (!prefersReducedMotion()) spawnFireworks();
+    await showChestRewardModal(reward);
+    dispatchStonesChanged(net);
+    shopMsg(labelMsg);
+    renderShop();
+    return;
+  }
+
+  // Trúng Linh Thạch: hạt ngọc bay lên Ví + nhảy số cộng dồn (#102)
+  const baseBalance = Math.max(0, oldBalance - CHEST_COST);
+  const newBalance = typeof reward?.balance === 'number'
+    ? reward.balance
+    : Math.max(0, baseBalance + rewardStones);
+  shopMsg(labelMsg);
+  if (prefersReducedMotion()) {
+    dispatchStonesChanged(net);
+    return;
+  }
+  setPillBalances(baseBalance);
+  await flyStonesToWallet({ fromRect, baseBalance, newBalance });
+  dispatchStonesChanged(net);
+  bumpPillBalances();
 }
 
 function renderShop() {
   if (!els.root) return;
+  const ownedSet = new Set(guest ? [] : (liveProfile?.unlocked_items || []));
+  const ownsAllExclusive = ownedSet.has('frame_tinh_tu') && ownedSet.has('title_thien_menh');
   els.root.innerHTML = bannerHtml(liveProfile)
-    + chestSectionHtml(guest ? 0 : (Number(liveProfile?.spirit_stones) || 0))
+    + chestSectionHtml(
+      guest ? 0 : (Number(liveProfile?.spirit_stones) || 0),
+      Number(liveProfile?.chest_pity_count) || 0,
+      !guest && !ownsAllExclusive,
+    )
     + shopSectionsHtml(liveProfile);
   els.root.removeAttribute('aria-busy');
   if (!guest) fillBoostSelect();

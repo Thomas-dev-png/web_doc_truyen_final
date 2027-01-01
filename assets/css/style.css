@@ -72,6 +72,60 @@ html:not(.dark) select optgroup {
 
 .tvc-chest-shaking { animation: tvc-chest-shake 0.8s ease-in-out; }
 
+/* ---- Hiệu ứng mở Rương Báu (#102): pill nảy, reveal vật phẩm, hào quang ---- */
+
+@keyframes tvc-pill-bump {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.25); }
+  70% { transform: scale(0.94); }
+  100% { transform: scale(1); }
+}
+
+.tvc-stones-bump {
+  display: inline-block;
+  animation: tvc-pill-bump 0.45s ease;
+}
+
+@keyframes tvc-reveal-in {
+  0% { opacity: 0; transform: scale(0.7) translateY(16px); }
+  60% { opacity: 1; transform: scale(1.04) translateY(0); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+.tvc-reveal-pop {
+  animation: tvc-reveal-in 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+/* Tia hào quang xoay sau avatar khi reveal Khung Tinh Tú Ngân Hà */
+.tvc-reveal-rays {
+  background: repeating-conic-gradient(from 0deg, rgba(245, 158, 11, 0.32) 0deg 9deg, rgba(245, 158, 11, 0) 9deg 22deg);
+  -webkit-mask-image: radial-gradient(circle, #000 0%, transparent 68%);
+  mask-image: radial-gradient(circle, #000 0%, transparent 68%);
+  animation: tvc-frame-spin 7s linear infinite;
+  pointer-events: none;
+}
+
+/* Ánh kim lướt qua huy hiệu khi reveal Danh hiệu Thiên Mệnh Chi Tử */
+.tvc-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.tvc-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+  transform: translateX(-130%);
+  animation: tvc-shimmer-sweep 1.7s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes tvc-shimmer-sweep {
+  to { transform: translateX(130%); }
+}
+
 /* ---- Khung viền Avatar (áp lên wrapper tròn của avatarHtml) ---- */
 
 /* Lớp phủ SVG tràn viền (#101): inset -10% mỗi phía để vòng tròn avatar
@@ -154,6 +208,10 @@ html:not(.dark) select optgroup {
   .tvc-frame-huyetnguyet::before,
   .tvc-star-twinkle,
   .tvc-frame-huyetnguyet,
+  .tvc-reveal-rays,
+  .tvc-shimmer::after,
+  .tvc-reveal-pop,
+  .tvc-stones-bump,
   .tvc-chest-shaking {
     animation: none !important;
   }
