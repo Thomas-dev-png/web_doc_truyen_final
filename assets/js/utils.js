@@ -128,9 +128,107 @@ export function topAuthorBadgeHtml(rank, opts = {}) {
 
 // Cả hai danh hiệu cạnh nhau: người vừa là quản trị vừa là tác giả Top vẫn
 // hiện trọn vẹn OWNER/PHÓ ADMIN lẫn Top 1-3 hài hòa (#85 mục 4).
-export function identityBadgesHtml(profile, topRank) {
-  return `${adminBadgeHtml(profile, { size: 'sm' })}${topAuthorBadgeHtml(topRank, { size: 'sm' })}`;
+export function identityBadgesHtml(profile, topRank, opts = {}) {
+  const level = opts?.level ? levelBadgeHtml(profile, { size: 'sm' }) : '';
+  return `${adminBadgeHtml(profile, { size: 'sm' })}${topAuthorBadgeHtml(topRank, { size: 'sm' })}${level}`;
 }
+
+// ============================================================
+// LINH THẠCH & CẢNH GIỚI (#88) — helpers dùng chung toàn site.
+// Cảnh giới tính từ profiles.total_exp; Linh Thạch (spirit_stones) do DB
+// quản lý qua RPC claim_spirit_quest / gift_spirit_stones ở api.js.
+// ============================================================
+
+export const READER_LEVELS = [
+  { min: 0, label: 'Luyện Khí', chip: 'border-stone-300 bg-stone-100 text-stone-600 dark:border-white/15 dark:bg-white/5 dark:text-stone-300' },
+  { min: 100, label: 'Trúc Cơ', chip: 'border-sky-300 bg-sky-50 text-sky-600 dark:border-sky-400/40 dark:bg-sky-950/40 dark:text-sky-300' },
+  { min: 300, label: 'Kim Đan', chip: 'border-amber-300 bg-amber-50 text-amber-600 dark:border-amber-400/40 dark:bg-amber-900/40 dark:text-amber-300' },
+  { min: 700, label: 'Nguyên Anh', chip: 'border-violet-300 bg-violet-50 text-violet-600 dark:border-violet-400/40 dark:bg-violet-950/40 dark:text-violet-300' },
+  { min: 1500, label: 'Hóa Thần', chip: 'border-[#b85c48]/50 bg-[#b85c48]/10 text-[#b85c48] dark:border-[#b85c48]/40 dark:text-[#e08a73]' },
+  { min: 3000, label: 'Đại Thừa', chip: 'border-amber-400 bg-gradient-to-r from-[#f59e0b] to-[#d97706] text-white shadow-[0_0_10px_rgba(245,158,11,0.4)]' },
+];
+
+// Phân giải cảnh giới hiện tại từ tổng EXP. Trả kèm mốc kế tiếp + tiến độ
+// % chặng hiện tại (100% khi đã Đại Thừa) để thanh tiến độ dùng chung.
+export function readerLevelOf(totalExp) {
+  const exp = Math.max(0, Number(totalExp) || 0);
+  let index = 0;
+  READER_LEVELS.forEach((lv, i) => { if (exp >= lv.min) index = i; });
+  const cur = READER_LEVELS[index];
+  const next = READER_LEVELS[index + 1] || null;
+  const progress = next
+    ? Math.min(100, Math.max(0, Math.round(((exp - cur.min) / (next.min - cur.min)) * 100)))
+    : 100;
+  return { index, exp, label: cur.label, chip: cur.chip, min: cur.min, next, progress };
+}
+
+// Huy hiệu cảnh giới cạnh tên người dùng (Trang cá nhân + bình luận).
+// Chỉ hiện khi hồ sơ có cột total_exp (tránh hiện sai với bản select cũ
+// chưa lấy cột này); hài hòa khi đứng cùng OWNER/PHÓ ADMIN/Top (#85).
+export function levelBadgeHtml(profile, { size = 'md' } = {}) {
+  if (!profile || !('total_exp' in profile)) return '';
+  const lv = readerLevelOf(profile.total_exp);
+  const pad = size === 'sm' ? 'px-1.5 py-px text-[9px]' : 'px-2 py-0.5 text-[10px]';
+  const iconCls = size === 'sm' ? 'h-2.5 w-2.5' : 'h-3 w-3';
+  return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full border ${lv.chip} ${pad} font-bold uppercase tracking-wide" title="Cảnh giới: ${lv.label}">${svgIcon('gem', iconCls)} ${lv.label}</span>`;
+}
+
+// Ngày hôm nay theo giờ Việt Nam (YYYY-MM-DD) — khóa nhiệm vụ hằng ngày (#88).
+export function todayVN() {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(new Date());
+  } catch {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+}
+
+// Cờ "đã nhận nhiệm vụ hôm nay" lưu localStorage (theo dõi phía giao diện;
+// DB/RPC claim_spirit_quest mới là nơi chống trùng lặp thật sự).
+export function questFlagGet(kind) {
+  try { return localStorage.getItem(`tvc_q_${kind}_${todayVN()}`); } catch { return null; }
+}
+export function questFlagSet(kind, value = '1') {
+  try { localStorage.setItem(`tvc_q_${kind}_${todayVN()}`, String(value)); } catch { /* bỏ qua */ }
+}
+export function hasQuestFlag(kind) {
+  return questFlagGet(kind) != null;
+}
+
+// Toast nhẹ góc phải-dưới dùng chung cho thông báo nhận Linh Thạch (#88) —
+// tự biến mất sau vài giây, không chặn tương tác, lỗi êm qua console.warn.
+export function showToast(message, { icon = 'gem', timeout = 3600 } = {}) {
+  try {
+    const el = document.createElement('div');
+    el.className = 'fixed bottom-4 right-4 z-[80] flex max-w-xs items-center gap-2 rounded-2xl border border-amber-300/60 bg-white px-3.5 py-2.5 text-sm font-medium text-stone-800 shadow-2xl dark:border-amber-400/40 dark:bg-[#1c1c1c] dark:text-stone-100';
+    const iconWrap = document.createElement('span');
+    iconWrap.className = 'shrink-0 text-[#f59e0b]';
+    iconWrap.innerHTML = svgIcon(icon, 'h-4 w-4');
+    const text = document.createElement('span');
+    text.textContent = message;
+    el.appendChild(iconWrap);
+    el.appendChild(text);
+    document.body.appendChild(el);
+    setTimeout(() => {
+      el.style.transition = 'opacity .3s ease';
+      el.style.opacity = '0';
+      setTimeout(() => el.remove(), 320);
+    }, timeout);
+  } catch (e) {
+    console.warn('[utils] showToast lỗi:', e);
+  }
+}
+
+// Các gói Tặng Linh Thạch chọn nhanh ở modal (#88).
+export const GIFT_PACKAGES = [
+  { amount: 10, label: 'Trà Đạo' },
+  { amount: 30, label: 'Đèn Lồng' },
+  { amount: 50, label: 'Linh Chi' },
+  { amount: 100, label: 'Tiên Đan' },
+];
 
 // Class hào quang cho TÊN hiển thị: quản trị nhận ánh kim riêng, tác giả
 // Top nhận ánh vàng/bạc/đồng. Trả '' khi không có danh hiệu (giữ màu gốc).
@@ -251,6 +349,7 @@ const ICON_PATHS = {
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
   sparkles: '<path d="M12 3l1.8 4.6L18.4 9l-4.6 1.4L12 15l-1.8-4.6L5.6 9l4.6-1.4z"/><path d="M19 14l.9 2.2L22 17l-2.1.8L19 20l-.9-2.2L16 17l2.1-.8z"/>',
+  gem: '<path d="M7 3h10l4 6-9 12L3 9z"/><path d="M3 9h18"/><path d="M12 21 8.5 9 10.5 3h3L15.5 9z"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.56" y1="14.56" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/>',
 };
 

@@ -288,6 +288,33 @@
   </div>
 
   <noscript>Bật JavaScript để sử dụng trang này.</noscript>
+  <!-- Modal Tặng Linh Thạch (#88) — chuẩn 3 tầng Decision #71: backdrop / sheet cuộn dvh / đệm -->
+  <div id="gift-modal" class="fixed inset-0 z-[70] hidden items-center justify-center overflow-y-auto bg-black/40 p-3 backdrop-blur-[2px] sm:p-6" role="dialog" aria-modal="true" aria-labelledby="gift-title">
+    <div class="max-h-[90dvh] w-full max-w-sm overflow-y-auto overscroll-contain rounded-3xl bg-white p-5 shadow-2xl dark:bg-[#1c1c1c]">
+      <div class="flex items-start justify-between gap-3">
+        <h3 id="gift-title" class="flex items-center gap-2 text-base font-bold text-stone-900 dark:text-white">
+          <span class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#f59e0b]/15 text-[#f59e0b]"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10l4 6-9 12L3 9z"/><path d="M3 9h18"/><path d="M12 21 8.5 9 10.5 3h3L15.5 9z"/></svg></span>
+          Tặng Linh Thạch
+        </h3>
+        <button id="gift-close" type="button" aria-label="Đóng" class="rounded-full p-1.5 text-stone-400 transition hover:bg-stone-100 hover:text-stone-600 dark:hover:bg-white/10 dark:hover:text-stone-200"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <p id="gift-story-title" class="mt-2 text-sm text-stone-500 dark:text-stone-400"></p>
+      <p class="mt-3 flex items-center gap-1.5 rounded-2xl bg-[#f59e0b]/10 px-3.5 py-2.5 text-sm text-stone-700 dark:text-stone-200">
+        <svg class="h-4 w-4 shrink-0 text-[#f59e0b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10l4 6-9 12L3 9z"/><path d="M3 9h18"/><path d="M12 21 8.5 9 10.5 3h3L15.5 9z"/></svg>
+        Số dư của bạn: <strong id="gift-balance" class="text-[#f59e0b]">—</strong> Linh Thạch
+      </p>
+      <p class="mt-4 text-xs font-semibold uppercase tracking-wide text-stone-400">Chọn gói tặng</p>
+      <div id="gift-packages" class="mt-2 grid grid-cols-2 gap-2"></div>
+      <label for="gift-message" class="mt-4 block text-sm font-medium text-stone-600 dark:text-stone-300">Lời nhắn chúc tác giả (tùy chọn)</label>
+      <textarea id="gift-message" maxlength="200" rows="3" placeholder="Ví dụ: Truyện hay lắm, chúc tác giả sớm ra chương mới!" class="mt-1.5 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition focus:border-[#f59e0b] focus:outline-none focus:ring-2 focus:ring-[#f59e0b]/40 dark:border-white/10 dark:bg-white/5 dark:text-stone-100"></textarea>
+      <p id="gift-error" class="mt-2 hidden text-sm text-red-600 dark:text-red-400"></p>
+      <div class="mt-4 flex gap-2">
+        <button id="gift-cancel" type="button" class="rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-medium text-stone-700 transition hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">Hủy</button>
+        <button id="gift-submit" type="button" class="flex-1 rounded-xl bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-4 py-2.5 text-sm font-bold text-[#251300] shadow-[0_6px_20px_rgba(245,158,11,0.35)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60">Tặng ngay</button>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="./assets/js/read.js"></script>
 </body>
 </html>
