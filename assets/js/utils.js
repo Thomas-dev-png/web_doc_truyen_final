@@ -44,6 +44,51 @@ export function formatUserIdentity(profile, fallbackEmail = '') {
 // OWNER khung vàng đế vương 2 lớp, PHÓ ADMIN khung bạc-trời, tác giả Top 1-3
 // theo opts.topRank (1|2|3 từ fetchTopAuthorRanks ở api.js). ringGold cũ giữ
 // làm fallback khi profile không đủ role. Toàn bộ đầu ra đã escape an toàn.
+// Lớp phủ họa tiết SVG cho khung avatar Tàng Bảo Các (#100): đặt trong
+// wrapper `relative` của avatarHtml, pointer-events-none nên không cản
+// tương tác; họa tiết ôm sát mép để khuôn mặt/chữ cái giữa luôn rõ ràng
+// ở mọi cỡ avatar (w-8 bình luận tới w-20 hồ sơ).
+function frameOverlayHtml(frameId) {
+  const star = (cx, cy, r, fill, cls = '') =>
+    `<path d="M${cx} ${cy - r}l${(r * 0.22).toFixed(1)} ${(r * 0.78).toFixed(1)}l${(r * 0.78).toFixed(1)} ${(r * 0.22).toFixed(1)}l${(-r * 0.78).toFixed(1)} ${(r * 0.22).toFixed(1)}l${(-r * 0.22).toFixed(1)} ${(r * 0.78).toFixed(1)}l${(-r * 0.22).toFixed(1)} ${(-r * 0.78).toFixed(1)}l${(-r * 0.78).toFixed(1)} ${(-r * 0.22).toFixed(1)}l${(r * 0.78).toFixed(1)} ${(-r * 0.22).toFixed(1)}z" fill="${fill}" class="${cls}"/>`;
+  const motifs = {
+    // Ngọc Bích Lưu Ly: lá ngọc ôm hai góc dưới.
+    frame_ngoc_bich:
+      `<path d="M16 86c-7-2-11-8-11-15 7 0 12 4 14 11z" fill="#10b981" opacity=".9"/>`
+      + `<path d="M84 86c7-2 11-8 11-15-7 0-12 4-14 11z" fill="#34d399" opacity=".9"/>`
+      + `<circle cx="50" cy="92" r="2.4" fill="#6ee7b7"/>`,
+    // Lam Bảo Huyền Băng: tinh thể băng hai bên viền.
+    frame_lam_bao:
+      `<path d="M10 30l6 9-6 9-6-9z" fill="#7dd3fc" opacity=".95"/>`
+      + `<path d="M90 30l6 9-6 9-6-9z" fill="#38bdf8" opacity=".95"/>`
+      + `<path d="M10 30l6 9-6 9-6-9z" fill="none" stroke="#e0f2fe" stroke-width="1"/>`
+      + `<path d="M90 30l6 9-6 9-6-9z" fill="none" stroke="#e0f2fe" stroke-width="1"/>`,
+    // Huyết Nguyệt Chu Sa: trăng khuyết đỉnh khung +Spark lửa hai bên.
+    frame_huyet_nguyet:
+      `<path d="M56 3a9 9 0 1 0 8 13A11 11 0 0 1 56 3z" fill="#fda4af"/>`
+      + `<path d="M14 22c2 4 1 7-2 9 5 0 7-3 6-7-1 2-2 3-3 3 .4-2 0-4-1-5z" fill="#f59e0b"/>`
+      + `<path d="M86 22c-2 4-1 7 2 9-5 0-7-3-6-7 1 2 2 3 3 3-.4-2 0-4 1-5z" fill="#fb923c"/>`,
+    // Tinh Tú Ngân Hà: sao lấp lánh bao quanh.
+    frame_tinh_tu:
+      star(18, 16, 7, '#fde68a', 'tvc-star-twinkle')
+      + star(84, 22, 5.5, '#c4b5fd', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + star(78, 80, 6.5, '#fcd34d', 'tvc-star-twinkle tvc-star-twinkle-d2')
+      + star(20, 78, 5, '#93c5fd', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + `<circle cx="50" cy="6" r="1.8" fill="#fff" class="tvc-star-twinkle tvc-star-twinkle-d2"/>`,
+  };
+  const body = motifs[frameId];
+  if (!body) return '';
+  return `<svg class="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" fill="none" aria-hidden="true">${body}</svg>`;
+}
+
+// Khung shop đang trang bị thật sự áp dụng (chỉ khi không có viền cấp cao
+// OWNER/PHÓ ADMIN/Top tác giả đè lên) — dùng để vẽ lớp phủ SVG (#100).
+function equippedShopFrameItem(profile, topRank) {
+  if (adminTierOf(profile) || topAuthorStyle(topRank)) return null;
+  const item = spiritItemOf(profile?.equipped_frame);
+  return item?.slot === 'frame' ? item : null;
+}
+
 export function avatarHtml(profile, fallbackEmail = '', opts = {}) {
   const size = opts.size || 'h-8 w-8';
   const ringGold = opts.ringGold === true;
@@ -56,10 +101,11 @@ export function avatarHtml(profile, fallbackEmail = '', opts = {}) {
     : (ringGold
       ? ' ring-2 ring-amber-400 shadow-[0_0_14px_rgba(245,158,11,0.35)]'
       : (opts.ring ? ' ring-1 ring-white/15' : ''));
-  if (url) {
-    return `<img src="${escapeHtml(url)}" alt="${escapeHtml(name)}" class="${size} shrink-0 rounded-full object-cover${ringCls}" />`;
-  }
-  return `<span class="flex ${size} shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#b85c48] to-[#f59e0b] font-semibold text-white shadow-sm${ringCls}">${initial}</span>`;
+  const shopFrame = equippedShopFrameItem(profile, opts.topRank);
+  const inner = url
+    ? `<img src="${escapeHtml(url)}" alt="${escapeHtml(name)}" class="absolute inset-0 h-full w-full rounded-full object-cover" />`
+    : `<span class="absolute inset-0 flex items-center justify-center rounded-full bg-gradient-to-br from-[#b85c48] to-[#f59e0b] font-semibold text-white">${initial}</span>`;
+  return `<span class="relative inline-flex ${size} shrink-0 rounded-full${ringCls}">${inner}${shopFrame ? frameOverlayHtml(shopFrame.id) : ''}</span>`;
 }
 
 // ============================================================
@@ -199,21 +245,69 @@ export const SPIRIT_ITEMS = {
     chip: 'border-amber-400 bg-gradient-to-r from-[#f59e0b] to-[#d97706] text-[#251300] shadow-[0_0_10px_rgba(245,158,11,0.4)]',
   },
   frame_ngoc_bich: {
-    id: 'frame_ngoc_bich', slot: 'frame', name: 'Khung Ngọc Bích', cost: 80,
-    ring: 'ring-2 ring-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.35)]',
+    id: 'frame_ngoc_bich', slot: 'frame', name: 'Khung Ngọc Bích Lưu Ly', cost: 80,
+    ring: 'tvc-frame-ngocbich',
   },
   frame_lam_bao: {
-    id: 'frame_lam_bao', slot: 'frame', name: 'Khung Lam Bảo', cost: 150,
-    ring: 'ring-2 ring-blue-500 shadow-[0_0_12px_rgba(59,130,246,0.35)]',
+    id: 'frame_lam_bao', slot: 'frame', name: 'Khung Lam Bảo Huyền Băng', cost: 150,
+    ring: 'tvc-frame-lambao',
   },
   frame_huyet_nguyet: {
-    id: 'frame_huyet_nguyet', slot: 'frame', name: 'Khung Huyết Nguyệt', cost: 250,
-    ring: 'ring-2 ring-[#b85c48] shadow-[0_0_0_2px_rgba(184,92,72,0.4),0_0_16px_rgba(184,92,72,0.45)]',
+    id: 'frame_huyet_nguyet', slot: 'frame', name: 'Khung Huyết Nguyệt Chu Sa', cost: 250,
+    ring: 'tvc-frame-huyetnguyet',
+  },
+  frame_tinh_tu: {
+    id: 'frame_tinh_tu', slot: 'frame', name: 'Khung Tinh Tú Ngân Hà', cost: 0, exclusive: true,
+    ring: 'tvc-frame-tinhtu',
+  },
+  color_ngoc_bich: {
+    id: 'color_ngoc_bich', slot: 'name_color', name: 'Ngọc Bích Thanh Tâm', cost: 90,
+    nameCls: 'tvc-name-ngocbich',
+  },
+  color_chu_sa: {
+    id: 'color_chu_sa', slot: 'name_color', name: 'Chu Sa Rực Lửa', cost: 140,
+    nameCls: 'tvc-name-chusa',
+  },
+  color_vang_kim: {
+    id: 'color_vang_kim', slot: 'name_color', name: 'Vàng Kim Lưu Ly', cost: 220,
+    nameCls: 'tvc-name-vangkim',
+  },
+  skin_co_dien: {
+    id: 'skin_co_dien', slot: 'comment_skin', name: 'Giấy Tuyên Cổ Điển', cost: 120,
+    skinCls: 'tvc-skin-co-dien',
+  },
+  skin_dem_sao: {
+    id: 'skin_dem_sao', slot: 'comment_skin', name: 'Ánh Trăng Huyền Bí', cost: 180,
+    skinCls: 'tvc-skin-dem-sao',
+  },
+  skin_chu_sa: {
+    id: 'skin_chu_sa', slot: 'comment_skin', name: 'Hỏa Ấn Chu Sa', cost: 260,
+    skinCls: 'tvc-skin-chu-sa',
+  },
+  title_thien_menh: {
+    id: 'title_thien_menh', slot: 'title', name: 'Thiên Mệnh Chi Tử', cost: 0, exclusive: true,
+    chip: 'border-amber-400 bg-gradient-to-r from-[#f59e0b] to-[#b85c48] text-white shadow-[0_0_10px_rgba(245,158,11,0.45)]',
   },
 };
 
 export const TITLE_ITEMS = Object.values(SPIRIT_ITEMS).filter((i) => i.slot === 'title');
 export const FRAME_ITEMS = Object.values(SPIRIT_ITEMS).filter((i) => i.slot === 'frame');
+export const NAME_COLOR_ITEMS = Object.values(SPIRIT_ITEMS).filter((i) => i.slot === 'name_color');
+export const COMMENT_SKIN_ITEMS = Object.values(SPIRIT_ITEMS).filter((i) => i.slot === 'comment_skin');
+
+// Class màu tên đang trang bị ('' khi chưa trang bị/không phải khe màu) —
+// glowNameClass dùng để quyết định độ ưu tiên hiển thị tên (#100).
+export function equippedNameColorClass(profile) {
+  const item = spiritItemOf(profile?.equipped_name_color);
+  return item?.slot === 'name_color' ? (item.nameCls || '') : '';
+}
+
+// Class khung thẻ bình luận đang trang bị ('' khi không có) — story.js/
+// read.js cộng vào thẻ bình luận thường ở vị trí nền/viền (#100).
+export function commentSkinClass(profile) {
+  const item = spiritItemOf(profile?.equipped_comment_skin);
+  return item?.slot === 'comment_skin' ? (item.skinCls || '') : '';
+}
 export const BOOST_COST = 200; // Linh Thạch cho 1 lượt Đề Cử truyện 24h
 
 export function spiritItemOf(itemId) {
@@ -310,6 +404,11 @@ export function glowNameClass(profile, topRank) {
   if (tier === 'vice_admin') {
     return 'bg-gradient-to-r from-[#7dd3fc] via-[#38bdf8] to-[#818cf8] bg-clip-text font-extrabold text-transparent drop-shadow-[0_0_6px_rgba(56,189,248,0.35)]';
   }
+  // Màu tên Tàng Bảo Các (#100) thắng hào quang Top thường (nhưng thua
+  // gradient danh tính OWNER/PHÓ ADMIN ở trên): gradient chữ + glow
+  // text-shadow xung đột nhau nên chỉ giữ một lớp hiển thị.
+  const nameColorCls = equippedNameColorClass(profile);
+  if (nameColorCls) return `${nameColorCls} font-extrabold`;
   const style = topAuthorStyle(topRank);
   return style ? `${style.name} font-extrabold` : '';
 }
@@ -462,6 +561,7 @@ const ICON_PATHS = {
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
   sparkles: '<path d="M12 3l1.8 4.6L18.4 9l-4.6 1.4L12 15l-1.8-4.6L5.6 9l4.6-1.4z"/><path d="M19 14l.9 2.2L22 17l-2.1.8L19 20l-.9-2.2L16 17l2.1-.8z"/>',
   gem: '<path d="M7 3h10l4 6-9 12L3 9z"/><path d="M3 9h18"/><path d="M12 21 8.5 9 10.5 3h3L15.5 9z"/>',
+  gift: '<polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>',
   scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.56" y1="14.56" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/>',
 };
 

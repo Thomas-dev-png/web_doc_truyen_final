@@ -19,7 +19,7 @@ import {
   escapeHtml, storyUrl, readUrl, saveProgress, svgIcon, formatViews, richTextToHtml,
   stripRichMarkers, sceneBreakHtml, updateSeoMeta, seoDescriptionText, parseChatContent,
   chatMessagesToText, avatarHtml, formatUserIdentity, timeAgo,
-  adminTierOf, identityBadgesHtml, glowNameClass, topAuthorStyle,
+  adminTierOf, identityBadgesHtml, glowNameClass, topAuthorStyle, commentSkinClass,
   todayVN, questFlagGet, GIFT_PACKAGES, showToast,
 } from './utils.js';
 
@@ -1291,6 +1291,7 @@ function renderChapterCommentList() {
     const isAdmin = prof?.role === 'admin';
     const tier = adminTierOf(prof);
     const topRank = readTopAuthorRanks.get(c.user_id) || null;
+    const skinCls = commentSkinClass(prof); // Khung thẻ bình luận (#100) — chỉ áp lên thẻ thường
     const badges = identityBadgesHtml(prof, topRank, { level: true });
     const canDelete = social.user && (social.isAdmin || c.user_id === social.user.id);
     const cardCls = tier === 'owner'
@@ -1299,7 +1300,9 @@ function renderChapterCommentList() {
         ? 'rounded-2xl border border-sky-400/75 bg-sky-50 p-4 shadow-[0_0_12px_rgba(56,189,248,0.25)] dark:border-sky-400/50 dark:bg-sky-950/20'
         : topRank
           ? `rounded-2xl border bg-white p-4 dark:border-white/10 dark:bg-[#1c1c1c] ${topAuthorStyle(topRank).card}`
-          : 'rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]';
+          : skinCls
+            ? `rounded-2xl p-4 shadow-sm ${skinCls}`
+            : 'rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]';
     return `
       <li class="${cardCls}">
         <div class="flex items-center gap-3">
