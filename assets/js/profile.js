@@ -803,6 +803,16 @@ async function init() {
   catch { /* không gắn hạng Top */ }
 
   render(profile, user);
+  // Mở từ Header (#92): khối #spirit-shop chỉ có sau khi tải hồ sơ xong nên
+  // trình duyệt không tự nhảy neo — cuộn tay tới đúng vị trí (khối đã có
+  // sẵn scroll-mt-24 để tiêu đề không bị Header sticky che khuất).
+  if (location.hash === '#spirit-shop') {
+    try {
+      document.getElementById('spirit-shop')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (e) {
+      console.warn('[profile] Không cuộn được tới Tàng Bảo Các:', e);
+    }
+  }
   loadBoostOptions(user.id); // Danh sách truyện chọn Đề Cử 24h (#90)
   renderAdminMailbox(profile, user);
   fillProfileRanks(profile, user); // Danh hiệu Cấp bậc (#74) — tự xử lý lỗi bên trong
