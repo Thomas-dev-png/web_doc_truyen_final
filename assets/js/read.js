@@ -12,12 +12,13 @@ import {
   fetchChapterById, fetchChapterList, fetchStoryById, incrementChapterViews, fetchStoryCharacters,
   fetchMyProfile, deleteComment,
   getChapterLikeStats, toggleChapterLike, getChapterComments, addChapterComment,
-  notifyStoryAuthorAboutChapter,
+  notifyStoryAuthorAboutChapter, fetchTopAuthorRanks,
 } from './api.js';
 import {
   escapeHtml, storyUrl, readUrl, saveProgress, svgIcon, formatViews, richTextToHtml,
   stripRichMarkers, sceneBreakHtml, updateSeoMeta, seoDescriptionText, parseChatContent,
   chatMessagesToText, avatarHtml, formatUserIdentity, timeAgo,
+  adminTierOf, identityBadgesHtml, glowNameClass, topAuthorStyle,
 } from './utils.js';
 
 const params = new URLSearchParams(location.search);
@@ -970,6 +971,9 @@ const social = {
 
 let socialSeq = 0;
 
+// Hạng Top tác giả (#85) cho hào quang tên/khung viền bình luận chương.
+let readTopAuthorRanks = new Map();
+
 function getChapterActorName() {
   return social.profile?.display_name || social.user?.email?.split('@')[0] || 'Một độc giả';
 }
@@ -1085,11 +1089,13 @@ function renderChapterCommentComposer() {
   const me = social.profile || {};
   const meIdentity = formatUserIdentity(me, social.user.email || '');
   const meIsAdmin = me.role === 'admin';
+  const meTopRank = readTopAuthorRanks.get(social.user?.id) || null;
   wrap.innerHTML = `
     <form id="chapter-comment-form" class="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
       <div class="mb-2 flex items-center gap-2">
-        ${avatarHtml(me, social.user.email || '', { size: 'h-7 w-7', ringGold: meIsAdmin })}
-        <span class="truncate text-sm font-medium text-stone-700 dark:text-stone-200">${escapeHtml(meIdentity.name)}${meIsAdmin ? ` ${svgIcon('crown', 'h-3.5 w-3.5 text-amber-500')}` : ''}</span>
+        ${avatarHtml(me, social.user.email || '', { size: 'h-7 w-7', ringGold: meIsAdmin, topRank: meTopRank })}
+        <span class="truncate text-sm font-medium ${glowNameClass(me, meTopRank) || 'text-stone-700 dark:text-stone-200'}">${escapeHtml(meIdentity.name)}</span>
+        ${identityBadgesHtml(me, meTopRank)}
       </div>
       <textarea id="chapter-comment-input" rows="3" maxlength="1000"
                 placeholder="Cảm nhận của bạn về chương này..."
@@ -1143,18 +1149,24 @@ function renderChapterCommentList() {
     const prof = c.profile || null;
     const { name } = formatUserIdentity(prof, c.email || '');
     const isAdmin = prof?.role === 'admin';
+    const tier = adminTierOf(prof);
+    const topRank = readTopAuthorRanks.get(c.user_id) || null;
     const canDelete = social.user && (social.isAdmin || c.user_id === social.user.id);
-    const cardCls = isAdmin
-      ? 'rounded-2xl border border-amber-300/70 bg-amber-50 p-4 shadow-sm dark:border-amber-400/40 dark:bg-amber-950/30'
-      : 'rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]';
+    const cardCls = tier === 'owner'
+      ? 'rounded-2xl border border-amber-400 bg-amber-50 p-4 shadow-[0_0_16px_rgba(245,158,11,0.38),inset_0_0_0_1px_rgba(184,92,72,0.65)] dark:border-amber-400/60 dark:bg-amber-950/30'
+      : tier === 'vice_admin'
+        ? 'rounded-2xl border border-sky-400/75 bg-sky-50 p-4 shadow-[0_0_12px_rgba(56,189,248,0.25)] dark:border-sky-400/50 dark:bg-sky-950/20'
+        : topRank
+          ? `rounded-2xl border bg-white p-4 dark:border-white/10 dark:bg-[#1c1c1c] ${topAuthorStyle(topRank).card}`
+          : 'rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]';
     return `
       <li class="${cardCls}">
         <div class="flex items-center gap-3">
-          ${avatarHtml(prof, c.email || '', { size: 'h-8 w-8', ringGold: isAdmin })}
+          ${avatarHtml(prof, c.email || '', { size: 'h-8 w-8', ringGold: isAdmin, topRank })}
           <div class="min-w-0 flex-1">
-            <p class="flex min-w-0 items-center gap-1.5 text-sm font-medium ${isAdmin ? 'text-amber-700 dark:text-amber-300' : 'text-stone-700 dark:text-stone-200'}">
-              <span class="truncate">${escapeHtml(name)}</span>
-              ${isAdmin ? `<span class="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-300/80 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">${svgIcon('crown', 'h-3 w-3')} ADMIN</span>` : ''}
+            <p class="flex min-w-0 items-center gap-1.5 text-sm font-medium">
+              <span class="truncate ${glowNameClass(prof, topRank) || 'text-stone-700 dark:text-stone-200'}">${escapeHtml(name)}</span>
+              ${identityBadgesHtml(prof, topRank)}
             </p>
             <p class="text-xs text-stone-400">${timeAgo(c.created_at)}</p>
           </div>
@@ -1189,6 +1201,14 @@ async function loadChapterCommentsOnly() {
     social.comments = comments;
     social.commentsLoaded = true;
     social.commentsError = '';
+    // Hạng Top tác giả (#85) cho hào quang tên + khung viền đặc quyền; promise
+    // đã cache ở api.js, lỗi chỉ console.warn bên trong hàm.
+    try { readTopAuthorRanks = await fetchTopAuthorRanks(); } catch { /* giữ map cũ */ }
+    if (seq !== socialSeq) return false;
+    // Chỉ vẽ lại khung soạn để cập nhật hào quang tên khi người dùng chưa
+    // gõ dở (tránh làm mất chữ đang nhập trong lúc bình luận tải nền xong).
+    const draftTa = document.getElementById('chapter-comment-input');
+    if (!draftTa || !draftTa.value) renderChapterCommentComposer();
     renderChapterCommentList();
     return true;
   } catch (e) {

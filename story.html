@@ -38,13 +38,14 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script>tailwind.config = { darkMode: 'class' };</script>
 
-  <!-- Hiệu ứng đặc quyền ADMIN tại Bình luận & Đánh giá sao:
-       viền vàng kim, đổ bóng ánh vàng, tên ánh kim chuyển sắc lấp lánh. -->
+  <!-- Hiệu ứng đặc quyền quản trị tại Bình luận & Đánh giá sao (#85):
+       OWNER viền vàng đế vương 2 lớp + tên shimmer vàng kim;
+       PHÓ ADMIN viền bạc-trời + tên gradient bạc/indigo shimmer. -->
   <style>
     @keyframes tvc-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
     .tvc-admin-card {
       border: 1px solid rgba(245, 158, 11, 0.55);
-      box-shadow: 0 0 18px rgba(245, 158, 11, 0.12);
+      box-shadow: 0 0 16px rgba(245, 158, 11, 0.38), inset 0 0 0 1px rgba(184, 92, 72, 0.55);
       background-color: #ffffff;
       background-image: linear-gradient(180deg, rgba(245, 158, 11, 0.05), rgba(245, 158, 11, 0));
     }
@@ -54,6 +55,25 @@
     }
     .tvc-admin-name {
       background-image: linear-gradient(90deg, #fde047, #f59e0b, #d97706, #f59e0b, #fde047);
+      background-size: 200% auto;
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      color: transparent;
+      animation: tvc-shimmer 4s linear infinite;
+    }
+    .tvc-vice-card {
+      border: 1px solid rgba(56, 189, 248, 0.75);
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.25);
+      background-color: #ffffff;
+      background-image: linear-gradient(180deg, rgba(56, 189, 248, 0.06), rgba(56, 189, 248, 0));
+    }
+    .dark .tvc-vice-card {
+      background-color: #1c1c1c;
+      background-image: linear-gradient(180deg, rgba(56, 189, 248, 0.10), rgba(56, 189, 248, 0.02));
+    }
+    .tvc-vice-name {
+      background-image: linear-gradient(90deg, #7dd3fc, #38bdf8, #818cf8, #38bdf8, #7dd3fc);
       background-size: 200% auto;
       -webkit-background-clip: text;
       background-clip: text;

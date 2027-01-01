@@ -138,6 +138,145 @@ export async function fetchStoryRatingsSummary() {
   }
 }
 
+// ============================================================
+// BỤC VINH DANH (#85) — Top truyện theo lượt xem / lượt thích chương
+// + Top tác giả theo tổng lượt xem. Mọi hàm đều có cache nhẹ theo phiên
+// trang và fallback êm (map/danh sách rỗng) khi DB chưa sẵn sàng.
+// ============================================================
+
+let topStoryIdsPromise = null;
+
+// Top 1-3 truyện theo lượt xem (chỉ truyện đã xuất bản) — dùng gắn huy
+// hiệu TOP trên ảnh bìa ở Trang chủ + Trang chi tiết (utils.topStoryRankOf).
+export async function fetchTopStoryIdsByViews() {
+  if (!topStoryIdsPromise) {
+    topStoryIdsPromise = (async () => {
+      try {
+        const { stories, error } = await fetchStories({ sort: 'views', pageSize: 3 });
+        if (error) {
+          console.warn('[api] fetchTopStoryIdsByViews lỗi:', error);
+          return [];
+        }
+        return (stories || []).slice(0, 3).map((s) => s.id).filter(Boolean);
+      } catch (e) {
+        console.warn('[api] fetchTopStoryIdsByViews thất bại:', e);
+        return [];
+      }
+    })();
+  }
+  return topStoryIdsPromise;
+}
+
+let topAuthorRanksPromise = null;
+
+// Hạng Top 1-3 của tác giả tính theo TỔNG lượt xem mọi truyện của họ.
+// Trả Promise<Map author_id -> 1|2|3> đã cache cho cả phiên trang —
+// các trang gọi await fetchTopAuthorRanks() rồi .get(authorId).
+export async function fetchTopAuthorRanks() {
+  if (!topAuthorRanksPromise) {
+    topAuthorRanksPromise = (async () => {
+      const ranks = new Map();
+      try {
+        const { data, error } = await withTimeout(
+          supabase.from('stories').select('author_id, views').not('author_id', 'is', null).limit(1000),
+          'Tải xếp hạng tác giả',
+        );
+        if (error) {
+          console.warn('[api] fetchTopAuthorRanks lỗi:', error);
+          return ranks;
+        }
+        const totals = new Map();
+        for (const row of data ?? []) {
+          if (!row.author_id) continue;
+          totals.set(row.author_id, (totals.get(row.author_id) || 0) + (Number(row.views) || 0));
+        }
+        [...totals.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 3)
+          .forEach(([authorId], i) => ranks.set(authorId, i + 1));
+        return ranks;
+      } catch (e) {
+        console.warn('[api] fetchTopAuthorRanks thất bại:', e);
+        return ranks;
+      }
+    })();
+  }
+  return topAuthorRanksPromise;
+}
+
+// Đọc nhiều truyện theo danh sách id (thứ tự trả về KHÔNG đảm bảo — nơi gọi
+// tự sắp xếp lại). Có fallback bỏ embed đếm chương khi DB thiếu quan hệ.
+async function fetchStoriesByIds(ids) {
+  if (!ids?.length) return { stories: [], error: null };
+  const tries = [`${STORY_COLS}, created_at, chapters(count)`, STORY_COLS];
+  let lastError = null;
+  for (const cols of tries) {
+    try {
+      const { data, error } = await withTimeout(
+        supabase.from('stories').select(cols).eq('status', 'published').in('id', ids),
+        'Tải truyện xếp hạng',
+      );
+      if (!error) return { stories: data ?? [], error: null };
+      lastError = error;
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  return { stories: [], error: lastError };
+}
+
+// Top truyện theo TỔNG lượt tim chương (bảng chapter_likes, #81): đếm tim
+// theo từng chương rồi cộng dồn theo truyện cha. Bảng chưa có/không có tim
+// -> trả danh sách rỗng êm (trang chủ tự ẩn nội dung tab).
+export async function fetchTopStoriesByLikes(limit = 9) {
+  try {
+    const { data: likeRows, error } = await withTimeout(
+      supabase.from('chapter_likes').select('chapter_id').limit(10000),
+      'Tải lượt thích chương',
+    );
+    if (error) {
+      console.warn('[api] fetchTopStoriesByLikes lỗi:', error);
+      return { stories: [], error };
+    }
+    if (!likeRows?.length) return { stories: [], error: null };
+
+    const perChapter = new Map();
+    for (const row of likeRows) {
+      if (row.chapter_id) perChapter.set(row.chapter_id, (perChapter.get(row.chapter_id) || 0) + 1);
+    }
+    // Chỉ cần vài chương đầu mỗi truyện ứng viên — lấy dư hơn limit để một
+    // truyện có nhiều chương tim không bị cắt mất thứ hạng.
+    const topChapters = [...perChapter.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, Math.max(limit * 3, limit));
+    const { data: chapters, error: chError } = await withTimeout(
+      supabase.from('chapters').select('id, story_id').in('id', topChapters.map(([id]) => id)),
+      'Tải truyện của lượt thích',
+    );
+    if (chError) return { stories: [], error: chError };
+
+    const storyOfChapter = new Map((chapters ?? []).map((c) => [c.id, c.story_id]));
+    const perStory = new Map();
+    for (const [chapterId, count] of topChapters) {
+      const sid = storyOfChapter.get(chapterId);
+      if (sid) perStory.set(sid, (perStory.get(sid) || 0) + count);
+    }
+    const ranked = [...perStory.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit);
+    if (!ranked.length) return { stories: [], error: null };
+
+    const { stories, error: storyError } = await fetchStoriesByIds(ranked.map(([id]) => id));
+    if (storyError) return { stories: [], error: storyError };
+    const byId = new Map(stories.map((s) => [s.id, s]));
+    const ordered = ranked
+      .filter(([id]) => byId.has(id))
+      .map(([id, likeCount]) => ({ ...byId.get(id), likeCount }));
+    return { stories: ordered, error: null };
+  } catch (e) {
+    console.warn('[api] fetchTopStoriesByLikes thất bại:', e);
+    return { stories: [], error: e };
+  }
+}
+
 // Lấy chương MỚI NHẤT của mỗi truyện (dải "Mới Lên Sóng" + huy hiệu
 // CHƯƠNG MỚI trên Trang chủ, #80): 1 query các chương của cụm truyện,
 // mỗi story_id giữ chương có created_at lớn nhất (hòa thì số chương cao
@@ -579,12 +718,21 @@ export async function requestAuthorRole(userId) {
 
 // Danh sách yêu cầu làm tác giả (admin). RLS cho admin đọc toàn bộ profiles.
 export async function fetchAuthorRequests() {
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('profiles')
-    .select('id, email, role, is_approved, requested_author, is_banned')
+    .select('id, email, role, is_approved, requested_author, is_banned, admin_tier')
     .eq('requested_author', true)
     .eq('is_approved', false)
     .order('email', { ascending: true });
+  if (error) {
+    // DB chưa chạy sql/admin_owner_tier.sql -> thử lại không kèm admin_tier.
+    ({ data, error } = await supabase
+      .from('profiles')
+      .select('id, email, role, is_approved, requested_author, is_banned')
+      .eq('requested_author', true)
+      .eq('is_approved', false)
+      .order('email', { ascending: true }));
+  }
   return { requests: data ?? [], error };
 }
 
@@ -624,11 +772,41 @@ export async function revokeAuthor(userId) {
 
 // Toàn bộ thành viên (chỉ admin đọc được qua RLS profiles_select_own_or_admin).
 export async function fetchMembers() {
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from('profiles')
-    .select('id, email, role, is_approved, requested_author, is_banned')
+    .select('id, email, role, is_approved, requested_author, is_banned, admin_tier')
     .order('email', { ascending: true });
+  if (error) {
+    // DB chưa chạy sql/admin_owner_tier.sql -> thử lại không kèm admin_tier
+    // (toàn bộ admin hiển thị PHÓ ADMIN, vẫn dùng được bình thường).
+    ({ data, error } = await supabase
+      .from('profiles')
+      .select('id, email, role, is_approved, requested_author, is_banned')
+      .order('email', { ascending: true }));
+  }
   return { members: data ?? [], error };
+}
+
+// Đổi cấp quản trị OWNER <-> PHÓ ADMIN cho một tài khoản admin (#85).
+// Chỉ chủ site (OWNER) gọi hàm này từ giao diện; role giữ nguyên 'admin'.
+// DB chưa có cột admin_tier -> trả error để trang hiện thông báo nhẹ.
+export async function updateUserAdminTier(userId, tier) {
+  const value = tier === 'owner' ? 'owner' : 'vice_admin';
+  try {
+    const { data, error } = await withTimeout(
+      supabase.from('profiles')
+        .update({ admin_tier: value })
+        .eq('id', userId)
+        .eq('role', 'admin')
+        .select('id, role, admin_tier')
+        .maybeSingle(),
+      'Đổi cấp quản trị',
+    );
+    return { profile: data, error };
+  } catch (e) {
+    console.warn('[api] updateUserAdminTier thất bại:', e);
+    return { profile: null, error: e };
+  }
 }
 
 // Thống kê tổng quan (chỉ admin — RPC get_admin_stats đã tạo trên Supabase).
@@ -705,29 +883,46 @@ export async function updateProfile(id, fields = {}) {
   if (fields.avatar_url !== undefined) {
     patch.avatar_url = String(fields.avatar_url).trim();
   }
-  const { data, error } = await supabase
-    .from('profiles')
-    .update(patch)
+  const { error } = await supabase.from('profiles').update(patch).eq('id', id);
+  if (error) return { profile: null, error };
+  // Đọc lại hồ sơ kèm admin_tier (#85) — DB chưa có cột thì fallback bản cũ.
+  let res = await supabase.from('profiles')
+    .select('id, display_name, avatar_url, role, admin_tier')
     .eq('id', id)
-    .select('id, display_name, avatar_url, role')
     .maybeSingle();
-  return { profile: data, error };
+  if (res.error) {
+    res = await supabase.from('profiles')
+      .select('id, display_name, avatar_url, role')
+      .eq('id', id)
+      .maybeSingle();
+  }
+  return { profile: res.data, error: res.error };
 }
 
 // Lấy profile của nhiều người dùng theo id — dùng để lấy danh tính
-// (display_name, avatar_url, role) cho bình luận & đánh giá sao.
+// (display_name, avatar_url, role, admin_tier #85) cho bình luận & đánh giá
+// sao. DB chưa có cột admin_tier thì tự thử lại không kèm cột (#85).
 // Trả Map id -> profile; id không có profile thì không có trong map.
 export async function fetchProfilesByIds(ids) {
   const idList = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
   if (!idList.length) return { map: new Map(), error: null };
   try {
-    const { data, error } = await withTimeout(
+    let { data, error } = await withTimeout(
       supabase
         .from('profiles')
-        .select('id, display_name, avatar_url, role')
+        .select('id, display_name, avatar_url, role, admin_tier')
         .in('id', idList),
       'Tải danh sách hồ sơ',
     );
+    if (error) {
+      ({ data, error } = await withTimeout(
+        supabase
+          .from('profiles')
+          .select('id, display_name, avatar_url, role')
+          .in('id', idList),
+        'Tải danh sách hồ sơ',
+      ));
+    }
     const map = new Map();
     for (const p of data ?? []) map.set(p.id, p);
     return { map, error };

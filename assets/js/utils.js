@@ -40,21 +40,149 @@ export function formatUserIdentity(profile, fallbackEmail = '') {
 }
 
 // Avatar tròn: ảnh thật nếu có avatar_url, ngược lại chữ cái đầu trên nền
-// gradient ấm (#b85c48 -> #f59e0b). Hỗ trợ viền vàng cho admin (ringGold) và
-// kích thước className tùy trang. Toàn bộ đầu ra đã escape an toàn.
+// gradient ấm (#b85c48 -> #f59e0b). Khung viền tự theo cấp quản trị (#85):
+// OWNER khung vàng đế vương 2 lớp, PHÓ ADMIN khung bạc-trời, tác giả Top 1-3
+// theo opts.topRank (1|2|3 từ fetchTopAuthorRanks ở api.js). ringGold cũ giữ
+// làm fallback khi profile không đủ role. Toàn bộ đầu ra đã escape an toàn.
 export function avatarHtml(profile, fallbackEmail = '', opts = {}) {
   const size = opts.size || 'h-8 w-8';
   const ringGold = opts.ringGold === true;
   const url = String(profile?.avatar_url || '').trim();
   const { name } = formatUserIdentity(profile, fallbackEmail);
   const initial = escapeHtml((String(profile?.display_name || fallbackEmail || '?').trim().charAt(0) || '?').toUpperCase());
-  const ringCls = ringGold
-    ? ' ring-2 ring-amber-400 shadow-[0_0_14px_rgba(245,158,11,0.35)]'
-    : (opts.ring ? ' ring-1 ring-white/15' : '');
+  const tierFrame = avatarFrameClass(profile, opts.topRank);
+  const ringCls = tierFrame
+    ? ` ${tierFrame}`
+    : (ringGold
+      ? ' ring-2 ring-amber-400 shadow-[0_0_14px_rgba(245,158,11,0.35)]'
+      : (opts.ring ? ' ring-1 ring-white/15' : ''));
   if (url) {
     return `<img src="${escapeHtml(url)}" alt="${escapeHtml(name)}" class="${size} shrink-0 rounded-full object-cover${ringCls}" />`;
   }
   return `<span class="flex ${size} shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#b85c48] to-[#f59e0b] font-semibold text-white shadow-sm${ringCls}">${initial}</span>`;
+}
+
+// ============================================================
+// DANH HIỆU ĐẶC BIỆT (#85) — OWNER / PHÓ ADMIN + Tác giả Top 1-3
+// ============================================================
+// Phân cấp quản trị dựa trên profiles.role + profiles.admin_tier:
+// role vẫn là 'admin' cho cả hai (tương thích RLS), admin_tier = 'owner'
+// mới là OWNER; mọi admin còn lại là PHÓ ADMIN. DB chưa chạy SQL
+// sql/admin_owner_tier.sql thì admin_tier vắng mặt -> tất cả là PHÓ ADMIN.
+// Tác giả Top 1-3 tính theo TỔNG lượt xem truyện của tác giả
+// (fetchTopAuthorRanks trong api.js) — các trang truyền rank qua opts.
+
+export function adminTierOf(profile) {
+  if (!profile || profile.role !== 'admin') return null;
+  return profile.admin_tier === 'owner' ? 'owner' : 'vice_admin';
+}
+
+const TOP_AUTHOR_STYLES = {
+  1: {
+    frame: 'ring-2 ring-amber-400/85 shadow-[0_0_15px_rgba(245,158,11,0.30)]',
+    card: 'border-amber-400/85 shadow-[0_0_15px_rgba(245,158,11,0.30)]',
+    badge: 'bg-[#f59e0b] text-[#251300] shadow-[0_0_10px_rgba(245,158,11,0.45)] ring-1 ring-amber-200/80',
+    name: 'bg-gradient-to-r from-[#fde047] via-[#f59e0b] to-[#d97706] bg-clip-text text-transparent drop-shadow-[0_0_6px_rgba(245,158,11,0.40)]',
+  },
+  2: {
+    frame: 'ring-2 ring-slate-300/80 shadow-[0_0_12px_rgba(148,163,184,0.24)]',
+    card: 'border-slate-300/80 shadow-[0_0_12px_rgba(148,163,184,0.24)]',
+    badge: 'bg-[#94a3b8] text-white shadow-[0_0_10px_rgba(148,163,184,0.35)] ring-1 ring-slate-200/80',
+    name: 'bg-gradient-to-r from-[#e2e8f0] via-[#94a3b8] to-[#cbd5e1] bg-clip-text text-transparent drop-shadow-[0_0_6px_rgba(148,163,184,0.45)]',
+  },
+  3: {
+    frame: 'ring-2 ring-[#b85c48]/85 shadow-[0_0_12px_rgba(184,92,72,0.26)]',
+    card: 'border-[#b85c48]/85 shadow-[0_0_12px_rgba(184,92,72,0.26)]',
+    badge: 'bg-[#b85c48] text-white shadow-[0_0_10px_rgba(184,92,72,0.35)] ring-1 ring-[#d1745f]/70',
+    name: 'bg-gradient-to-r from-[#e8a08a] via-[#b85c48] to-[#d97706] bg-clip-text text-transparent drop-shadow-[0_0_6px_rgba(184,92,72,0.45)]',
+  },
+};
+
+export function topAuthorStyle(rank) {
+  return TOP_AUTHOR_STYLES[Number(rank)] || null;
+}
+
+// Huy hiệu quản trị: OWNER kèm vương miện (vàng đế vương pha chu sa),
+// PHÓ ADMIN kèm khiên (bạc trời/indigo). opts.size = 'sm' cho chỗ chật.
+export function adminBadgeHtml(profile, opts = {}) {
+  const tier = adminTierOf(profile);
+  if (!tier) return '';
+  const small = opts.size === 'sm';
+  const pad = small ? 'px-1.5 py-px text-[9px]' : 'px-2 py-0.5 text-[10px]';
+  const iconCls = small ? 'h-2.5 w-2.5' : 'h-3 w-3';
+  if (tier === 'owner') {
+    return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] ${pad} font-extrabold uppercase tracking-wide text-[#251300] shadow-[0_0_12px_rgba(245,158,11,0.45)] ring-1 ring-amber-200/80">${svgIcon('crown', iconCls)} OWNER</span>`;
+  }
+  return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-500/15 ${pad} font-extrabold uppercase tracking-wide text-sky-700 shadow-[0_0_10px_rgba(56,189,248,0.28)] ring-1 ring-sky-400/70 dark:bg-sky-400/10 dark:text-sky-300">${svgIcon('shield', iconCls)} PHÓ ADMIN</span>`;
+}
+
+// Huy hiệu nhỏ "Top 1/2/3" cạnh tên tác giả hạng cao nhất (#85).
+export function topAuthorBadgeHtml(rank, opts = {}) {
+  const style = topAuthorStyle(rank);
+  if (!style) return '';
+  const small = opts.size === 'sm';
+  const pad = small ? 'px-1.5 py-px text-[9px]' : 'px-2 py-0.5 text-[10px]';
+  const iconCls = small ? 'h-2.5 w-2.5' : 'h-3 w-3';
+  return `<span class="inline-flex shrink-0 items-center gap-1 rounded-full ${style.badge} ${pad} font-extrabold uppercase tracking-wide">${svgIcon('crown', iconCls)} Top ${Number(rank)}</span>`;
+}
+
+// Cả hai danh hiệu cạnh nhau: người vừa là quản trị vừa là tác giả Top vẫn
+// hiện trọn vẹn OWNER/PHÓ ADMIN lẫn Top 1-3 hài hòa (#85 mục 4).
+export function identityBadgesHtml(profile, topRank) {
+  return `${adminBadgeHtml(profile, { size: 'sm' })}${topAuthorBadgeHtml(topRank, { size: 'sm' })}`;
+}
+
+// Class hào quang cho TÊN hiển thị: quản trị nhận ánh kim riêng, tác giả
+// Top nhận ánh vàng/bạc/đồng. Trả '' khi không có danh hiệu (giữ màu gốc).
+export function glowNameClass(profile, topRank) {
+  const tier = adminTierOf(profile);
+  if (tier === 'owner') {
+    return 'bg-gradient-to-r from-[#fde047] via-[#f59e0b] to-[#d97706] bg-clip-text font-extrabold text-transparent drop-shadow-[0_0_6px_rgba(245,158,11,0.40)]';
+  }
+  if (tier === 'vice_admin') {
+    return 'bg-gradient-to-r from-[#7dd3fc] via-[#38bdf8] to-[#818cf8] bg-clip-text font-extrabold text-transparent drop-shadow-[0_0_6px_rgba(56,189,248,0.35)]';
+  }
+  const style = topAuthorStyle(topRank);
+  return style ? `${style.name} font-extrabold` : '';
+}
+
+// Khung viền avatar đặc quyền theo thứ tự ưu tiên: OWNER > PHÓ ADMIN >
+// Top 1 > Top 2 > Top 3. OWNER là viền 2 lớp: ring vàng đế vương + lót
+// trong chu sa #b85c48 + hào quang vàng, đúng chuẩn #85.
+export function avatarFrameClass(profile, topRank) {
+  const tier = adminTierOf(profile);
+  if (tier === 'owner') {
+    return 'ring-2 ring-amber-400 shadow-[0_0_16px_rgba(245,158,11,0.38),inset_0_0_0_2px_#b85c48]';
+  }
+  if (tier === 'vice_admin') {
+    return 'ring-2 ring-sky-400/75 shadow-[0_0_12px_rgba(56,189,248,0.25)]';
+  }
+  const style = topAuthorStyle(topRank);
+  return style ? style.frame : '';
+}
+
+// Huy hiệu TOP 1/2/3 trên ảnh bìa truyện (#85 mục 3): vàng kim / bạc / đồng,
+// kèm vương miện. Thứ hạng do trang xác định bằng topStoryRankOf().
+const TOP_STORY_BADGE_STYLES = {
+  1: 'bg-[#f59e0b] text-[#251300] shadow-[0_0_12px_rgba(245,158,11,0.55)] ring-1 ring-amber-100/80',
+  2: 'bg-[#94a3b8] text-white shadow-md ring-1 ring-slate-100/70',
+  3: 'bg-[#b85c48] text-white shadow-md ring-1 ring-[#d1745f]/70',
+};
+
+export function topStoryBadgeHtml(rank, opts = {}) {
+  const cls = TOP_STORY_BADGE_STYLES[Number(rank)];
+  if (!cls) return '';
+  const small = opts.size === 'sm';
+  const pad = small ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]';
+  const iconCls = small ? 'h-2.5 w-2.5' : 'h-3 w-3';
+  return `<span class="inline-flex items-center gap-1 rounded-full ${cls} ${pad} font-extrabold uppercase tracking-wide">${svgIcon('crown', iconCls)} TOP ${Number(rank)}</span>`;
+}
+
+// Tìm hạng Top (1-3) của một truyện trong danh sách id đã xếp hạng sẵn.
+export function topStoryRankOf(rankedIds, storyId) {
+  if (!Array.isArray(rankedIds) || !storyId) return null;
+  const idx = rankedIds.indexOf(storyId);
+  return idx >= 0 && idx < 3 ? idx + 1 : null;
 }
 
 // ============================================================
@@ -112,6 +240,7 @@ const ICON_PATHS = {
   quote: '<path d="M9.5 11H6a2 2 0 0 1-2-2V6.5A2.5 2.5 0 0 1 6.5 4H8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1"/><path d="M19.5 11H16a2 2 0 0 1-2-2V6.5A2.5 2.5 0 0 1 16.5 4H18a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1"/>',
   separator: '<path d="M3 12h5M16 12h5"/><rect x="10.4" y="10.4" width="3.2" height="3.2" rx="0.8" transform="rotate(45 12 12)"/>',
   repeat: '<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
+  shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
   redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/>',
   columns: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>',
