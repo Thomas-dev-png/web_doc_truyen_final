@@ -125,6 +125,8 @@ const els = {
   chapterPreview: document.getElementById('chapter-preview'),
   chDraftNote: document.getElementById('ch-draft-note'),
   chFormatBar: document.getElementById('ch-format-bar'),
+  chUndo: document.getElementById('ch-undo'),
+  chRedo: document.getElementById('ch-redo'),
   chFindBar: document.getElementById('ch-find-bar'),
   chFindInput: document.getElementById('ch-find-input'),
   chReplaceInput: document.getElementById('ch-replace-input'),
@@ -1717,15 +1719,19 @@ function applyChapterDraft(draft) {
   try {
     els.chapterNumber.value = draft.number || els.chapterNumber.value;
     els.chapterTitle.value = normalizeUnicode(draft.title || '');
-    els.chapterContent.value = normalizeUnicode(draft.content ?? '');
     if (chatState.active) {
+      els.chapterContent.value = normalizeUnicode(draft.content ?? '');
       chatState.messages = parseChatContent(els.chapterContent.value);
       chatState.speaker = chatState.characters[0]?.id || 'narrator';
       renderChatSpeakers();
       renderChatMessages();
+      updateEditorStats();
+      if (editorMode !== 'edit') renderChapterPreview();
+    } else {
+      // #84: khôi phục nháp đi qua applyEditorChange để còn Hoàn tác về bản gốc.
+      const restoredContent = normalizeUnicode(draft.content ?? '');
+      applyEditorChange(restoredContent, restoredContent.length, restoredContent.length);
     }
-    updateEditorStats();
-    if (editorMode !== 'edit') renderChapterPreview();
   } catch (e) {
     console.warn('[admin] Khôi phục nháp chương lỗi:', e);
     toast('Không khôi phục được bản nháp này.', 'error');
@@ -1755,6 +1761,10 @@ function deletePendingChapterDraft() {
 // đếm từ / xem trước / lưu nháp dùng chung.
 function insertTextAtCursor(el, text) {
   if (!el) return;
+  // #84: dán chữ / chèn từ khóa vào khung soạn chương ghi mốc Hoàn tác tức
+  // thì TRƯỚC khi sửa chữ (các ô khác như tiêu đề không dùng chung lịch sử này).
+  const trackChapter = el === els.chapterContent && !chatState.active && !editorRestoring;
+  if (trackChapter) beginEditorChange();
   const insert = String(text ?? '').normalize('NFC');
   const start = el.selectionStart ?? el.value.length;
   const end = el.selectionEnd ?? start;
@@ -1778,6 +1788,10 @@ function insertTextAtCursor(el, text) {
     el.focus();
     el.setSelectionRange(newCursor, newCursor);
   } catch { /* ô nhập không hỗ trợ đặt lại con trỏ */ }
+  if (trackChapter) {
+    editorCommittedSnapshot = editorSnapshot();
+    updateEditorHistoryButtons();
+  }
 }
 
 // ------------------------- Sổ tay Nhân vật & Thuật ngữ (#82) -------------------------
@@ -1891,6 +1905,199 @@ function updateChapterGoal(words) {
   els.chGoalLabel.textContent = `${count.toLocaleString('vi-VN')} / ${chapterWordGoal.toLocaleString('vi-VN')} từ`;
 }
 
+// ------------------------- Hoàn tác / Làm lại (#84) -------------------------
+// Các thao tác gán thẳng textarea.value (chuẩn hóa, tách thoại, tìm & thay
+// thế, chèn từ khóa, định dạng B/I/U, trích dẫn, ngắt cảnh, khởi đầu nhanh,
+// khôi phục nháp, dán NFD) làm trình duyệt xóa lịch sử Undo mặc định — nên
+// Phòng Sáng Tác tự giữ undoStack/redoStack (tối đa 50 bước), mỗi mốc gồm
+// { value, selectionStart, selectionEnd }. Gõ phím được gom bằng debounce
+// 400ms (xuống dòng ghi mốc ngay); mọi nút công cụ và dán chữ đi qua
+// applyEditorChange()/beginEditorChange() để ghi mốc tức thì trước khi đổi.
+// Chỉ áp dụng cho khung soạn chương chữ; Chat Builder dùng luồng riêng (#72)
+// nên ở chế độ đó nút bị ẩn (cùng thanh định dạng) và việc ghi lịch sử tắt.
+const EDITOR_HISTORY_LIMIT = 50;
+const EDITOR_TYPING_DEBOUNCE_MS = 400;
+let editorUndoStack = [];
+let editorRedoStack = [];
+let editorHistoryTimer = null;
+let editorCommittedSnapshot = null; // mốc gần nhất đã được ghi vào lịch sử
+let editorRestoring = false; // đang khôi phục từ stack — chặn ghi lịch sử
+
+function editorSnapshot() {
+  const el = els.chapterContent;
+  if (!el) return { value: '', selectionStart: 0, selectionEnd: 0 };
+  const len = el.value.length;
+  return {
+    value: el.value,
+    selectionStart: Math.min(Math.max(el.selectionStart ?? len, 0), len),
+    selectionEnd: Math.min(Math.max(el.selectionEnd ?? len, 0), len),
+  };
+}
+
+function pushEditorUndo(snapshot) {
+  if (!snapshot) return;
+  const top = editorUndoStack[editorUndoStack.length - 1];
+  if (top && top.value === snapshot.value) return;
+  editorUndoStack.push({ ...snapshot });
+  if (editorUndoStack.length > EDITOR_HISTORY_LIMIT) {
+    editorUndoStack.splice(0, editorUndoStack.length - EDITOR_HISTORY_LIMIT);
+  }
+}
+
+function pushEditorRedo(snapshot) {
+  if (!snapshot) return;
+  const top = editorRedoStack[editorRedoStack.length - 1];
+  if (top && top.value === snapshot.value) return;
+  editorRedoStack.push({ ...snapshot });
+  if (editorRedoStack.length > EDITOR_HISTORY_LIMIT) {
+    editorRedoStack.splice(0, editorRedoStack.length - EDITOR_HISTORY_LIMIT);
+  }
+}
+
+function updateEditorHistoryButtons() {
+  const canUndo = !chatState.active && editorUndoStack.length > 0;
+  const canRedo = !chatState.active && editorRedoStack.length > 0;
+  [[els.chUndo, canUndo], [els.chRedo, canRedo]].forEach(([btn, enabled]) => {
+    if (!btn) return;
+    btn.disabled = !enabled;
+    btn.setAttribute('aria-disabled', String(!enabled));
+    btn.classList.toggle('opacity-40', !enabled);
+    btn.classList.toggle('pointer-events-none', !enabled);
+  });
+}
+
+// Ghi mốc gõ phím đang chờ thành 1 bước Undo: được gọi khi debounce cháy,
+// khi xuống dòng (Enter), hoặc ngay trước thay đổi tức thì của nút công cụ.
+// Nếu có gõ phím mới sau Hoàn tác thì nhánh Làm lại tự hủy (đúng ngữ nghĩa).
+function flushEditorTypingHistory() {
+  clearTimeout(editorHistoryTimer);
+  editorHistoryTimer = null;
+  if (chatState.active || editorRestoring || !els.chapterContent) return;
+  const current = editorSnapshot();
+  if (editorCommittedSnapshot && current.value !== editorCommittedSnapshot.value) {
+    pushEditorUndo(editorCommittedSnapshot);
+    editorRedoStack = [];
+  }
+  editorCommittedSnapshot = current;
+  updateEditorHistoryButtons();
+}
+
+function scheduleEditorHistoryRecord() {
+  if (chatState.active || editorRestoring) return;
+  clearTimeout(editorHistoryTimer);
+  editorHistoryTimer = setTimeout(flushEditorTypingHistory, EDITOR_TYPING_DEBOUNCE_MS);
+}
+
+// Đẩy trạng thái hiện tại vào undoStack ngay trước một thay đổi tức thì.
+function beginEditorChange() {
+  flushEditorTypingHistory();
+  if (chatState.active || editorRestoring) return;
+  pushEditorUndo(editorSnapshot());
+  editorRedoStack = [];
+  updateEditorHistoryButtons();
+}
+
+function clampEditorSelection(pos, len) {
+  const n = Number(pos);
+  if (!Number.isFinite(n)) return len;
+  return Math.min(Math.max(Math.round(n), 0), len);
+}
+
+// Áp dụng thay đổi tức thì cho khung soạn: ghi mốc Undo, gán giá trị mới,
+// đặt lại con trỏ, rồi cập nhật đếm từ/phút đọc + xem trước + lưu nháp.
+function applyEditorChange(newValue, newSelStart, newSelEnd) {
+  const el = els.chapterContent;
+  if (!el) return;
+  const value = String(newValue ?? '').normalize('NFC');
+  if (value === el.value) {
+    // Không đổi nội dung (vd chuẩn hóa khi chữ đã chuẩn): chỉ đặt lại con trỏ.
+    try {
+      el.focus();
+      el.setSelectionRange(
+        clampEditorSelection(newSelStart ?? el.selectionStart ?? el.value.length, el.value.length),
+        clampEditorSelection(newSelEnd ?? el.selectionEnd ?? el.value.length, el.value.length),
+      );
+    } catch { /* khung soạn không hỗ trợ đặt lại con trỏ */ }
+    return;
+  }
+  const tracked = !chatState.active && !editorRestoring;
+  if (tracked) beginEditorChange();
+  el.value = value;
+  try {
+    el.focus();
+    el.setSelectionRange(
+      clampEditorSelection(newSelStart ?? value.length, value.length),
+      clampEditorSelection(newSelEnd ?? newSelStart ?? value.length, value.length),
+    );
+  } catch { /* khung soạn không hỗ trợ đặt lại con trỏ */ }
+  if (tracked) editorCommittedSnapshot = editorSnapshot();
+  updateEditorStats();
+  if (editorMode !== 'edit') renderChapterPreview();
+  scheduleDraftSave();
+  if (tracked) updateEditorHistoryButtons();
+}
+
+function restoreEditorSnapshot(snapshot) {
+  const el = els.chapterContent;
+  if (!el || !snapshot) return;
+  editorRestoring = true;
+  try {
+    el.value = snapshot.value;
+    try {
+      el.focus();
+      el.setSelectionRange(
+        clampEditorSelection(snapshot.selectionStart, el.value.length),
+        clampEditorSelection(snapshot.selectionEnd, el.value.length),
+      );
+    } catch { /* khung soạn không hỗ trợ đặt lại con trỏ */ }
+  } catch (e) {
+    console.warn('[admin] Khôi phục lịch sử soạn chương lỗi:', e);
+  } finally {
+    editorRestoring = false;
+  }
+  editorCommittedSnapshot = editorSnapshot();
+  updateEditorStats();
+  if (editorMode !== 'edit') renderChapterPreview();
+  scheduleDraftSave();
+  updateEditorHistoryButtons();
+}
+
+function undoEditorChange() {
+  if (chatState.active || editorRestoring) return;
+  flushEditorTypingHistory(); // ghi cả bước gõ đang chờ để Làm lại quay về được
+  const previous = editorUndoStack.pop();
+  if (!previous) {
+    updateEditorHistoryButtons();
+    return;
+  }
+  pushEditorRedo(editorSnapshot());
+  restoreEditorSnapshot(previous);
+}
+
+function redoEditorChange() {
+  if (chatState.active || editorRestoring) return;
+  flushEditorTypingHistory(); // gõ phím mới sau Hoàn tác sẽ tự hủy Làm lại ở đây
+  const next = editorRedoStack.pop();
+  if (!next) {
+    updateEditorHistoryButtons();
+    return;
+  }
+  pushEditorUndo(editorSnapshot());
+  restoreEditorSnapshot(next);
+}
+
+// Làm sạch lịch sử mỗi lần mở modal chương mới: trạng thái vừa nạp (đã chuẩn
+// NFC) là mốc gốc, không Hoàn tác qua được điểm này.
+function resetEditorHistory() {
+  clearTimeout(editorHistoryTimer);
+  editorHistoryTimer = null;
+  editorUndoStack = [];
+  editorRedoStack = [];
+  editorRestoring = false;
+  editorCommittedSnapshot = els.chapterContent ? editorSnapshot() : null;
+  updateEditorHistoryButtons();
+}
+
 // Số từ + thời gian đọc ước tính cập nhật theo thời gian thực
 function updateEditorStats() {
   const words = els.chapterContent.value.trim().split(/\s+/).filter(Boolean).length;
@@ -1935,6 +2142,10 @@ function bindNfcPaste(el) {
     e.preventDefault();
     insertTextAtCursor(el, text);
     normalizeFieldValue(el);
+    // #84: mốc Hoàn tác bám theo giá trị sau chuẩn hóa NFC tại chỗ của khung soạn.
+    if (el === els.chapterContent && !chatState.active && !editorRestoring) {
+      editorCommittedSnapshot = editorSnapshot();
+    }
   });
 }
 bindNfcPaste(els.chapterTitle);
@@ -2019,6 +2230,9 @@ function setChatBuilderMode(isChat) {
       .forEach((el) => el?.classList.remove('hidden'));
     setEditorMode(editorMode);
   }
+  // #84: nút Hoàn tác/Làm lại nằm trong thanh định dạng (ẩn ở chế độ Chat) —
+  // đồng bộ lại trạng thái mờ/khóa theo stack sau mỗi lần chuyển chế độ.
+  updateEditorHistoryButtons();
 }
 
 // Vòng tròn avatar nhân vật (#77): có ảnh -> ảnh đè lên nền màu (ảnh lỗi tự
@@ -2482,6 +2696,8 @@ async function openChapterModal(chapterId) {
     // Baseline = trạng thái editor ngay sau khi nạp xong (với truyện chat là
     // JSON đã serialize lại) để dirty-check không báo nhầm khi chưa gõ chữ nào.
     chapterEditorBaseline = snapshotChapterFields();
+    // #84: lịch sử Hoàn tác/Làm lại bắt đầu lại từ bản vừa nạp (đã chuẩn NFC).
+    resetEditorHistory();
     updateEditorStats();
     openModal('chapter-modal');
     if (chatState.active) els.chatDraftInput?.focus();
@@ -2492,7 +2708,14 @@ async function openChapterModal(chapterId) {
 }
 
 // Ctrl+B / Ctrl+I / Ctrl+U: bọc ** / * / __ quanh vùng chọn; Tab = thụt lề
+// Ctrl+Z / Cmd+Z (không Shift): Hoàn tác; Ctrl+Y, Ctrl+Shift+Z / Cmd+Shift+Z:
+// Làm lại — chặn hành vi mặc định của trình duyệt trong khung viết (#84).
 els.chapterContent.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+    const key = e.key.toLowerCase();
+    if (key === 'z' && !e.shiftKey) { e.preventDefault(); undoEditorChange(); return; }
+    if (key === 'y' || (key === 'z' && e.shiftKey)) { e.preventDefault(); redoEditorChange(); return; }
+  }
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey) {
     const key = e.key.toLowerCase();
     if (key === 'b') { e.preventDefault(); wrapSelection('**'); return; }
@@ -2502,11 +2725,10 @@ els.chapterContent.addEventListener('keydown', (e) => {
   if (e.key !== 'Tab') return;
   e.preventDefault();
   const el = e.target;
-  const { selectionStart: start, selectionEnd: end, value } = el;
-  el.value = `${value.slice(0, start)}    ${value.slice(end)}`;
-  el.selectionStart = el.selectionEnd = start + 4;
-  updateEditorStats();
-  scheduleDraftSave();
+  const start = el.selectionStart ?? el.value.length;
+  const end = el.selectionEnd ?? start;
+  const nextValue = `${el.value.slice(0, start)}    ${el.value.slice(end)}`;
+  applyEditorChange(nextValue, start + 4, start + 4);
 });
 
 els.chapterContent.addEventListener('input', (e) => {
@@ -2514,12 +2736,16 @@ els.chapterContent.addEventListener('input', (e) => {
   updateEditorStats();
   if (editorMode === 'split') renderChapterPreview();
   scheduleDraftSave();
+  // #84: gõ phím gom thành 1 bước Hoàn tác sau 400ms yên tĩnh; Enter ghi mốc ngay.
+  if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') flushEditorTypingHistory();
+  else scheduleEditorHistoryRecord();
 });
 els.chapterContent.addEventListener('compositionend', () => {
   normalizeFieldValue(els.chapterContent);
   updateEditorStats();
   if (editorMode === 'split') renderChapterPreview();
   scheduleDraftSave();
+  scheduleEditorHistoryRecord();
 });
 els.chapterTitle.addEventListener('input', () => {
   normalizeFieldValue(els.chapterTitle);
@@ -2530,10 +2756,12 @@ els.storyTitle?.addEventListener('input', () => normalizeFieldValue(els.storyTit
 els.chapterNumber.addEventListener('input', scheduleDraftSave);
 
 els.chNormalize.addEventListener('click', () => {
-  els.chapterContent.value = normalizeParagraphs(els.chapterContent.value);
-  updateEditorStats();
-  if (editorMode !== 'edit') renderChapterPreview();
-  scheduleDraftSave();
+  const el = els.chapterContent;
+  applyEditorChange(
+    normalizeParagraphs(el.value),
+    el.selectionStart ?? el.value.length,
+    el.selectionEnd ?? el.value.length,
+  );
   toast('Đã chuẩn hóa văn bản: NFC + dấu câu + đoạn văn.');
 });
 
@@ -2548,10 +2776,8 @@ els.chSplitDialogue?.addEventListener('click', () => {
     toast('Không phát hiện câu thoại dính liền cần tách.');
     return;
   }
-  els.chapterContent.value = after;
-  updateEditorStats();
-  if (editorMode !== 'edit') renderChapterPreview();
-  scheduleDraftSave();
+  const el = els.chapterContent;
+  applyEditorChange(after, el.selectionStart ?? after.length, el.selectionEnd ?? after.length);
   toast('Đã tách các câu thoại thành từng đoạn riêng.');
 });
 
@@ -2598,9 +2824,7 @@ function applyStarterOpener(genre) {
   }
   const template = STARTER_OPENERS[genre];
   if (!template) return;
-  ta.value = template;
-  ta.dispatchEvent(new Event('input', { bubbles: true }));
-  ta.focus();
+  applyEditorChange(template, template.length, template.length);
   toast(`Đã chèn khung mở đầu — ${genre}. Viết tiếp theo ý của bạn!`);
 }
 
@@ -2619,9 +2843,8 @@ function wrapSelection(before, after = before, placeholder = 'văn bản') {
   const start = el.selectionStart ?? el.value.length;
   const end = el.selectionEnd ?? start;
   const selected = el.value.slice(start, end) || placeholder;
-  el.value = el.value.slice(0, start) + before + selected + after + el.value.slice(end);
-  el.setSelectionRange(start + before.length, start + before.length + selected.length);
-  el.dispatchEvent(new Event('input', { bubbles: true }));
+  const nextValue = el.value.slice(0, start) + before + selected + after + el.value.slice(end);
+  applyEditorChange(nextValue, start + before.length, start + before.length + selected.length);
 }
 
 // Thêm tiền tố đầu dòng cho các dòng đang chọn (khối trích dẫn >)
@@ -2634,9 +2857,8 @@ function wrapLinesWith(prefix) {
   const insert = selected
     ? selected.split('\n').map((l) => (l ? prefix + l : l)).join('\n')
     : prefix;
-  el.value = el.value.slice(0, start) + insert + el.value.slice(end);
-  el.setSelectionRange(start + insert.length, start + insert.length);
-  el.dispatchEvent(new Event('input', { bubbles: true }));
+  const nextValue = el.value.slice(0, start) + insert + el.value.slice(end);
+  applyEditorChange(nextValue, start + insert.length, start + insert.length);
 }
 
 // Chèn dải phân cảnh (dòng riêng ---)
@@ -2646,9 +2868,8 @@ function insertSceneBreak() {
   const start = el.selectionStart ?? el.value.length;
   const end = el.selectionEnd ?? start;
   const insert = '\n\n---\n\n';
-  el.value = el.value.slice(0, start) + insert + el.value.slice(end);
-  el.setSelectionRange(start + insert.length, start + insert.length);
-  el.dispatchEvent(new Event('input', { bubbles: true }));
+  const nextValue = el.value.slice(0, start) + insert + el.value.slice(end);
+  applyEditorChange(nextValue, start + insert.length, start + insert.length);
 }
 
 function countOccurrences(haystack, needle) {
@@ -2683,8 +2904,14 @@ function replaceAllInChapter() {
     updateFindCount();
     return;
   }
-  els.chapterContent.value = els.chapterContent.value.split(find).join(replacement);
-  els.chapterContent.dispatchEvent(new Event('input', { bubbles: true }));
+  const editorEl = els.chapterContent;
+  const replacedValue = editorEl.value.split(find).join(replacement);
+  applyEditorChange(
+    replacedValue,
+    editorEl.selectionStart ?? replacedValue.length,
+    editorEl.selectionEnd ?? replacedValue.length,
+  );
+  els.chFindInput?.focus(); // giữ con trỏ ở ô tìm để thay thế tiếp nếu cần
   updateFindCount();
   toast(`Đã thay ${total} chỗ "${find}".`);
 }
@@ -2711,19 +2938,29 @@ function bindEditorToolbar() {
     `<button type="button" id="${id}" title="${title}" aria-label="${label}" class="${btnCls}">${svgIcon(icon, 'h-4 w-4')}</button>`;
 
   if (els.chFormatBar) {
-    els.chFormatBar.innerHTML = [
+    // Nút Hoàn tác/Làm lại (#84) là nút tĩnh trong admin.html ngay đầu thanh
+    // định dạng (cạnh cụm B/I/U); JS chỉ nạp icon vector + gắn sự kiện tại đây
+    // rồi nối các nút định dạng vào sau chúng thay vì ghi đè cả thanh.
+    const undoIcon = document.getElementById('ch-undo-icon');
+    if (undoIcon) undoIcon.innerHTML = svgIcon('undo', 'h-4 w-4');
+    const redoIcon = document.getElementById('ch-redo-icon');
+    if (redoIcon) redoIcon.innerHTML = svgIcon('redo', 'h-4 w-4');
+    els.chUndo?.addEventListener('click', () => undoEditorChange());
+    els.chRedo?.addEventListener('click', () => redoEditorChange());
+    els.chFormatBar.insertAdjacentHTML('beforeend', [
       fmt('ch-fmt-bold', 'bold', 'In đậm', 'In đậm (Ctrl+B)'),
       fmt('ch-fmt-italic', 'italic', 'In nghiêng', 'In nghiêng (Ctrl+I)'),
       fmt('ch-fmt-underline', 'underline', 'Gạch chân', 'Gạch chân (Ctrl+U)'),
       '<span class="mx-1 h-5 w-px bg-stone-300 dark:bg-white/10" aria-hidden="true"></span>',
       fmt('ch-fmt-quote', 'quote', 'Khối trích dẫn', 'Khối trích dẫn / suy nghĩ — mỗi dòng bắt đầu bằng >'),
       fmt('ch-fmt-scene', 'separator', 'Chèn dải phân cảnh', 'Chèn dải phân cảnh (dòng riêng ---)'),
-    ].join('');
+    ].join(''));
     document.getElementById('ch-fmt-bold')?.addEventListener('click', () => wrapSelection('**'));
     document.getElementById('ch-fmt-italic')?.addEventListener('click', () => wrapSelection('*'));
     document.getElementById('ch-fmt-underline')?.addEventListener('click', () => wrapSelection('__'));
     document.getElementById('ch-fmt-quote')?.addEventListener('click', () => wrapLinesWith('> '));
     document.getElementById('ch-fmt-scene')?.addEventListener('click', insertSceneBreak);
+    updateEditorHistoryButtons();
   }
 
   if (els.chNormalize) els.chNormalize.innerHTML = `${svgIcon('refresh', 'h-3.5 w-3.5')} Chuẩn hóa văn bản`;

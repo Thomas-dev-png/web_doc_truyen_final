@@ -548,7 +548,17 @@
           <button id="ch-preview-toggle" type="button"
                   class="inline-flex items-center gap-1.5 rounded-full border border-[#b85c48] px-3 py-1.5 text-xs font-medium text-[#b85c48] transition hover:bg-[#b85c48]/10">Xem trước</button>
         </div>
-        <div id="ch-format-bar" class="flex w-full flex-wrap items-center gap-1"></div>
+        <div id="ch-format-bar" class="flex w-full flex-wrap items-center gap-1">
+          <button id="ch-undo" type="button" title="Hoàn tác (Ctrl+Z)" aria-label="Hoàn tác" disabled
+                  class="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-300 text-stone-600 transition hover:bg-stone-100 hover:text-[#b85c48] opacity-40 pointer-events-none dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">
+            <span id="ch-undo-icon" class="inline-flex"></span>
+          </button>
+          <button id="ch-redo" type="button" title="Làm lại (Ctrl+Y)" aria-label="Làm lại" disabled
+                  class="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-300 text-stone-600 transition hover:bg-stone-100 hover:text-[#b85c48] opacity-40 pointer-events-none dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5">
+            <span id="ch-redo-icon" class="inline-flex"></span>
+          </button>
+          <span class="mx-1 h-5 w-px bg-stone-300 dark:bg-white/10" aria-hidden="true"></span>
+        </div>
         <div id="ch-find-bar" class="hidden w-full flex-wrap items-center gap-2">
           <label class="flex items-center gap-1.5 text-xs text-stone-500 dark:text-stone-400">Tìm
             <input id="ch-find-input" type="text" placeholder="Tên nhân vật / thuật ngữ..."
