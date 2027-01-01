@@ -270,7 +270,9 @@ function renderStory(story, chapters) {
             <span class="inline-flex shrink-0" aria-hidden="true">${svgIcon('pen', 'h-3.5 w-3.5')}</span>Tác giả
           </p>
           <p class="mt-1 flex flex-wrap items-center gap-1.5 text-sm font-semibold text-[#b85c48] dark:text-[#d1745f]">
-            <span class="truncate">${escapeHtml(authorName)}</span>
+            ${story.author_id
+              ? `<a href="profile.html?id=${encodeURIComponent(story.author_id)}" title="Xem hồ sơ tác giả" class="min-w-0 truncate transition hover:text-[#a04f3d] hover:underline hover:decoration-[#b85c48] hover:underline-offset-2 dark:hover:text-[#e08a73] dark:hover:decoration-[#d1745f]">${escapeHtml(authorName)}</a>`
+              : `<span class="truncate">${escapeHtml(authorName)}</span>`}
             <span id="story-author-rank" title="Danh hiệu tác giả" class="hidden items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-300"></span>
           </p>
         </div>
@@ -449,10 +451,10 @@ function renderRating() {
               const rBadges = identityBadgesHtml(rp, rTopRank, { level: true });
               // #93: Avatar + Tên một hàng, dải huy hiệu xuống dòng riêng
               // (flex-wrap) — không tràn ngang/ép dọc tên trên mobile.
-              return `<div class="mt-1.5 flex min-w-0 items-center gap-2">
+              return `<a href="profile.html?id=${encodeURIComponent(ratingState.user.id)}" title="Xem trang cá nhân của bạn" class="mt-1.5 flex min-w-0 items-center gap-2">
                   ${avatarHtml(rp, ratingState.user.email || '', { size: 'h-6 w-6', ringGold: isAdmin, topRank: rTopRank })}
                   <span class="min-w-0 truncate text-sm font-medium ${storyNameClass(rp, rTopRank, 'text-stone-500 dark:text-stone-400')}">${escapeHtml(ident.name)}</span>
-                </div>
+                </a>
                 ${rBadges ? `<div class="mt-1 flex flex-wrap items-center gap-1.5">${rBadges}</div>` : ''}`;
             })()
           : ''}
@@ -697,10 +699,10 @@ function renderComments() {
   const composer = commentState.user
     ? `
       <form id="comment-form" class="mb-5 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
-        <div class="flex items-center gap-2">
+        <a href="profile.html?id=${encodeURIComponent(commentState.user.id)}" title="Trang cá nhân của bạn" class="flex items-center gap-2">
           ${avatarHtml(me, commentState.user?.email || '', { size: 'h-7 w-7', ringGold: meIsAdmin, topRank: meTopRank })}
           <span class="min-w-0 flex-1 truncate text-sm font-medium ${storyNameClass(me, meTopRank, 'text-stone-700 dark:text-stone-200')}">${escapeHtml(meIdentity.name)}</span>
-        </div>
+        </a>
         ${meBadges ? `<div class="mt-1.5 mb-2 flex flex-wrap items-center gap-1.5">${meBadges}</div>` : ''}
         <textarea id="comment-input" rows="3" maxlength="1000"
                   placeholder="Chia sẻ cảm nhận về truyện..."
@@ -750,10 +752,10 @@ function renderComments() {
         return `
           <li class="${cardCls}">
             <div class="flex items-center gap-3">
-              ${avatarHtml(prof, c.email || '', { size: 'h-8 w-8', ringGold: isAdmin, topRank })}
+              <a href="profile.html?id=${encodeURIComponent(c.user_id || '')}" title="Xem hồ sơ" class="shrink-0 rounded-full transition hover:opacity-85 focus:outline-none focus:ring-2 focus:ring-[#b85c48]/60">${avatarHtml(prof, c.email || '', { size: 'h-8 w-8', ringGold: isAdmin, topRank })}</a>
               <div class="min-w-0 flex-1 overflow-x-hidden">
                 <p class="flex min-w-0 items-center gap-1.5 text-sm font-medium">
-                  <span class="min-w-0 truncate ${storyNameClass(prof, topRank, 'text-stone-700 dark:text-stone-200')}">${escapeHtml(name)}</span>
+                  <a href="profile.html?id=${encodeURIComponent(c.user_id || '')}" title="Xem hồ sơ" class="min-w-0 truncate transition hover:text-[#b85c48] hover:underline hover:decoration-[#b85c48] hover:underline-offset-2 dark:hover:text-[#d1745f] dark:hover:decoration-[#d1745f] ${storyNameClass(prof, topRank, 'text-stone-700 dark:text-stone-200')}">${escapeHtml(name)}</a>
                   ${chapterBadge}
                 </p>
                 ${badges ? `<p class="mt-1 flex flex-wrap items-center gap-1.5">${badges}</p>` : ''}

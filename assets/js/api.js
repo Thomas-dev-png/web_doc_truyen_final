@@ -936,6 +936,66 @@ export async function fetchProfilesByIds(ids) {
 }
 
 // ============================================================
+// HỒ SƠ CÔNG KHẢI (#96) — xem profile.html?id=<userId> của người khác.
+// Chỉ lấy cột công khai (không email/số dư Linh Thạch); thiếu cột nào
+// trên DB cũ thì thử lại bản thu hẹp hơn. Lỗi êm: trả { profile: null }.
+// ============================================================
+
+export async function fetchPublicProfile(userId) {
+  if (!userId) return { profile: null, error: null };
+  try {
+    const selectTries = [
+      'id, display_name, avatar_url, role, admin_tier, is_approved, total_exp, equipped_title, equipped_frame, created_at',
+      'id, display_name, avatar_url, role, admin_tier, is_approved, total_exp, equipped_title, equipped_frame',
+      'id, display_name, avatar_url, role, admin_tier, total_exp, equipped_title, equipped_frame',
+      'id, display_name, avatar_url, role',
+    ];
+    let data = null;
+    let error = null;
+    for (const cols of selectTries) {
+      ({ data, error } = await withTimeout(
+        supabase.from('profiles').select(cols).eq('id', userId).maybeSingle(),
+        'Tải hồ sơ công khai',
+      ));
+      if (!error) break;
+    }
+    if (error) console.warn('[api] fetchPublicProfile lỗi:', error.message || error);
+    return { profile: data || null, error };
+  } catch (e) {
+    console.warn('[api] fetchPublicProfile lỗi:', e);
+    return { profile: null, error: e };
+  }
+}
+
+// Tác phẩm đã xuất bản của một tác giả (trang hồ sơ công khai #96).
+export async function fetchStoriesByAuthorId(authorId) {
+  if (!authorId) return { stories: [], error: null };
+  try {
+    const selectTries = [
+      'id, title, cover_url, author_id, author_name, genre, progress_status, views, created_at',
+      'id, title, cover_url, author_id, author_name, genre, progress_status, views',
+      'id, title, cover_url, genre, views',
+    ];
+    let data = null;
+    let error = null;
+    for (const cols of selectTries) {
+      ({ data, error } = await withTimeout(
+        supabase.from('stories').select(cols)
+          .eq('author_id', authorId).eq('status', 'published')
+          .order('views', { ascending: false }).limit(60),
+        'Tải truyện của tác giả',
+      ));
+      if (!error) break;
+    }
+    if (error) console.warn('[api] fetchStoriesByAuthorId lỗi:', error.message || error);
+    return { stories: data ?? [], error };
+  } catch (e) {
+    console.warn('[api] fetchStoriesByAuthorId lỗi:', e);
+    return { stories: [], error: e };
+  }
+}
+
+// ============================================================
 // LINH THẠCH — Nhiệm vụ hằng ngày + Tặng Linh Thạch đề cử tác giả (#88)
 // RPC phía DB: claim_spirit_quest(p_quest_key, p_reward) cộng thưởng tự
 // động và chống trùng lặp theo khóa; gift_spirit_stones(p_story_id,

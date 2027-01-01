@@ -7,6 +7,8 @@
 // - Nút "Gửi yêu cầu làm Tác giả" (nếu là độc giả chưa được duyệt)
 // - Ví Linh Thạch & Nhiệm vụ hằng ngày (#88) — cửa hàng Tàng Bảo Các đã
 //   tách thành trang riêng shop.html + shop.js (#94)
+// - Hồ sơ công khai của người khác qua ?id=<userId> (#96): không cần
+//   đăng nhập, ẩn mọi khu vực riêng tư; ?id= chính mình -> về trang thường
 // ============================================================
 
 import { getCurrentUser } from './auth.js';
@@ -14,13 +16,13 @@ import { mountHeader, mountFooter, refreshHeaderAuth } from './layout.js';
 import {
   fetchMyProfile, requestAuthorRole, updateProfile, uploadAvatar,
   createAdminMessage, fetchMyAdminMessages, notifyAdminUsers, fetchAuthorChapterTotal,
-  fetchTopAuthorRanks,
+  fetchTopAuthorRanks, fetchPublicProfile, fetchStoriesByAuthorId,
 } from './api.js';
 import {
   escapeHtml, avatarHtml, formatUserIdentity, svgIcon, timeAgo, getAuthorRank, getReaderRank, getReadingProgress,
   validateCoverFile, COVER_TYPES, COVER_MAX_BYTES,
   adminBadgeHtml, glowNameClass, identityBadgesHtml, topAuthorBadgeHtml,
-  readerLevelOf, levelBadgeHtml, questFlagGet,
+  readerLevelOf, levelBadgeHtml, questFlagGet, formatDate, storyUrl,
 } from './utils.js';
 
 const els = {
@@ -167,6 +169,7 @@ function render(profile, user) {
   const approved = profile.is_approved === true;
   const requested = profile.requested_author === true;
   const { name, email } = formatUserIdentity(profile, user.email || '');
+  const headerBadges = identityBadgesHtml(profile, myTopAuthorRank, { level: true });
   const isAdmin = role === 'admin';
   liveProfile = profile;
   liveUser = user;
@@ -198,14 +201,12 @@ function render(profile, user) {
 
   els.detail.innerHTML = `
     <div class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
-      <div class="flex items-center gap-4 border-b border-stone-200 bg-stone-50 px-6 py-5 dark:border-white/10 dark:bg-white/5">
+      <div class="flex items-start gap-4 border-b border-stone-200 bg-stone-50 px-6 py-5 dark:border-white/10 dark:bg-white/5">
         ${avatarHtml(profile, user.email || '', { size: 'h-14 w-14', ringGold: isAdmin, topRank: myTopAuthorRank })}
-        <div class="min-w-0">
-          <p class="flex min-w-0 items-center gap-1.5 truncate font-semibold">
-            <span class="min-w-0 truncate ${glowNameClass(profile, myTopAuthorRank) || 'text-stone-800 dark:text-stone-100'}">${escapeHtml(name)}</span>
-            ${identityBadgesHtml(profile, myTopAuthorRank, { level: true })}
-          </p>
-          <p class="truncate text-xs text-stone-500 dark:text-stone-400">Tài khoản thành viên</p>
+        <div class="min-w-0 flex-1 overflow-x-hidden">
+          <p class="break-words font-semibold ${glowNameClass(profile, myTopAuthorRank) || 'text-stone-800 dark:text-stone-100'}">${escapeHtml(name)}</p>
+          ${headerBadges ? `<p class="mt-1.5 flex flex-wrap items-center gap-1.5">${headerBadges}</p>` : ''}
+          <p class="mt-1 truncate text-xs text-stone-500 dark:text-stone-400">Tài khoản thành viên</p>
         </div>
         ${isAdmin ? `<span class="ml-auto hidden shrink-0 sm:inline-flex">${adminBadgeHtml(profile)}</span>` : ''}
       </div>
@@ -551,11 +552,106 @@ async function fillProfileRanks(profile, user) {
   }
 }
 
+// ============================================================
+// HỒ SƠ CÔNG KHAI (#96) — profile.html?id=<userId> của người khác.
+// Chỉ hiển thị thông tin công khai + truyện đã xuất bản; ẩn hoàn toàn
+// Ví, form sửa hồ sơ, đổi mật khẩu, hộp thư và Tàng Bảo Các.
+// ============================================================
+
+function renderPublicProfile(profile, stories) {
+  const { name } = formatUserIdentity(profile, '');
+  const isAdmin = profile.role === 'admin';
+  const badges = identityBadgesHtml(profile, myTopAuthorRank, { level: true });
+  const roleLabel = isAdmin ? 'Quản trị viên'
+    : (profile.role === 'author' && profile.is_approved !== false ? 'Tác giả' : 'Độc giả');
+  const joined = profile.created_at ? formatDate(profile.created_at) : '';
+
+  const storyCards = stories.length
+    ? `<div class="grid gap-3 sm:grid-cols-2">${stories.map((s) => `
+      <a href="${storyUrl(s.id)}" class="group flex items-center gap-3 rounded-2xl border border-stone-200 bg-white p-3 shadow-sm transition hover:border-[#b85c48]/40 hover:shadow-md dark:border-white/10 dark:bg-[#1c1c1c]">
+        <span class="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">
+          <span class="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-stone-100 to-stone-200 font-serif text-lg font-bold text-stone-400 dark:from-white/10 dark:to-white/5">${escapeHtml((s.title || 'T').trim().charAt(0).toUpperCase() || 'T')}</span>
+          ${s.cover_url ? `<img src="${escapeHtml(s.cover_url)}" alt="" loading="lazy" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()" />` : ''}
+        </span>
+        <span class="min-w-0 flex-1">
+          <span class="block truncate text-sm font-bold text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(s.title || 'Truyện')}</span>
+          <span class="mt-0.5 block truncate text-xs text-stone-400">${s.genre ? `${escapeHtml(s.genre)} · ` : ''}${svgIcon('eye', 'h-3 w-3 inline-block align-[-1px]')} ${(Number(s.views) || 0).toLocaleString('vi-VN')} lượt xem</span>
+        </span>
+      </a>`).join('')}</div>`
+    : '<p class="text-sm text-stone-400">Người dùng này chưa có truyện đã xuất bản nào.</p>';
+
+  els.detail.innerHTML = `
+    <div class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+      <div class="flex items-start gap-4 border-b border-stone-200 bg-stone-50 px-6 py-5 dark:border-white/10 dark:bg-white/5">
+        ${avatarHtml(profile, '', { size: 'h-20 w-20', ringGold: isAdmin, topRank: myTopAuthorRank })}
+        <div class="min-w-0 flex-1 overflow-x-hidden">
+          <p class="break-words text-xl font-bold ${glowNameClass(profile, myTopAuthorRank) || 'text-stone-800 dark:text-stone-100'}">${escapeHtml(name)}</p>
+          ${badges ? `<p class="mt-1.5 flex flex-wrap items-center gap-1.5">${badges}</p>` : ''}
+          <p class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-400">
+            <span class="inline-flex items-center gap-1">${svgIcon('pen', 'h-3.5 w-3.5')} ${escapeHtml(roleLabel)}</span>
+            ${joined ? `<span class="inline-flex items-center gap-1">${svgIcon('calendar', 'h-3.5 w-3.5')} Ngày tham gia ${escapeHtml(joined)}</span>` : ''}
+          </p>
+        </div>
+      </div>
+      <div class="px-6 py-5">
+        <h2 class="flex items-center gap-2 text-sm font-semibold text-stone-800 dark:text-stone-100">
+          <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#b85c48] text-white shadow-sm">${svgIcon('book', 'h-4 w-4')}</span>
+          Truyện đã xuất bản
+          <span class="rounded-full bg-[#b85c48]/10 px-2 py-0.5 text-[11px] font-bold text-[#b85c48] dark:text-[#d1745f]">${stories.length}</span>
+        </h2>
+        <div class="mt-4">${storyCards}</div>
+      </div>
+    </div>`;
+  els.detail.removeAttribute('aria-busy');
+}
+
+async function initPublicProfile(targetId) {
+  // Ẩn mọi khu vực riêng tư trên trang + đổi tiêu đề (#96).
+  const h1 = document.querySelector('main h1');
+  if (h1) h1.textContent = 'Hồ sơ công khai';
+  for (const sel of ['#profile-ranks', '#admin-messages', 'section[aria-label="Thông báo trên thiết bị"]']) {
+    document.querySelector(sel)?.classList.add('hidden');
+  }
+
+  let profile = null;
+  try {
+    ({ profile } = await fetchPublicProfile(targetId));
+  } catch (e) {
+    console.warn('[profile] Không tải được hồ sơ công khai:', e);
+  }
+  if (!profile) {
+    renderMessage('Không tìm thấy người dùng này.', true);
+    return;
+  }
+
+  try { myTopAuthorRank = (await fetchTopAuthorRanks()).get(targetId) || null; }
+  catch { /* không gắn hạng Top */ }
+
+  let stories = [];
+  try {
+    ({ stories } = await fetchStoriesByAuthorId(targetId));
+  } catch (e) {
+    console.warn('[profile] Không tải được truyện của tác giả:', e);
+  }
+  renderPublicProfile(profile, stories);
+}
+
 async function init() {
   await mountHeader({ search: false });
   mountFooter();
 
   const user = await getCurrentUser();
+
+  // Hồ sơ công khai của người khác (#96): ?id=<uuid> khác mình -> xem
+  // không cần đăng nhập (kể cả khách vãng lai); trùng mình/không có id
+  // (hoặc id không hợp lệ) -> luồng trang cá nhân đầy đủ như cũ.
+  const targetId = new URLSearchParams(location.search).get('id') || '';
+  const looksUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetId);
+  if (looksUuid && targetId !== user?.id) {
+    await initPublicProfile(targetId);
+    return;
+  }
+
   if (!user) {
     window.location.href = 'login.html';
     return;
