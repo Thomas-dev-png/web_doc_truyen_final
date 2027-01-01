@@ -151,11 +151,15 @@ function navItemsHtml(activeGenre) {
   for (const g of HEADER_GENRES) {
     items.push(item(`index.html?genre=${encodeURIComponent(g)}`, g, onIndex && activeGenre === g));
   }
+  // Tàng Bảo Các (#92): ngay sau Tự sáng tác, dẫn thẳng tới cửa hàng Linh
+  // Thạch trên Trang cá nhân (chưa đăng nhập -> profile.js chuyển login.html).
+  const onSpiritShop = location.pathname.endsWith('profile.html') && location.hash === '#spirit-shop';
+  items.push(item('profile.html#spirit-shop', `<span class="inline-flex items-center gap-1.5">${svgIcon('gem', 'h-3.5 w-3.5 text-[#f59e0b]')}Tàng Bảo Các</span>`, onSpiritShop));
   return items.join('');
 }
 
-// Menu Desktop (>=768px): tinh gọn 4 mục — Trang chủ, Tủ sách, dropdown
-// Thể loại ▾ (danh sách thể loại thả xuống), Tự sáng tác.
+// Menu Desktop (>=768px): tinh gọn — Trang chủ, Tủ sách, dropdown
+// Thể loại ▾ (danh sách thể loại thả xuống), Tự sáng tác, Tàng Bảo Các (#92).
 function desktopNavHtml(activeGenre) {
   const item = (href, label, active) =>
     `<a href="${href}" class="whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition ${active
@@ -169,6 +173,8 @@ function desktopNavHtml(activeGenre) {
     .join('');
 
   const genreActive = onIndex && HEADER_GENRES.includes(activeGenre);
+  // Đang ở Tàng Bảo Các trên Trang cá nhân (#92) -> nổi bật mục này trên Header
+  const onSpiritShop = location.pathname.endsWith('profile.html') && location.hash === '#spirit-shop';
 
   return `
     <a href="index.html" class="whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition ${onIndex && !activeGenre
@@ -192,7 +198,11 @@ function desktopNavHtml(activeGenre) {
     <a href="index.html?genre=${encodeURIComponent('Tự sáng tác')}"
        class="whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition ${onIndex && activeGenre === 'Tự sáng tác'
         ? 'bg-[#b85c48]/10 font-semibold text-[#b85c48]'
-        : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">Tự sáng tác</a>`;
+        : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">Tự sáng tác</a>
+    <a href="profile.html#spirit-shop"${onSpiritShop ? ' aria-current="page"' : ''}
+       class="inline-flex whitespace-nowrap items-center gap-1.5 rounded-full px-3 py-1.5 text-sm transition ${onSpiritShop
+        ? 'bg-[#b85c48]/10 font-semibold text-[#b85c48]'
+        : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">${svgIcon('gem', 'h-3.5 w-3.5 text-[#f59e0b]')}Tàng Bảo Các</a>`;
 }
 
 // ============================================================
