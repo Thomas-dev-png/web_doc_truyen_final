@@ -952,6 +952,7 @@ export async function fetchProfilesByIds(ids) {
     // Kèm admin_tier (#85) + total_exp/spirit_stones (#88) cho huy hiệu cảnh
     // giới; thiếu cột nào trên DB cũ thì thử lại bản thu hẹp hơn bên dưới.
     const selectTries = [
+      'id, display_name, avatar_url, role, admin_tier, total_exp, spirit_stones, unlocked_items, equipped_title, equipped_frame, equipped_name_color, equipped_comment_skin',
       'id, display_name, avatar_url, role, admin_tier, total_exp, spirit_stones, unlocked_items, equipped_title, equipped_frame',
       'id, display_name, avatar_url, role, total_exp, spirit_stones, unlocked_items, equipped_title, equipped_frame',
       'id, display_name, avatar_url, role',
@@ -983,7 +984,7 @@ export async function fetchPublicProfile(userId) {
   if (!userId) return { profile: null, error: null };
   try {
     const selectTries = [
-      'id, display_name, avatar_url, role, admin_tier, is_approved, total_exp, equipped_title, equipped_frame, created_at',
+      'id, display_name, avatar_url, role, admin_tier, is_approved, total_exp, equipped_title, equipped_frame, equipped_name_color, equipped_comment_skin, created_at',
       'id, display_name, avatar_url, role, admin_tier, is_approved, total_exp, equipped_title, equipped_frame',
       'id, display_name, avatar_url, role, admin_tier, total_exp, equipped_title, equipped_frame',
       'id, display_name, avatar_url, role',
@@ -1194,6 +1195,30 @@ export async function boostStoryWithStones(storyId, cost) {
 }
 
 // Truyện đang Đề Cử 24h còn hạn (#90) cho dải Truyện Đề Cử ngoài Trang chủ.
+// Mở Rương Báu May Mắn (#100): RPC open_mystery_chest trừ p_cost, quay
+// thưởng Linh Thạch hoặc vật phẩm hiếm độc quyền và trả jsonb chi tiết.
+// Cập nhật số dư qua tvc:stones-changed (delta ròng) để Header/Ví đồng bộ.
+export async function openMysteryChest(cost = 30) {
+  const c = Math.max(1, Math.floor(Number(cost) || 30));
+  try {
+    const { data, error } = await withTimeout(
+      supabase.rpc('open_mystery_chest', { p_cost: c }),
+      'Mở Rương Báu',
+    );
+    if (error) {
+      console.warn('[api] openMysteryChest lỗi:', error.message || error);
+      return { ok: false, reward: null, error };
+    }
+    const reward = (data && typeof data === 'object') ? data : {};
+    const net = (Number(reward.reward_stones) || 0) - c;
+    if (net !== 0) dispatchStonesChanged(net);
+    return { ok: reward.ok !== false, reward, error: null };
+  } catch (e) {
+    console.warn('[api] openMysteryChest thất bại:', e);
+    return { ok: false, reward: null, error: e };
+  }
+}
+
 export async function fetchFeaturedStories(limit = 6) {
   const nowIso = new Date().toISOString();
   const tries = [`${STORY_COLS}, created_at`, STORY_COLS_BASE];

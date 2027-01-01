@@ -30,3 +30,232 @@ html:not(.dark) select optgroup {
   background-color: #ffffff;
   color: #18181b;
 }
+
+/* ============================================================
+   TÀNG BẢO CÁC V2 (#100) — khung avatar CSS/SVG, màu tên gradient,
+   khung thẻ bình luận (skin) và hiệu ứng Rương Báu May Mắn.
+   ============================================================ */
+
+/* ---- Chuyển động dùng chung ---- */
+@keyframes tvc-frame-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes tvc-frame-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px #b85c48, 0 0 12px rgba(184, 92, 72, 0.45),
+      inset 0 0 0 1px rgba(184, 92, 72, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 2px #b85c48, 0 0 22px rgba(184, 92, 72, 0.75),
+      inset 0 0 0 1px rgba(184, 92, 72, 0.65);
+  }
+}
+
+@keyframes tvc-twinkle {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+
+@keyframes tvc-chest-shake {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  15% { transform: rotate(-4deg) translateY(-2px); }
+  30% { transform: rotate(3deg) translateY(1px); }
+  45% { transform: rotate(-3deg) translateY(-1px); }
+  60% { transform: rotate(2deg); }
+  75% { transform: rotate(-1deg); }
+}
+
+.tvc-star-twinkle { animation: tvc-twinkle 1.8s ease-in-out infinite; }
+.tvc-star-twinkle-d1 { animation-delay: 0.6s; }
+.tvc-star-twinkle-d2 { animation-delay: 1.2s; }
+
+.tvc-chest-shaking { animation: tvc-chest-shake 0.8s ease-in-out; }
+
+/* ---- Khung viền Avatar (áp lên wrapper tròn của avatarHtml) ---- */
+
+/* Ngọc Bích Lưu Ly: vòng kép ngọc lục bảo phát sáng nhẹ */
+.tvc-frame-ngocbich {
+  box-shadow: 0 0 0 2px #10b981, 0 0 0 4px rgba(16, 185, 129, 0.35),
+    0 0 12px rgba(16, 185, 129, 0.45);
+}
+
+/* Lam Bảo Huyền Băng: vòng conic xanh lam xoay chậm bao ngoài viền */
+.tvc-frame-lambao {
+  box-shadow: 0 0 0 2px #38bdf8, 0 0 14px rgba(56, 189, 248, 0.5);
+}
+
+.tvc-frame-lambao::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  background: conic-gradient(from 0deg, #7dd3fc, #0284c7, #bae6fd, #38bdf8, #7dd3fc);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  animation: tvc-frame-spin 7s linear infinite;
+  pointer-events: none;
+}
+
+/* Huyết Nguyệt Chu Sa: hào quang đỏ chu sa nhịp nhẹ */
+.tvc-frame-huyetnguyet {
+  box-shadow: 0 0 0 2px #b85c48, 0 0 18px rgba(184, 92, 72, 0.65),
+    inset 0 0 0 1px rgba(184, 92, 72, 0.5);
+  animation: tvc-frame-pulse 2.6s ease-in-out infinite;
+}
+
+/* Tinh Tú Ngân Hà (độc quyền Rương Báu): conic vàng kim – tím sao xoay chậm */
+.tvc-frame-tinhtu {
+  box-shadow: 0 0 0 2px #f59e0b, 0 0 16px rgba(245, 158, 11, 0.55),
+    0 0 26px rgba(167, 139, 250, 0.4);
+}
+
+.tvc-frame-tinhtu::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  background: conic-gradient(from 0deg, #f59e0b, #a78bfa, #fde68a, #818cf8, #f59e0b);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  animation: tvc-frame-spin 9s linear infinite;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tvc-frame-lambao::before,
+  .tvc-frame-tinhtu::before,
+  .tvc-star-twinkle,
+  .tvc-frame-huyetnguyet,
+  .tvc-chest-shaking {
+    animation: none !important;
+  }
+}
+
+/* ---- Màu tên hiển thị (slot name_color) ---- */
+.tvc-name-ngocbich {
+  color: #047857;
+}
+
+html.dark .tvc-name-ngocbich {
+  color: #34d399;
+}
+
+.tvc-name-chusa {
+  background: linear-gradient(92deg, #b85c48, #e2724f 55%, #f59e0b);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.tvc-name-vangkim {
+  background: linear-gradient(92deg, #b45309, #f59e0b 45%, #fde68a 70%, #d97706);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+html.dark .tvc-name-vangkim {
+  background: linear-gradient(92deg, #fbbf24, #fde68a 55%, #f59e0b);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* ---- Khung thẻ bình luận (slot comment_skin) ----
+   Skin thay thế toàn bộ nền/viền utility của thẻ thường (template không
+   kèm bg/border utility khi có skin) nên đọc được ở cả Dark & Light. */
+
+/* Giấy Tuyên Cổ Điển: nền giấy ấm + viền vàng đồng + góc thư pháp */
+.tvc-skin-co-dien {
+  border: 1px solid rgba(180, 83, 9, 0.45);
+  background: linear-gradient(160deg, #fdf8ea, #f7ecd0);
+  box-shadow: inset 0 0 0 3px rgba(180, 83, 9, 0.08);
+  position: relative;
+}
+
+html.dark .tvc-skin-co-dien {
+  background: linear-gradient(160deg, #211d15, #171410);
+  border-color: rgba(217, 164, 65, 0.45);
+}
+
+.tvc-skin-co-dien::before,
+.tvc-skin-co-dien::after {
+  content: '';
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+}
+
+.tvc-skin-co-dien::before {
+  top: 6px;
+  left: 6px;
+  border-top: 2px solid rgba(180, 83, 9, 0.55);
+  border-left: 2px solid rgba(180, 83, 9, 0.55);
+  border-top-left-radius: 6px;
+}
+
+.tvc-skin-co-dien::after {
+  bottom: 6px;
+  right: 6px;
+  border-bottom: 2px solid rgba(180, 83, 9, 0.55);
+  border-right: 2px solid rgba(180, 83, 9, 0.55);
+  border-bottom-right-radius: 6px;
+}
+
+/* Ánh Trăng Huyền Bí: nền đêm sâu + viền lam tinh tú,
+   chữ trong thẻ ép về tông sáng ở cả hai chế độ. */
+.tvc-skin-dem-sao {
+  border: 1px solid rgba(96, 165, 250, 0.55);
+  background: linear-gradient(150deg, #13294f, #1d3a68 55%, #16294d);
+  box-shadow: 0 0 18px rgba(59, 130, 246, 0.2);
+}
+
+.tvc-skin-dem-sao p {
+  color: #dbeafe;
+}
+
+.tvc-skin-dem-sao p[class*="text-stone-400"] {
+  color: #93c5fd;
+}
+
+.tvc-skin-dem-sao a {
+  color: #bfdbfe;
+}
+
+/* Hỏa Ấn Chu Sa: viền phát sáng ấm + dấu ấn chu sa góc phải trên
+   (hàng nút hành động được nâng z-index để nổi trên dấu ấn) */
+.tvc-skin-chu-sa {
+  border: 1px solid rgba(184, 92, 72, 0.65);
+  background: linear-gradient(160deg, #fff8f2, #fdeedd);
+  box-shadow: 0 0 16px rgba(184, 92, 72, 0.28), inset 0 0 12px rgba(184, 92, 72, 0.1);
+  position: relative;
+}
+
+html.dark .tvc-skin-chu-sa {
+  background: linear-gradient(160deg, #2a1d18, #1d1411);
+  box-shadow: 0 0 18px rgba(184, 92, 72, 0.35), inset 0 0 12px rgba(184, 92, 72, 0.12);
+}
+
+.tvc-skin-chu-sa::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 26px;
+  height: 26px;
+  border: 2px solid rgba(184, 92, 72, 0.75);
+  border-radius: 6px;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(184, 92, 72, 0.85) 0 3px, transparent 4px),
+    linear-gradient(rgba(184, 92, 72, 0.22), rgba(184, 92, 72, 0.22));
+  transform: rotate(6deg);
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.tvc-skin-chu-sa > div:first-child {
+  position: relative;
+  z-index: 1;
+}

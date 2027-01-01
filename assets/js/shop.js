@@ -5,6 +5,8 @@
 // - 3 khu vực cửa hàng (chuyển từ profile.html #90):
 //   Danh hiệu Bình luận / Khung viền Avatar / Thẻ Đề Cử Truyện 24h
 //   — mua + trang bị + đề cử qua RPC ở api.js
+// - V2 (#100): Rương Báu May Mắn 30 LT/lượt, Màu Tên Hiển Thị,
+//   Khung Thẻ Bình Luận và vật phẩm độc quyền chỉ mở từ rương.
 // - Chưa đăng nhập: xem trước toàn bộ danh mục, bấm Đổi/Đề cử
 //   sẽ dẫn tới login.html
 // ============================================================
@@ -13,12 +15,14 @@ import { mountHeader, mountFooter } from './layout.js';
 import { getCurrentUser } from './auth.js';
 import {
   fetchMyProfile,
-  buySpiritItem, equipSpiritItem, boostStoryWithStones, fetchBoostableStories,
+  buySpiritItem, equipSpiritItem, boostStoryWithStones, fetchBoostableStories, openMysteryChest,
 } from './api.js';
 import {
-  escapeHtml, svgIcon,
-  TITLE_ITEMS, FRAME_ITEMS, BOOST_COST, spiritItemOf, equippedTitleBadgeHtml, formatDate,
+  escapeHtml, svgIcon, avatarHtml,
+  TITLE_ITEMS, FRAME_ITEMS, NAME_COLOR_ITEMS, COMMENT_SKIN_ITEMS, BOOST_COST, spiritItemOf, equippedTitleBadgeHtml, formatDate,
 } from './utils.js';
+
+const CHEST_COST = 30; // Linh Thạch mỗi lượt mở Rương Báu (#100)
 
 const els = {
   root: document.getElementById('shop-root'),
@@ -56,6 +60,9 @@ function shopItemButton(item, owned, equipped, balance) {
   if (guest) {
     return `<a href="login.html?next=${encodeURIComponent('shop.html')}" class="${base} border border-[#f59e0b]/50 bg-[#f59e0b]/10 text-amber-600 hover:bg-[#f59e0b]/20 dark:text-amber-300">${svgIcon('gem', 'h-3.5 w-3.5')} Đăng nhập để đổi</a>`;
   }
+  if (item.exclusive && !owned) {
+    return `<button type="button" disabled title="Vật phẩm độc quyền — mở Rương Báu May Mắn để nhận" class="${base} cursor-not-allowed border border-amber-400/60 bg-gradient-to-r from-amber-500/15 to-[#b85c48]/15 font-bold text-amber-600 dark:text-amber-300">${svgIcon('gift', 'h-3.5 w-3.5')} Độc quyền Rương Báu</button>`;
+  }
   if (!owned) {
     return `<button type="button" data-shop-buy="${item.id}" ${balance < item.cost ? 'disabled title="Chưa đủ Linh Thạch"' : ''} class="${base} bg-gradient-to-r from-[#f59e0b] to-[#d97706] text-[#251300] shadow-[0_4px_14px_rgba(245,158,11,0.35)] hover:brightness-105">${svgIcon('gem', 'h-3.5 w-3.5')} Đổi ngay · ${item.cost.toLocaleString('vi-VN')}</button>`;
   }
@@ -66,11 +73,14 @@ function shopItemButton(item, owned, equipped, balance) {
 }
 
 function framePreviewHtml(item, profile) {
-  if (profile?.avatar_url) {
-    return `<span class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-stone-100 dark:bg-white/5 ${item.ring}"><img src="${escapeHtml(profile.avatar_url)}" alt="" class="h-full w-full object-cover" onerror="this.remove()" /></span>`;
-  }
-  const initial = escapeHtml(((profile?.display_name || 'Bạn').trim().charAt(0) || 'B').toUpperCase());
-  return `<span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#b85c48] to-[#f59e0b] font-semibold text-white ${item.ring}">${initial}</span>`;
+  // Xem trước trực tiếp trên avatar thật qua avatarHtml (#100): vòng CSS
+  // xoay + lớp phủ họa tiết SVG hiển thị đúng như ngoài bình luận.
+  return avatarHtml({
+    avatar_url: profile?.avatar_url || '',
+    display_name: profile?.display_name || 'Bạn',
+    role: 'reader',
+    equipped_frame: item.id,
+  }, '', { size: 'h-12 w-12' });
 }
 
 function sectionShell(icon, title, desc, inner) {
@@ -119,9 +129,9 @@ function shopSectionsHtml(profile) {
 
   const titleCards = TITLE_ITEMS.map((item) => `
     <div class="rounded-2xl border border-stone-200 p-3.5 dark:border-white/10">
-      <div class="flex flex-wrap items-center gap-1.5">${equippedTitleBadgeHtml({ equipped_title: item.id })}${owned.has(item.id) ? '' : '<span class="text-xs text-stone-400">chưa sở hữu</span>'}</div>
+      <div class="flex flex-wrap items-center gap-1.5">${equippedTitleBadgeHtml({ equipped_title: item.id })}${owned.has(item.id) ? '' : item.exclusive ? '<span class="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b]/15 to-[#b85c48]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-300">Độc quyền Rương Báu</span>' : '<span class="text-xs text-stone-400">chưa sở hữu</span>'}</div>
       <p class="mt-2 text-sm font-semibold text-stone-800 dark:text-stone-100">${escapeHtml(item.name)}</p>
-      <p class="mt-0.5 flex items-center gap-1 text-xs text-stone-400">${svgIcon('gem', 'h-3 w-3 text-[#f59e0b]')} ${item.cost.toLocaleString('vi-VN')} Linh Thạch</p>
+      <p class="mt-0.5 flex items-center gap-1 text-xs text-stone-400">${item.exclusive ? `<span class="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-300">${svgIcon('gift', 'h-3 w-3')} Chỉ mở từ Rương Báu May Mắn</span>` : `${svgIcon('gem', 'h-3 w-3 text-[#f59e0b]')} ${item.cost.toLocaleString('vi-VN')} Linh Thạch`}</p>
       <div class="mt-2.5">${shopItemButton(item, owned.has(item.id), profile?.equipped_title === item.id, balance)}</div>
     </div>`).join('');
 
@@ -129,10 +139,25 @@ function shopSectionsHtml(profile) {
     <div class="flex items-center gap-3 rounded-2xl border border-stone-200 p-3.5 dark:border-white/10">
       ${framePreviewHtml(item, profile)}
       <div class="min-w-0 flex-1">
-        <p class="truncate text-sm font-semibold text-stone-800 dark:text-stone-100">${escapeHtml(item.name)}</p>
-        <p class="mt-0.5 flex items-center gap-1 text-xs text-stone-400">${svgIcon('gem', 'h-3 w-3 text-[#f59e0b]')} ${item.cost.toLocaleString('vi-VN')} Linh Thạch</p>
+        <p class="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-stone-800 dark:text-stone-100"><span class="truncate">${escapeHtml(item.name)}</span>${item.exclusive && !owned.has(item.id) ? '<span class="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b]/15 to-[#b85c48]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-600 dark:text-amber-300">Độc quyền Rương Báu</span>' : ''}</p>
+        <p class="mt-0.5 flex items-center gap-1 text-xs text-stone-400">${item.exclusive ? `<span class="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-300">${svgIcon('gift', 'h-3 w-3')} Chỉ mở từ Rương Báu May Mắn</span>` : `${svgIcon('gem', 'h-3 w-3 text-[#f59e0b]')} ${item.cost.toLocaleString('vi-VN')} Linh Thạch`}</p>
         <div class="mt-2">${shopItemButton(item, owned.has(item.id), profile?.equipped_frame === item.id, balance)}</div>
       </div>
+    </div>`).join('');
+
+  const nameColorCards = NAME_COLOR_ITEMS.map((item) => `
+    <div class="rounded-2xl border border-stone-200 p-3.5 dark:border-white/10">
+      <p class="text-base font-bold ${item.nameCls}">Tên hiển thị của bạn</p>
+      <p class="mt-0.5 flex items-center gap-1 text-xs text-stone-400">${svgIcon('gem', 'h-3 w-3 text-[#f59e0b]')} ${item.cost.toLocaleString('vi-VN')} Linh Thạch</p>
+      <div class="mt-2.5">${shopItemButton(item, owned.has(item.id), profile?.equipped_name_color === item.id, balance)}</div>
+    </div>`).join('');
+
+  const skinCards = COMMENT_SKIN_ITEMS.map((item) => `
+    <div class="${item.skinCls} rounded-2xl border p-3.5">
+      <p class="text-sm font-semibold">Bình luận của bạn</p>
+      <p class="mt-0.5 text-xs opacity-80">Khung hộp bình luận sẽ khoác lên mọi bình luận & đánh giá sao của bạn.</p>
+      <p class="mt-1.5 flex items-center gap-1 text-xs opacity-80">${svgIcon('gem', 'h-3 w-3')} ${item.cost.toLocaleString('vi-VN')} Linh Thạch</p>
+      <div class="mt-2.5">${shopItemButton(item, owned.has(item.id), profile?.equipped_comment_skin === item.id, balance)}</div>
     </div>`).join('');
 
   const boostInner = guest
@@ -151,12 +176,87 @@ function shopSectionsHtml(profile) {
   return `
     ${sectionShell('crown', 'Danh hiệu Bình luận', 'Hiển thị cạnh tên của bạn ở bình luận và đánh giá sao.', `<div class="grid gap-2.5 sm:grid-cols-2">${titleCards}</div>`)}
     ${sectionShell('gem', 'Khung viền Avatar', 'Xem trước trên avatar của bạn. Viền OWNER, PHÓ ADMIN và Top Tác giả luôn được ưu tiên hơn khung đã mua.', `<div class="grid gap-2.5 sm:grid-cols-2">${frameCards}</div>`)}
+    ${sectionShell('sparkles', 'Màu Tên Hiển Thị', 'Đổi màu tên của bạn ở bình luận, đánh giá sao và thẻ hồ sơ — áp dụng tự động khắp trang.', `<div class="grid gap-2.5 sm:grid-cols-2">${nameColorCards}</div>`)}
+    ${sectionShell('layers', 'Khung Thẻ Bình Luận', 'Khoác lớp nền và viền nghệ thuật lên mọi hộp bình luận của bạn trên Trang truyện & Trang đọc.', `<div class="grid gap-2.5 sm:grid-cols-2">${skinCards}</div>`)}
     ${sectionShell('megaphone', 'Thẻ Đề Cử Truyện 24h', 'Đẩy một truyện đã duyệt lên dải Truyện Đề Cử trên Trang chủ trong 24 giờ (cộng dồn thời gian nếu đang được đề cử).', boostInner)}`;
+}
+
+// ============================================================
+// RƯƠNG BÁU MAY MẮN (#100) — 30 Linh Thạch/lượt ngay dưới Banner.
+// Bấm mở: rung rương 0.8s -> RPC open_mystery_chest -> chúc mừng
+// phần thưởng (số dư tự đồng bộ qua tvc:stones-changed).
+// ============================================================
+
+function chestSectionHtml(balance) {
+  const odds = [
+    { label: 'Túi Khích Lệ', value: '+15 LT' },
+    { label: 'Túi Trung Phẩm', value: '+40 LT' },
+    { label: 'Túi Đại Cát', value: '+80 LT' },
+    { label: 'Vật phẩm Hiếm Độc quyền', value: '12%' },
+  ];
+  const btnCls = 'inline-flex items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-5 py-2.5 text-sm font-bold text-[#251300] shadow-[0_6px_20px_rgba(245,158,11,0.4)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50';
+  return `
+  <section class="mt-4 overflow-hidden rounded-3xl border border-[#f59e0b]/50 bg-gradient-to-br from-[#f59e0b]/15 via-white to-white shadow-sm dark:from-[#f59e0b]/15 dark:via-[#1c1c1c] dark:to-[#1c1c1c]">
+    <div class="flex flex-col items-center gap-4 p-5 sm:p-6 md:flex-row">
+      <div id="mystery-chest-box" class="relative shrink-0">
+        <span class="inline-flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-[#f59e0b] to-[#b85c48] text-white shadow-[0_0_28px_rgba(245,158,11,0.5)]">${svgIcon('gift', 'h-10 w-10')}</span>
+        <span class="absolute -right-2 -top-2 text-[#f59e0b]">${svgIcon('sparkles', 'h-5 w-5')}</span>
+        <span class="absolute -bottom-1.5 -left-2 text-[#b85c48]">${svgIcon('sparkles', 'h-4 w-4')}</span>
+      </div>
+      <div class="min-w-0 flex-1 text-center md:text-left">
+        <h2 class="flex flex-wrap items-center justify-center gap-2 text-lg font-extrabold text-stone-900 dark:text-white md:justify-start">
+          Rương Báu May Mắn
+          <span class="rounded-full bg-[#f59e0b]/15 px-2 py-0.5 text-[11px] font-bold text-amber-600 dark:text-amber-300">${CHEST_COST} Linh Thạch / lượt</span>
+        </h2>
+        <p class="mx-auto mt-1 max-w-xl text-sm text-stone-500 dark:text-stone-400 md:mx-0">Mở rương nhận túi Linh Thạch hoặc vật phẩm hiếm chỉ có trong rương: Khung Tinh Tú Ngân Hà và Danh hiệu Thiên Mệnh Chi Tử. Tỷ lệ minh bạch:</p>
+        <div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          ${odds.map((o) => `<div class="rounded-xl border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-2.5 py-2 text-center">
+            <p class="text-[11px] font-semibold text-stone-500 dark:text-stone-400">${escapeHtml(o.label)}</p>
+            <p class="text-sm font-extrabold text-amber-600 dark:text-amber-300">${escapeHtml(o.value)}</p>
+          </div>`).join('')}
+        </div>
+      </div>
+      <div class="w-full shrink-0 md:w-auto">
+        ${guest
+          ? `<a href="login.html?next=${encodeURIComponent('shop.html')}" class="${btnCls} w-full md:w-auto">${svgIcon('gift', 'h-4 w-4')} Đăng nhập để mở rương</a>`
+          : `<button type="button" id="btn-open-chest" ${balance < CHEST_COST ? 'disabled title="Chưa đủ 30 Linh Thạch"' : ''} class="${btnCls} w-full md:w-auto">${svgIcon('gift', 'h-4 w-4')} Mở Rương Báu · ${CHEST_COST} Linh Thạch</button>
+             <p class="mt-1.5 text-center text-[11px] text-stone-400">Quay thưởng ngay — vật phẩm độc quyền không bán trực tiếp</p>`}
+      </div>
+    </div>
+  </section>`;
+}
+
+async function handleOpenChest() {
+  if (guest || !liveProfile) return;
+  if ((Number(liveProfile.spirit_stones) || 0) < CHEST_COST) {
+    shopMsg(`Chưa đủ ${CHEST_COST} Linh Thạch để mở Rương Báu.`, true);
+    return;
+  }
+  const box = document.getElementById('mystery-chest-box');
+  const btn = document.getElementById('btn-open-chest');
+  if (btn) btn.disabled = true;
+  box?.classList.add('tvc-chest-shaking');
+  await new Promise((r) => setTimeout(r, 800)); // rung rương 0.8s (#100)
+  const { ok, reward, error } = await openMysteryChest(CHEST_COST);
+  box?.classList.remove('tvc-chest-shaking');
+  if (!ok || error) {
+    shopMsg(`Chưa mở được Rương Báu: ${error?.message || 'Lỗi máy chủ.'}`, true);
+    renderShop();
+    return;
+  }
+  if (reward && Array.isArray(reward.unlocked_items)) liveProfile.unlocked_items = reward.unlocked_items;
+  if (reward && typeof reward.balance === 'number') liveProfile.spirit_stones = reward.balance;
+  shopMsg(reward?.reward_label
+    ? `Chúc mừng! Bạn mở được: ${reward.reward_label}`
+    : 'Đã mở Rương Báu May Mắn!');
+  renderShop();
 }
 
 function renderShop() {
   if (!els.root) return;
-  els.root.innerHTML = bannerHtml(liveProfile) + shopSectionsHtml(liveProfile);
+  els.root.innerHTML = bannerHtml(liveProfile)
+    + chestSectionHtml(guest ? 0 : (Number(liveProfile?.spirit_stones) || 0))
+    + shopSectionsHtml(liveProfile);
   els.root.removeAttribute('aria-busy');
   if (!guest) fillBoostSelect();
 }
@@ -272,7 +372,10 @@ function wireShopEvents() {
     const equipBtn = e.target.closest('[data-shop-equip]');
     if (equipBtn && liveProfile && !guest) {
       const [slot, itemId] = equipBtn.dataset.shopEquip.split(':');
-      const field = slot === 'title' ? 'equipped_title' : 'equipped_frame';
+      const field = slot === 'title' ? 'equipped_title'
+        : slot === 'frame' ? 'equipped_frame'
+        : slot === 'name_color' ? 'equipped_name_color'
+        : 'equipped_comment_skin';
       const next = liveProfile[field] === itemId ? null : itemId;
       equipBtn.disabled = true;
       const { error } = await equipSpiritItem(slot, next);
@@ -287,6 +390,7 @@ function wireShopEvents() {
       return;
     }
 
+    if (e.target.closest('#btn-open-chest')) await handleOpenChest();
     if (e.target.closest('#btn-boost-story')) await handleBoostStory();
   });
   els.root.addEventListener('change', (e) => {
