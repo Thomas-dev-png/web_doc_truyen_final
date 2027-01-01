@@ -77,6 +77,7 @@ let authCache = { user: null, profile: null, isAdmin: false, canManage: false, n
 // chờ lại sự kiện auth mỗi lượt tải trang.
 let authCacheResolved = false;
 let mobileMenuOpen = false;
+let menuBodyOverflowBefore = ''; // overflow của <html> trước khi khóa cuộn nền (#94)
 
 function onlineList() {
   return Object.entries(onlineState)
@@ -151,10 +152,10 @@ function navItemsHtml(activeGenre) {
   for (const g of HEADER_GENRES) {
     items.push(item(`index.html?genre=${encodeURIComponent(g)}`, g, onIndex && activeGenre === g));
   }
-  // Tàng Bảo Các (#92): ngay sau Tự sáng tác, dẫn thẳng tới cửa hàng Linh
-  // Thạch trên Trang cá nhân (chưa đăng nhập -> profile.js chuyển login.html).
-  const onSpiritShop = location.pathname.endsWith('profile.html') && location.hash === '#spirit-shop';
-  items.push(item('profile.html#spirit-shop', `<span class="inline-flex items-center gap-1.5">${svgIcon('gem', 'h-3.5 w-3.5 text-[#f59e0b]')}Tàng Bảo Các</span>`, onSpiritShop));
+  // Tàng Bảo Các (#92, trang riêng #94): ngay sau Tự sáng tác, trỏ thẳng
+  // shop.html; active khi đang đứng ở chính trang cửa hàng.
+  const onSpiritShop = location.pathname.endsWith('shop.html');
+  items.push(item('shop.html', `<span class="inline-flex items-center gap-1.5">${svgIcon('gem', 'h-3.5 w-3.5 text-[#f59e0b]')}Tàng Bảo Các</span>`, onSpiritShop));
   return items.join('');
 }
 
@@ -173,8 +174,8 @@ function desktopNavHtml(activeGenre) {
     .join('');
 
   const genreActive = onIndex && HEADER_GENRES.includes(activeGenre);
-  // Đang ở Tàng Bảo Các trên Trang cá nhân (#92) -> nổi bật mục này trên Header
-  const onSpiritShop = location.pathname.endsWith('profile.html') && location.hash === '#spirit-shop';
+  // Đang ở trang Tàng Bảo Các riêng (#94) -> nổi bật mục này trên Header
+  const onSpiritShop = location.pathname.endsWith('shop.html');
 
   return `
     <a href="index.html" class="whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition ${onIndex && !activeGenre
@@ -199,7 +200,7 @@ function desktopNavHtml(activeGenre) {
        class="whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition ${onIndex && activeGenre === 'Tự sáng tác'
         ? 'bg-[#b85c48]/10 font-semibold text-[#b85c48]'
         : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">Tự sáng tác</a>
-    <a href="profile.html#spirit-shop"${onSpiritShop ? ' aria-current="page"' : ''}
+    <a href="shop.html"${onSpiritShop ? ' aria-current="page"' : ''}
        class="inline-flex whitespace-nowrap items-center gap-1.5 rounded-full px-3 py-1.5 text-sm transition ${onSpiritShop
         ? 'bg-[#b85c48]/10 font-semibold text-[#b85c48]'
         : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">${svgIcon('gem', 'h-3.5 w-3.5 text-[#f59e0b]')}Tàng Bảo Các</a>`;
@@ -1511,15 +1512,15 @@ function ensureMobileMenuPortal() {
   const host = document.createElement('div');
   host.innerHTML = `
     <div id="mobile-menu-backdrop" class="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm md:hidden transition-opacity duration-200 opacity-0 pointer-events-none"></div>
-    <div id="mobile-menu" class="fixed inset-x-0 top-[3.5rem] z-50 md:hidden transition-all duration-200 ease-out opacity-0 -translate-y-2 pointer-events-none">
-      <div class="mx-auto max-w-6xl px-4 pb-4 pt-2">
-        <div id="mobile-menu-content" class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#161616]">
-          <div class="flex items-center justify-between border-b border-stone-200 px-4 py-2.5 dark:border-white/10">
+    <div id="mobile-menu" class="fixed inset-x-0 top-[3.5rem] z-50 flex max-h-[calc(100dvh-3.5rem)] flex-col md:hidden transition-all duration-200 ease-out opacity-0 -translate-y-2 pointer-events-none">
+      <div class="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col px-4 pb-4 pt-2">
+        <div id="mobile-menu-content" class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#161616]">
+          <div class="flex shrink-0 items-center justify-between border-b border-stone-200 px-4 py-2.5 dark:border-white/10">
             <span class="text-sm font-semibold text-stone-700 dark:text-stone-200">Menu</span>
             <button type="button" id="mobile-menu-close" aria-label="Đóng menu"
                     class="flex h-8 w-8 items-center justify-center rounded-full text-stone-500 transition hover:bg-stone-100 hover:text-[#b85c48] dark:hover:bg-white/5">${ICON_CLOSE}</button>
           </div>
-          <div class="p-4">
+          <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-10 pt-4">
             <div id="mobile-menu-body">Đang tải...</div>
           </div>
         </div>
@@ -1540,6 +1541,10 @@ export function bindMobileMenu(opts) {
 
   const open = () => {
     mobileMenuOpen = true;
+    // Khóa cuộn trang nền (#94) — vùng danh sách bên trong drawer vẫn cuộn
+    // tự do nhờ overflow-y-auto + overscroll-contain ở portal.
+    menuBodyOverflowBefore = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
     menu.classList.remove('opacity-0', '-translate-y-2', 'pointer-events-none');
     menu.classList.add('opacity-100', 'translate-y-0');
     backdrop.classList.remove('opacity-0', 'pointer-events-none');
@@ -1557,6 +1562,7 @@ export function bindMobileMenu(opts) {
 export function closeMobileMenu() {
   if (!mobileMenuOpen) return;
   mobileMenuOpen = false;
+  document.documentElement.style.overflow = menuBodyOverflowBefore;
   const menu = document.getElementById('mobile-menu');
   const backdrop = document.getElementById('mobile-menu-backdrop');
   const toggle = document.getElementById('menu-toggle');
