@@ -233,6 +233,7 @@ html:not(.dark) select optgroup {
   .tvc-name-chusa,
   .tvc-name-vangkim,
   .tvc-skin-chu-sa,
+  .tvc-skin-ngan-ha,
   .tvc-frame-huyetnguyet::before,
   .tvc-star-twinkle,
   .tvc-frame-huyetnguyet,
@@ -316,22 +317,30 @@ html.dark .tvc-skin-co-dien .tvc-skin-corner {
   color: rgba(217, 164, 65, 0.8);
 }
 
-/* Ánh Trăng Huyền Bí (#104): Light = trời ngọc bích nhạt thanh thoát;
-   Dark = tinh vân sâu thẳm + vầng trăng bạc (lớp phủ SVG ở utils.js).
-   Ở Dark Mode chữ trong thẻ ép về tông sáng; Light Mode đọc mặc định. */
+/* Ánh Trăng Huyền Bí (#106 nâng cấp từ #104): quầng hào quang trăng rằm
+   ánh bạc–xanh ngọc đa lớp ở góc phải + viền kép ánh trăng phát sáng mềm.
+   Light = trời đêm thanh tịnh xanh lam–ngọc bích nhạt, chữ mặc định đọc rõ;
+   Dark = tinh vân sâu thẳm + chữ ép tông sáng; họa tiết là lớp phủ SVG. */
 .tvc-skin-dem-sao {
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  background: radial-gradient(120% 160% at 85% 0%, #f0f9ff 0%, #bae6fd 45%, #7dd3fc 130%);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  background:
+    radial-gradient(60% 90% at 88% 0%, rgba(224, 242, 254, 0.95) 0%, rgba(186, 230, 253, 0.55) 42%, rgba(186, 230, 253, 0) 72%),
+    radial-gradient(120% 160% at 85% 0%, #f0f9ff 0%, #bae6fd 48%, #7dd3fc 130%);
   box-shadow: 0 0 18px rgba(56, 189, 248, 0.18),
-    inset 0 0 0 1px rgba(56, 189, 248, 0.15);
+    inset 0 0 0 1px rgba(125, 211, 252, 0.25),
+    inset 0 0 0 3px rgba(255, 255, 255, 0.18);
   position: relative;
 }
 
 html.dark .tvc-skin-dem-sao {
-  background: radial-gradient(130% 160% at 85% 0%, #1e3a5f 0%, #0d1b36 48%, #070d1d 100%);
-  border-color: rgba(125, 211, 252, 0.45);
-  box-shadow: 0 0 18px rgba(56, 189, 248, 0.22),
-    inset 0 0 0 1px rgba(125, 211, 252, 0.18);
+  background:
+    radial-gradient(55% 85% at 90% 0%, rgba(186, 230, 253, 0.38) 0%, rgba(56, 189, 248, 0.18) 38%, rgba(56, 189, 248, 0) 70%),
+    radial-gradient(130% 165% at 85% 0%, #274b73 0%, #13263f 45%, #070d1d 100%);
+  border-color: rgba(125, 211, 252, 0.5);
+  box-shadow: 0 0 20px rgba(56, 189, 248, 0.22), 0 0 6px rgba(125, 211, 252, 0.25),
+    inset 0 0 0 1px rgba(186, 230, 253, 0.22),
+    inset 0 0 0 3px rgba(56, 189, 248, 0.12),
+    inset 0 0 24px rgba(56, 189, 248, 0.14);
 }
 
 html.dark .tvc-skin-dem-sao p {
@@ -371,6 +380,44 @@ html.dark .tvc-skin-chu-sa {
   border-color: rgba(245, 158, 11, 0.5);
 }
 
+/* Ngân Hà Vô Tận (#106): nền tinh vân đa tầng tím chàm–xanh lam–bụi vàng
+   ở Dark, tím oải hương–xanh thiên thanh ở Light; viền phát hào quang đa
+   sắc (#a855f7 → #38bdf8 → #fbbf24) nhịp thở nhẹ 4s. */
+@keyframes tvc-skin-nganha-breathe {
+  0%, 100% {
+    box-shadow: 0 0 16px rgba(168, 85, 247, 0.35), 0 0 6px rgba(56, 189, 248, 0.25),
+      inset 0 0 0 1px rgba(168, 85, 247, 0.3), inset 0 0 16px rgba(168, 85, 247, 0.1);
+  }
+  50% {
+    box-shadow: 0 0 26px rgba(168, 85, 247, 0.5), 0 0 12px rgba(251, 191, 36, 0.35),
+      inset 0 0 0 1px rgba(56, 189, 248, 0.45), inset 0 0 22px rgba(56, 189, 248, 0.14);
+  }
+}
+
+.tvc-skin-ngan-ha {
+  border: 1px solid rgba(168, 85, 247, 0.5);
+  background: radial-gradient(120% 160% at 85% 0%, #f5f3ff 0%, #e9d5ff 40%, #bfdbfe 105%);
+  animation: tvc-skin-nganha-breathe 4s ease-in-out infinite;
+  position: relative;
+}
+
+html.dark .tvc-skin-ngan-ha {
+  background: radial-gradient(120% 160% at 85% 0%, #3b1470 0%, #191038 48%, #070818 100%);
+  border-color: rgba(196, 181, 253, 0.55);
+}
+
+html.dark .tvc-skin-ngan-ha p {
+  color: #ede9fe;
+}
+
+html.dark .tvc-skin-ngan-ha p[class*="text-stone-400"] {
+  color: #c4b5fd;
+}
+
+html.dark .tvc-skin-ngan-ha a {
+  color: #bae6fd;
+}
+
 /* Lớp phủ SVG trang trí thẻ bình luận (#104): phủ kín thẻ, bo góc theo thẻ,
    overflow hidden, không cản tương tác; mọi phần tử nội dung trực tiếp
    của thẻ (trừ chính lớp phủ) nổi trên lớp phủ. */
@@ -390,7 +437,8 @@ html.dark .tvc-skin-chu-sa {
 
 .tvc-skin-co-dien > :not(.tvc-skin-overlay),
 .tvc-skin-dem-sao > :not(.tvc-skin-overlay),
-.tvc-skin-chu-sa > :not(.tvc-skin-overlay) {
+.tvc-skin-chu-sa > :not(.tvc-skin-overlay),
+.tvc-skin-ngan-ha > :not(.tvc-skin-overlay) {
   position: relative;
   z-index: 1;
 }

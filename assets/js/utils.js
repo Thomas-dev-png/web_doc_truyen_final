@@ -384,6 +384,11 @@ export const SPIRIT_ITEMS = {
     id: 'skin_chu_sa', slot: 'comment_skin', name: 'Hỏa Ấn Chu Sa', cost: 260,
     skinCls: 'tvc-skin-chu-sa',
   },
+  skin_ngan_ha: {
+    id: 'skin_ngan_ha', slot: 'comment_skin', name: 'Ngân Hà Vô Tận', cost: 320,
+    skinCls: 'tvc-skin-ngan-ha',
+    description: 'Khoác dải ngân hà tím vàng lấp lánh cùng hành tinh có vành đai lên mọi hộp bình luận & đánh giá sao.',
+  },
   banner_son_thuy: {
     id: 'banner_son_thuy', slot: 'banner', name: 'Sơn Thủy Mặc Vũ', cost: 150,
     bannerCls: 'tvc-banner-sonthuy',
@@ -451,15 +456,21 @@ export function skinOverlayHtmlForItem(item) {
       + hoiVan('bottom-1.5 right-1.5 h-11 w-11 rotate-180 sm:h-14 sm:w-14')
       + corner(`<span class="inline-flex h-7 w-7 rotate-6 items-center justify-center rounded-md bg-[#b91c1c]/85 text-white shadow-sm">${svgIcon('sparkles', 'h-3.5 w-3.5')}</span>`, 'top-3 right-3');
   } else if (item.id === 'skin_dem_sao') {
-    // Trăng lưỡi liềm ánh bạc góc trên phải + dải sao twinkle dọc mép trên
-    // và mép phải thẻ.
+    // Ánh Trăng Huyền Bí (#106): trăng lưỡi liềm ánh bạc–vàng nhạt cân đối
+    // góc trên phải + làn mây đêm vắt ngang chân trăng + sao băng chéo +
+    // chòm sao 4 cánh twinkle rải dọc mép trên và mép phải thẻ.
     const crescent = corner(
       `<svg viewBox="0 0 64 64" class="h-full w-full" fill="none" aria-hidden="true">`
-      + `<circle cx="34" cy="26" r="24" fill="#7dd3fc" opacity=".22"/>`
-      + `<path d="M42 4a27 27 0 1 0 18 40A22 22 0 0 1 42 4z" fill="#f1f5f9" stroke="#38bdf8" stroke-opacity=".55" stroke-width="1.2"/>`
-      + star4(14, 12, 3, '#e0f2fe', 'tvc-star-twinkle')
-      + star4(8, 34, 2.2, '#bae6fd', 'tvc-star-twinkle tvc-star-twinkle-d1')
-      + `<circle cx="20" cy="48" r="1.4" fill="#e0f2fe" class="tvc-star-twinkle tvc-star-twinkle-d2"/>`
+      + `<circle cx="34" cy="26" r="25" fill="#7dd3fc" opacity=".16"/>`
+      + `<circle cx="34" cy="26" r="19" fill="#bae6fd" opacity=".2"/>`
+      + `<path d="M42 4a27 27 0 1 0 18 40A22 22 0 0 1 42 4z" fill="#fefce8" stroke="#fbbf24" stroke-opacity=".65" stroke-width="1.2"/>`
+      + `<path d="M42 4a27 27 0 1 0 18 40A22 22 0 0 1 42 4z" fill="#f1f5f9" opacity=".55" transform="translate(-1.5 -1) scale(.96)"/>`
+      + `<ellipse cx="30" cy="47" rx="17" ry="5" fill="#e0f2fe" opacity=".5"/>`
+      + `<ellipse cx="40" cy="44" rx="12" ry="4" fill="#f0f9ff" opacity=".55"/>`
+      + `<ellipse cx="20" cy="49" rx="10" ry="3.4" fill="#bae6fd" opacity=".45"/>`
+      + star4(14, 12, 3, '#fef9c3', 'tvc-star-twinkle')
+      + star4(8, 34, 2.2, '#e0f2fe', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + `<circle cx="20" cy="56" r="1.4" fill="#e0f2fe" class="tvc-star-twinkle tvc-star-twinkle-d2"/>`
       + `</svg>`, 'top-1.5 right-1.5 h-14 w-14 sm:h-[4.5rem] sm:w-[4.5rem]');
     const topBand = corner(
       `<svg viewBox="0 0 400 36" preserveAspectRatio="xMidYMid slice" class="h-full w-full" fill="none" aria-hidden="true">`
@@ -471,6 +482,11 @@ export function skinOverlayHtmlForItem(item) {
       + star4(340, 22, 2.6, '#e0f2fe')
       + star4(382, 10, 3, '#ffffff', 'tvc-star-twinkle')
       + `<circle cx="60" cy="26" r="1.3" fill="#ffffff" opacity=".8"/><circle cx="120" cy="28" r="1.1" fill="#bae6fd" opacity=".8"/><circle cx="185" cy="8" r="1.2" fill="#ffffff" opacity=".7"/><circle cx="248" cy="28" r="1.1" fill="#e0f2fe" opacity=".8"/><circle cx="312" cy="8" r="1.3" fill="#ffffff" opacity=".75"/>`
+      + `<ellipse cx="70" cy="32" rx="42" ry="6" fill="#e0f2fe" opacity=".22"/><ellipse cx="150" cy="34" rx="34" ry="5" fill="#bae6fd" opacity=".18"/>`
+      + `<path d="M262 6L306 20" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>`
+      + `<path d="M258 13L300 24" stroke="#bae6fd" stroke-width="1.2" stroke-linecap="round" opacity=".7"/>`
+      + `<circle cx="306" cy="20" r="5" fill="#bae6fd" opacity=".3"/><circle cx="306" cy="20" r="2.2" fill="#ffffff"/>`
+      + star4(238, 14, 2.6, '#fef9c3', 'tvc-star-twinkle tvc-star-twinkle-d1')
       + `</svg>`, 'inset-x-0 top-0 h-9 w-full');
     const rightBand = corner(
       `<svg viewBox="0 0 36 220" preserveAspectRatio="xMidYMid slice" class="h-full w-full" fill="none" aria-hidden="true">`
@@ -481,6 +497,43 @@ export function skinOverlayHtmlForItem(item) {
       + `<circle cx="18" cy="62" r="1.2" fill="#ffffff" opacity=".8"/><circle cx="16" cy="158" r="1.2" fill="#bae6fd" opacity=".8"/>`
       + `</svg>`, 'top-0 right-0 h-full w-9');
     inner = topBand + rightBand + crescent;
+  } else if (item.id === 'skin_ngan_ha') {
+    // Ngân Hà Vô Tận (#106): dải ngân hà uốn lượn chéo góc phải bằng đám
+    // mây tinh vân mờ + 48 hạt bụi sao twinkle, hành tinh nhỏ vành đai
+    // nghiêng vàng kim–tím ngọc góc dưới phải + vệt sao băng ánh kim.
+    let dust = '';
+    const nebulaPalette = ['#ffffff', '#e9d5ff', '#bae6fd', '#fde68a'];
+    for (let i = 0; i < 48; i++) {
+      const t = i / 47;
+      const x = Math.round(400 - t * 226 + ((i * 53) % 46) - 23);
+      const y = Math.round(9 + t * 76 + ((i * 29) % 30) - 15);
+      const r = (0.8 + ((i * 17) % 10) / 6).toFixed(1);
+      dust += `<circle cx="${x}" cy="${y}" r="${r}" fill="${nebulaPalette[i % 4]}"${i % 3 === 0 ? ' class="tvc-star-twinkle"' : ''} opacity=".9"/>`;
+    }
+    const band = corner(
+      `<svg viewBox="0 0 400 120" preserveAspectRatio="xMidYMid slice" class="h-full w-full" fill="none" aria-hidden="true">`
+      + `<ellipse cx="318" cy="26" rx="105" ry="26" fill="#a855f7" opacity=".22" transform="rotate(-24 318 26)"/>`
+      + `<ellipse cx="318" cy="26" rx="62" ry="15" fill="#38bdf8" opacity=".18" transform="rotate(-24 318 26)"/>`
+      + `<ellipse cx="252" cy="58" rx="72" ry="18" fill="#8b5cf6" opacity=".16" transform="rotate(-24 252 58)"/>`
+      + `<ellipse cx="344" cy="44" rx="40" ry="11" fill="#fbbf24" opacity=".14" transform="rotate(-24 344 44)"/>`
+      + dust
+      + star4(352, 18, 4, '#ffffff', 'tvc-star-twinkle')
+      + star4(286, 44, 3.2, '#fde68a', 'tvc-star-twinkle tvc-star-twinkle-d1')
+      + star4(208, 86, 2.8, '#e9d5ff', 'tvc-star-twinkle tvc-star-twinkle-d2')
+      + `<path d="M304 28L352 50" stroke="#fde68a" stroke-width="2.2" stroke-linecap="round"/>`
+      + `<circle cx="352" cy="50" r="6.5" fill="#fbbf24" opacity=".3"/><circle cx="352" cy="50" r="3" fill="#fef3c7"/>`
+      + `</svg>`, 'top-0 right-0 h-24 w-full sm:h-28');
+    const planet = corner(
+      `<svg viewBox="0 0 72 72" class="h-full w-full" fill="none" aria-hidden="true">`
+      + `<g transform="rotate(-16 36 38)"><ellipse cx="36" cy="38" rx="27" ry="8" stroke="#fbbf24" stroke-width="2.2" opacity=".8"/></g>`
+      + `<circle cx="36" cy="34" r="13" fill="#8b5cf6"/>`
+      + `<path d="M28 26a12 12 0 0 1 11-3" stroke="#e9d5ff" stroke-width="2.2" stroke-linecap="round" opacity=".9"/>`
+      + `<path d="M40 24a13 13 0 0 1 6 9" stroke="#4c1d95" stroke-width="3" stroke-linecap="round" opacity=".45"/>`
+      + `<g transform="rotate(-16 36 38)"><path d="M9 38A27 8 0 0 0 63 38" stroke="#fbbf24" stroke-width="2.6" stroke-linecap="round"/></g>`
+      + `<circle cx="54" cy="18" r="2" fill="#fde68a" class="tvc-star-twinkle"/>`
+      + `<circle cx="16" cy="54" r="1.5" fill="#e9d5ff"/>`
+      + `</svg>`, 'bottom-2 right-2 h-14 w-14 opacity-95 sm:h-16 sm:w-16');
+    inner = band + planet;
   } else if (item.id === 'skin_chu_sa') {
     // Mây lửa & ngọn lửa chu sa 3 lớp ôm góc trên phải + góc dưới trái.
     const flameSvg = (flip) => `<svg viewBox="0 0 80 80" class="h-full w-full" fill="none" aria-hidden="true">`
