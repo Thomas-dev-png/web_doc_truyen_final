@@ -10,7 +10,7 @@
 //   mountFooter();
 // ============================================================
 
-import { getCurrentUser, onAuthStateChange, signOut } from './auth.js';
+import { getCurrentUser, onAuthStateChange, signOut, ensureProfileForUser } from './auth.js';
 import {
   fetchMyProfile, recordVisitLog, fetchSiteBanner,
   fetchNotifications, markNotificationRead, markAllNotificationsRead, deleteNotification, deleteAllNotifications,
@@ -1197,7 +1197,11 @@ export async function mountHeader(opts = {}) {
   refreshSupportFab();
 
   await renderAuthInto(document.getElementById('auth-area'));
-  onAuthStateChange(() => renderAuthInto(document.getElementById('auth-area')));
+  onAuthStateChange((session) => {
+    // (#124) Tài khoản Google mới quay về từ OAuth: đồng bộ hồ sơ nếu thiếu.
+    if (session?.user) ensureProfileForUser(session.user).catch(() => { /* đã warn trong auth.js */ });
+    renderAuthInto(document.getElementById('auth-area'));
+  });
 
   // Ghi nhận truy cập + thanh thông báo toàn trang (im lặng, không chặn render)
   mountGlobalBanner();

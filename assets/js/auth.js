@@ -48,6 +48,24 @@ export async function updatePassword(newPassword) {
   return { data, error };
 }
 
+// --- Đăng nhập Google OAuth (#124) -----------------------------------------
+// safePath chỉ chấp nhận đường dẫn nội bộ tuyệt đối (bắt đầu bằng '/'
+// nhưng không phải '//') để tránh open-redirect; mặc định về trang chủ.
+export async function signInWithGoogle(redirectPath) {
+  const safePath = (typeof redirectPath === 'string' && redirectPath.startsWith('/') && !redirectPath.startsWith('//'))
+    ? redirectPath
+    : '/index.html';
+  try {
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: `${window.location.origin}${safePath}` },
+    });
+    return { data, error };
+  } catch (error) {
+    return { data: null, error };
+  }
+}
+
 // --- Đăng xuất -----------------------------------------------------------
 export async function signOut() {
   const { error } = await supabase.auth.signOut();
@@ -86,6 +104,47 @@ export function onAuthEvent(callback) {
   return supabase.auth.onAuthStateChange((event, session) => callback(event, session));
 }
 
+// Đồng bộ hồ sơ sau khi đăng nhập (#124): bảo đảm bảng profiles có bản ghi
+// cho user (trigger handle_new_user thường đã tạo — đây là lớp dự phòng
+// phía client, nhất là với tài khoản Google). Thiếu bản ghi -> tạo mới với
+// display_name từ user_metadata.full_name/name hoặc phần trước @ của
+// email; đã có mà trống tên -> bổ sung. Đánh dấu localStorage theo user
+// để không truy vấn thừa ở mỗi lần đổi token. Trả true nếu đã đồng bộ.
+export async function ensureProfileForUser(user) {
+  if (!user?.id) return false;
+  const flagKey = `tvc_profile_synced_${user.id}`;
+  try {
+    if (localStorage.getItem(flagKey)) return true;
+  } catch { /* bỏ qua */ }
+  const meta = user.user_metadata || {};
+  const displayName = String(meta.full_name || meta.name || String(user.email || '').split('@')[0] || '').trim();
+  try {
+    const { data: profile, error: selError } = await supabase
+      .from('profiles')
+      .select('id, display_name')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (selError) throw selError;
+    if (!profile) {
+      const { error: insError } = await supabase.from('profiles').insert({
+        id: user.id,
+        email: user.email || '',
+        display_name: displayName,
+        role: 'reader',
+      });
+      // 23505 = trigger đã tạo bản ghi giữa lúc truy vấn — coi như xong.
+      if (insError && insError.code !== '23505') throw insError;
+    } else if (!String(profile.display_name || '').trim() && displayName) {
+      await supabase.from('profiles').update({ display_name: displayName }).eq('id', user.id);
+    }
+    try { localStorage.setItem(flagKey, '1'); } catch { /* bỏ qua */ }
+    return true;
+  } catch (e) {
+    console.warn('[auth] Đồng bộ hồ sơ người dùng lỗi:', e);
+    return false;
+  }
+}
+
 // --- Dịch lỗi Auth sang tiếng Việt --------------------------------------
 const VI_AUTH_ERRORS = {
   // #123: lỗi đăng nhập sai thường do dính dấu cách/chữ hoa/bộ gõ — hướng
@@ -106,5 +165,11 @@ const VI_AUTH_ERRORS = {
 
 export function authErrorMessage(error) {
   if (!error) return '';
-  return VI_AUTH_ERRORS[error.message] || error.message || 'Đã xảy ra lỗi, vui lòng thử lại.';
+  const message = String(error.message || '');
+  if (VI_AUTH_ERRORS[message]) return VI_AUTH_ERRORS[message];
+  // (#124) Provider Google chưa bật/thiếu cấu hình trên Supabase.
+  if (/provider.*not enabled|not enabled.*provider|Unsupported provider/i.test(message)) {
+    return 'Đăng nhập bằng Google chưa được bật trên hệ thống. Vui lòng đăng nhập bằng email/mật khẩu.';
+  }
+  return message || 'Đã xảy ra lỗi, vui lòng thử lại.';
 }
