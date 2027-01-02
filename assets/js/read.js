@@ -405,6 +405,9 @@ els.content.addEventListener('click', () => {
 });
 document.getElementById('btn-chat-all')?.addEventListener('click', showAllChat);
 document.getElementById('btn-chat-reset')?.addEventListener('click', resetChat);
+document.getElementById('btn-chat-auto')?.addEventListener('click', toggleAutoPlay);
+// (#128) rời trang: dọn sạch interval Tự chạy + timeout 3 chấm
+window.addEventListener('pagehide', () => { stopAutoPlay(); clearChatTyping(); });
 
 // ------------------------- Player shell (Mini-Player & Đĩa Than) -------------------------
 // Chế độ Đọc & Nghe: mini-player kính mờ cố định đáy màn hình.
@@ -790,13 +793,22 @@ function renderTop() {
 // ============================================================
 // TRUYỆN CHAT — chế độ đọc "Chạm để đọc tiếp" kiểu NovelToon (Decision #72)
 // Bong bóng xuất hiện dần: chạm/click khung đọc hoặc Space/ArrowDown -> +1 tin.
+// #128: nút Tự chạy (2000ms/tin, tự tắt khi chạm tay/hết chương/đổi chương)
+// + bong bóng 3 chấm "đang nhập..." ~500ms trước lời thoại nhân vật.
 // ============================================================
+
+const CHAT_AUTO_INTERVAL_MS = 2000; // (#128) nhịp Tự chạy: tự tiến 1 tin / 2000ms
+const CHAT_TYPING_MS = 500;         // (#128) bong bóng 3 chấm hiện ~500ms trước lời thoại
 
 const chat = {
   active: false,
   characters: new Map(), // character_id -> { name, side, color }
   messages: [],
   shown: 0,
+  auto: false,       // (#128) Tự chạy đang bật?
+  autoTimer: null,   // (#128) interval nhịp tự chạy
+  typingIndex: -1,   // (#128) chỉ số tin đang hiện bong bóng 3 chấm (-1: không)
+  typingTimer: null, // (#128) timeout chờ bung lời thoại thật sau 3 chấm
 };
 
 function isChatStory() {
@@ -850,12 +862,43 @@ function chatBubbleHtml(m) {
   </div>`;
 }
 
+// Bong bóng 3 chấm "đang nhập..." (#128): cùng bố cục bong bóng thật của
+// nhân vật sắp thoại (avatar + tên + nền màu, đúng bên Trái/Phải theo vai)
+// nhưng ruột là 3 chấm nhấp nhô thay vì lời thoại. Chỉ dùng cho tin thoại;
+// dẫn chuyện/hệ thống bỏ qua bước này, hiện thẳng tin thật như cũ.
+function chatTypingHtml(m) {
+  const ch = chat.characters.get(m.character_id);
+  const name = ch?.name || 'Nhân vật';
+  const avatarHtml = chatAvatarHtml(ch);
+  const dotsHtml = '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
+  if (ch?.side === 'right') {
+    return `<div class="chat-bubble flex items-start justify-end gap-2 py-1" aria-hidden="true">
+      <div class="flex min-w-0 max-w-[80%] flex-col items-end">
+        <span class="max-w-full truncate text-[11px] font-semibold text-stone-400">${escapeHtml(name)}</span>
+        <div class="mt-1 flex max-w-full items-center gap-1 rounded-2xl rounded-br-md px-3.5 py-3 text-white shadow-sm" style="background:${escapeHtml(ch.color || '#b85c48')}">${dotsHtml}</div>
+      </div>
+      ${avatarHtml}
+    </div>`;
+  }
+  return `<div class="chat-bubble flex items-start gap-2 py-1" aria-hidden="true">
+    ${avatarHtml}
+    <div class="flex min-w-0 max-w-[80%] flex-col items-start">
+      <span class="max-w-full truncate text-[11px] font-semibold text-stone-400">${escapeHtml(name)}</span>
+      <div class="mt-1 flex max-w-full items-center gap-1 rounded-2xl rounded-bl-md bg-stone-100 px-3.5 py-3 text-stone-500 shadow-sm dark:bg-white/10 dark:text-stone-300">${dotsHtml}</div>
+    </div>
+  </div>`;
+}
+
 function renderChatWindow(scroll = true) {
   const progress = document.getElementById('chat-progress');
   if (progress) progress.textContent = chat.messages.length ? `${chat.shown}/${chat.messages.length}` : '';
   const list = document.getElementById('chat-list');
   if (!list) return;
-  list.innerHTML = chat.messages.slice(0, chat.shown).map(chatBubbleHtml).join('');
+  const typingHtml = chat.typingIndex >= 0 && chat.typingIndex === chat.shown && chat.messages[chat.typingIndex]
+    ? chatTypingHtml(chat.messages[chat.typingIndex])
+    : '';
+  list.innerHTML = chat.messages.slice(0, chat.shown).map(chatBubbleHtml).join('') + typingHtml;
+  updateAutoPlayButton();
   if (scroll) {
     requestAnimationFrame(() => {
       const scroller = document.scrollingElement || document.documentElement;
@@ -864,20 +907,100 @@ function renderChatWindow(scroll = true) {
   }
 }
 
-function advanceChat() {
-  if (!isChatStory() || chat.shown >= chat.messages.length) return;
+// Tiến 1 tin trong truyện chat (#128). fromAuto=true khi nhịp Tự chạy gọi;
+// bấm tay (chạm khung đọc, Space, ArrowDown) luôn tắt Tự chạy trước rồi
+// mới tiến — chạm vào vùng đọc là chuyển hẳn sang bấm tay. Thoại nhân vật
+// luôn qua bước bong bóng 3 chấm ~500ms (bấm tiếp trong lúc 3 chấm hiện
+// thì bung luôn lời thoại thật); dẫn chuyện/hệ thống hiện thẳng.
+function advanceChat(fromAuto = false) {
+  if (!isChatStory() || chat.shown >= chat.messages.length) {
+    stopAutoPlay();
+    return;
+  }
+  if (!fromAuto) stopAutoPlay();
+  if (chat.typingTimer) {
+    clearTimeout(chat.typingTimer);
+    chat.typingTimer = null;
+    revealNextChatMessage();
+    return;
+  }
+  const next = chat.messages[chat.shown];
+  if (next?.type === 'dialogue') {
+    chat.typingIndex = chat.shown;
+    renderChatWindow(true);
+    chat.typingTimer = setTimeout(() => {
+      chat.typingTimer = null;
+      revealNextChatMessage();
+    }, CHAT_TYPING_MS);
+    return;
+  }
+  revealNextChatMessage();
+}
+
+// Bung tin tiếp theo thành bong bóng thật, thay thế bong bóng 3 chấm (#128).
+function revealNextChatMessage() {
+  chat.typingIndex = -1;
   chat.shown += 1;
   renderChatWindow(true);
+  if (chat.shown >= chat.messages.length) stopAutoPlay();
+}
+
+function clearChatTyping() {
+  if (chat.typingTimer) {
+    clearTimeout(chat.typingTimer);
+    chat.typingTimer = null;
+  }
+  chat.typingIndex = -1;
+}
+
+// Tắt Tự chạy + dọn interval (#128). Không đụng bong bóng 3 chấm đang
+// hiện dở — tin đó vẫn bung bình thường sau ~500ms (hoặc lần bấm tiếp).
+function stopAutoPlay() {
+  if (chat.autoTimer) {
+    clearInterval(chat.autoTimer);
+    chat.autoTimer = null;
+  }
+  chat.auto = false;
+  updateAutoPlayButton();
+}
+
+function updateAutoPlayButton() {
+  const btn = document.getElementById('btn-chat-auto');
+  if (!btn) return;
+  btn.disabled = !isChatStory() || chat.shown >= chat.messages.length;
+  btn.setAttribute('aria-pressed', chat.auto ? 'true' : 'false');
+  btn.innerHTML = chat.auto
+    ? `${svgIcon('pause', 'h-3.5 w-3.5')} Tạm dừng`
+    : `${svgIcon('play', 'h-3.5 w-3.5')} Tự chạy`;
+}
+
+function startAutoPlay() {
+  if (!isChatStory() || chat.shown >= chat.messages.length || chat.auto) return;
+  chat.auto = true;
+  updateAutoPlayButton();
+  advanceChat(true);
+  if (chat.auto && chat.shown < chat.messages.length) {
+    chat.autoTimer = setInterval(() => advanceChat(true), CHAT_AUTO_INTERVAL_MS);
+  }
+}
+
+function toggleAutoPlay() {
+  if (chat.auto) stopAutoPlay();
+  else startAutoPlay();
 }
 
 function showAllChat() {
   if (!isChatStory()) return;
+  stopAutoPlay(); // (#128) Hiện tất cả -> tắt Tự chạy + dọn 3 chấm
+  clearChatTyping();
   chat.shown = chat.messages.length;
   renderChatWindow(true);
 }
 
 function resetChat() {
   if (!isChatStory()) return;
+  stopAutoPlay(); // (#128) Đọc lại -> tắt Tự chạy + dọn 3 chấm
+  clearChatTyping();
   chat.shown = Math.min(2, chat.messages.length);
   renderChatWindow(false);
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -885,6 +1008,9 @@ function resetChat() {
 
 // Tải dàn nhân vật của truyện chat (content JSON đã được parse ở renderChapter).
 async function loadChatChapter(label) {
+  // (#128) chương mới: dừng Tự chạy + bong bóng 3 chấm của chương trước
+  stopAutoPlay();
+  clearChatTyping();
   const { characters, error } = await fetchStoryCharacters(state.story.id);
   if (error) console.warn('[read] Không tải được dàn nhân vật truyện chat:', error);
   chat.characters = new Map((characters ?? []).map((c) => [c.id, c]));
@@ -931,6 +1057,8 @@ async function renderChapter() {
       chat.active = false;
     }
   }
+  stopAutoPlay(); // (#128) rời truyện chat / nạp lỗi -> không còn nhịp tự chạy cũ
+  clearChatTyping();
   document.getElementById('chat-toolbar')?.classList.add('hidden');
   document.getElementById('chat-toolbar')?.classList.remove('flex');
 
