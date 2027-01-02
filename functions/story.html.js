@@ -1,5 +1,5 @@
 // ============================================================
-// functions/story.html.js — Decision #109 + #116: Cloudflare Pages
+// functions/story.html.js — Decision #109 + #116 + #118: Cloudflare Pages
 // Function bơm Open Graph ĐỘNG cho Trang Truyện (/story.html?id=...
 // và /story qua functions/story.js).
 //
@@ -13,6 +13,11 @@
 // .html cho pretty URL); chỉ bơm SEO khi asset 200 + text/html + body
 // không rỗng, ngược lại trả nguyên response gốc; mọi lỗi/timeout
 // fallback HTML gốc ngay — không bao giờ body rỗng/500/404 giả tạo.
+//
+// #118: bảng stories không có cột updated_at (schema gốc chỉ có
+// created_at) — select cũ chứa updated_at khiến REST trả 400 và OG
+// không bao giờ được bơm. Nay chọn created_at, JSON-LD dateModified
+// lấy theo created_at (gần nhất với dữ liệu thật hiện có).
 // ============================================================
 
 import {
@@ -24,7 +29,7 @@ import {
 async function fetchStoryRow(env, id) {
   const rows = await fetchSupabaseRest(
     env,
-    `stories?select=id,title,description,cover_url,author_name,genre,updated_at&id=eq.${encodeURIComponent(id)}&limit=1`,
+    `stories?select=id,title,description,cover_url,author_name,genre,created_at&id=eq.${encodeURIComponent(id)}&limit=1`,
   );
   return Array.isArray(rows) && rows[0] ? rows[0] : null;
 }
@@ -64,7 +69,7 @@ export async function onRequestGet(context) {
       url: pageUrl,
       inLanguage: 'vi',
       ...(story.genre ? { genre: story.genre } : {}),
-      ...(story.updated_at ? { dateModified: story.updated_at } : {}),
+      ...(story.created_at ? { dateModified: story.created_at } : {}),
     };
 
     const out = injectSeo(html, { title, description, image, url: pageUrl, type: 'article', jsonLd });

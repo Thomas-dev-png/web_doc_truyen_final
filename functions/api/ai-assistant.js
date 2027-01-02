@@ -31,6 +31,16 @@
 // rồi mới tới danh sách tự dò đã lọc loại trừ (embedding/imagen/veo/
 // aqa/tts/image/robotics), và lỗi 400 cuối cùng kèm lý do rút gọn từ
 // error.message của Google để dễ chẩn đoán.
+//
+// Decision #118 (sửa 404 model trên bản live): Google trả tên model
+// dạng "models/gemini-..." khi tự dò — ghép chuỗi thô vào endpoint tạo
+// URL lặp ".../models/models/..." khiến mọi model đều 404. Nay mọi tên
+// model (env, danh sách ưu tiên, tự dò) đều qua normalizeModelName()
+// cắt tiền tố "models/" trước khi ghép URL; bước GET /v1beta/models
+// lỗi HTTP được giữ lại error.message gốc để thông báo cuối nêu rõ
+// nguyên nhân (khóa sai/chưa bật API) kèm tên model cuối cùng đã thử,
+// thay vì lỗi 404 chung chung. Tự dò theo tối đa 3 trang, ưu tiên
+// flash mới nhất: 2.5-flash -> 2.0-flash -> flash-latest -> 1.5-flash.
 // ============================================================
 
 const GEMINI_TIMEOUT_MS = 15000;
@@ -41,7 +51,7 @@ const MODE_TEXT_LIMITS = { synopsis: 8000, continue: 8000, polish: 8000, summari
 // Danh sách model Flash ưu tiên (#117) — env.GEMINI_MODEL luôn đứng đầu
 // khi được đặt; gặp 400/404 tự chuyển model tiếp theo trong danh sách,
 // hết danh sách mới tự dò thêm qua GET /v1beta/models (đã lọc loại trừ).
-const PREFERRED_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
+const PREFERRED_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
 const FRIENDLY_ERROR = 'Trợ lý AI đang tạm nghỉ hoặc chưa cấu hình khóa API, vui lòng thử lại sau.';
 const API_KEY_INVALID_ERROR = 'Khóa API Gemini chưa hợp lệ, vui lòng kiểm tra lại GEMINI_API_KEY trên Cloudflare.';
 const RATE_LIMIT_ERROR = 'Trợ lý AI đang chạm giới hạn lượt gọi miễn phí trong phút, vui lòng đợi 30 giây rồi thử lại.';
@@ -121,9 +131,21 @@ function sliceInput(value, max) {
   return String(value ?? '').slice(0, max);
 }
 
+// Chuẩn hóa tên model (#118): Google trả name dạng "models/gemini-..."
+// khi tự dò — luôn cắt tiền tố "models/" TRƯỚC khi ghép vào endpoint,
+// tránh URL lặp ".../models/models/..." khiến Google trả 404 toàn bộ.
+function normalizeModelName(raw) {
+  return String(raw || '').trim().replace(/^models\//i, '');
+}
+
+function isApiKeyInvalidText(text) {
+  return /API_KEY_INVALID|API key not valid/i.test(String(text || ''));
+}
+
 async function callGemini(model, apiKey, systemPrompt, userPrompt, generationConfig, signal) {
+  const cleanModel = normalizeModelName(model);
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`,
     {
       method: 'POST',
       headers: {
@@ -167,19 +189,22 @@ function shortGoogleReason(message) {
   return cleaned.length > 120 ? `${cleaned.slice(0, 117).trimEnd()}...` : cleaned;
 }
 
-// Ánh xạ lỗi upstream Google thành thông điệp tiếng Việt chi tiết (#115/#117)
-// — giữ nguyên shape { ok: false, error } cho client.
-function upstreamErrorResponse(result) {
-  const detail = `${result.errorStatus || ''} ${result.errorMessage || ''}`;
-  if (result.status === 400 && /API_KEY_INVALID|API key not valid/i.test(detail)) {
+// Ánh xạ lỗi upstream Google thành thông điệp tiếng Việt chi tiết (#115/#117/#118)
+// — giữ nguyên shape { ok: false, error } cho client. Tham số extra mang
+// model cuối cùng đã thử + lý do bước tự dò thất bại (nếu có) để thông
+// báo 404/400 luôn nói rõ thử model nào và vì sao tự dò không cứu được.
+function upstreamErrorResponse(result, extra = {}) {
+  const detail = `${result.errorStatus || ''} ${result.errorMessage || ''} ${extra.discoveryReason || ''}`;
+  if (result.status === 400 && isApiKeyInvalidText(detail)) {
     return failWith(API_KEY_INVALID_ERROR, 400);
   }
+  const modelPart = extra.model ? ` - model: ${extra.model}` : '';
   if (result.status === 400) {
     const reason = shortGoogleReason(result.errorMessage);
     return failWith(
       reason
-        ? `Không thể kết nối máy chủ AI (mã 400: ${reason})`
-        : 'Không thể kết nối máy chủ AI (mã 400), vui lòng thử lại sau.',
+        ? `Không thể kết nối máy chủ AI (mã 400: ${reason})${modelPart}`
+        : `Không thể kết nối máy chủ AI (mã 400${modelPart}), vui lòng thử lại sau.`,
       400,
     );
   }
@@ -189,7 +214,11 @@ function upstreamErrorResponse(result) {
   if (result.status === 403) {
     return failWith(FORBIDDEN_ERROR, 403);
   }
-  return failWith(`Không thể kết nối máy chủ AI (mã ${result.status}), vui lòng thử lại sau.`, 502);
+  const discReason = shortGoogleReason(extra.discoveryReason);
+  return failWith(
+    `Không thể kết nối máy chủ AI (mã ${result.status}${modelPart}), vui lòng thử lại sau.${discReason ? ` (Tự dò model lỗi: ${discReason})` : ''}`,
+    502,
+  );
 }
 
 // Kết quả một lần gọi Gemini -> Response cuối cho client (#115):
@@ -208,36 +237,73 @@ function geminiResultResponse(result, mode) {
   return jsonResponse({ ok: true, mode, text: result.text }, 200);
 }
 
-// Tự dò model (#115 + #117): gọi GET /v1beta/models rồi lọc lấy các model
-// Flash hỗ trợ generateContent, loại bỏ mọi model embedding / imagen /
-// veo / aqa / tts / image / robotics (gọi sai loại model là nguyên nhân
-// 400 kinh điển) — chuỗi model dò được nối tiếp sau danh sách ưu tiên.
-// Trả mảng rỗng khi không tìm được / lỗi mạng.
+// Tự dò model (#115 + #117 + #118): gọi GET /v1beta/models (theo tối đa
+// 3 trang qua nextPageToken) rồi lọc lấy các model Flash hỗ trợ
+// generateContent, loại bỏ mọi model embedding / imagen / veo / aqa /
+// tts / image / robotics (gọi sai loại model là nguyên nhân 400 kinh
+// điển) — chuỗi model dò được nối tiếp sau danh sách ưu tiên. Tên model
+// luôn qua normalizeModelName() cắt tiền tố "models/" (#118). Nếu bước
+// GET lỗi HTTP, giữ lại error.message/status gốc của Google trong
+// errorReason/errorStatus để thông báo cuối nêu rõ nguyên nhân thật
+// (khóa sai, chưa bật Generative Language API...) thay vì che bằng 404.
 const DISCOVER_EXCLUDED = ['embedding', 'imagen', 'veo', 'aqa', 'tts', 'image', 'robotics'];
+// Thứ tự ưu tiên khi tự dò (#118): dòng flash mới nhất trước; các model
+// flash còn lại xếp tiếp theo số phiên bản giảm dần.
+const DISCOVER_PRIORITY = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
+
+function modelVersionScore(name) {
+  const m = String(name || '').match(/gemini-(\d+)(?:\.(\d+))?/i);
+  if (!m) return 0;
+  return Number(m[1]) * 1000 + (Number(m[2]) || 0) * 10;
+}
+
 async function discoverGeminiFlashModels(apiKey, signal) {
+  const found = [];
+  let errorReason = '';
+  let errorStatus = '';
+  let pageToken = '';
   try {
-    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
-      method: 'GET',
-      headers: { 'x-goog-api-key': apiKey },
-      signal,
-    });
-    if (!res.ok) return [];
-    let data = null;
-    try { data = await res.json(); } catch { return []; }
-    const models = Array.isArray(data?.models) ? data.models : [];
-    return models
-      .map((m) => ({
-        name: String(m?.name || ''),
-        methods: Array.isArray(m?.supportedGenerationMethods) ? m.supportedGenerationMethods : [],
-      }))
-      .filter((m) => /flash/i.test(m.name)
-        && m.methods.includes('generateContent')
-        && !DISCOVER_EXCLUDED.some((bad) => m.name.toLowerCase().includes(bad)))
-      .map((m) => m.name.replace(/^models\//, ''));
+    for (let page = 0; page < 3; page += 1) {
+      const url = new URL('https://generativelanguage.googleapis.com/v1beta/models');
+      if (pageToken) url.searchParams.set('pageToken', pageToken);
+      const res = await fetch(url.toString(), {
+        method: 'GET',
+        headers: { 'x-goog-api-key': apiKey },
+        signal,
+      });
+      let data = null;
+      try { data = await res.json(); } catch { /* thân phản hồi không phải JSON */ }
+      if (!res.ok) {
+        errorStatus = String(data?.error?.status || res.status || '');
+        errorReason = String(data?.error?.message || '');
+        break;
+      }
+      const models = Array.isArray(data?.models) ? data.models : [];
+      for (const item of models) {
+        const name = normalizeModelName(item?.name);
+        const methods = Array.isArray(item?.supportedGenerationMethods) ? item.supportedGenerationMethods : [];
+        if (!name || !/flash/i.test(name)) continue;
+        if (!methods.includes('generateContent')) continue;
+        const lower = name.toLowerCase();
+        if (DISCOVER_EXCLUDED.some((bad) => lower.includes(bad))) continue;
+        if (!found.includes(name)) found.push(name);
+      }
+      pageToken = String(data?.nextPageToken || '');
+      if (!pageToken) break;
+    }
   } catch (e) {
     console.warn('[ai-assistant] Tự dò model Gemini lỗi:', e);
-    return [];
+    if (!errorReason) errorReason = String(e?.message || e || '');
   }
+  found.sort((a, b) => {
+    const ra = DISCOVER_PRIORITY.indexOf(a);
+    const rb = DISCOVER_PRIORITY.indexOf(b);
+    const pa = ra === -1 ? DISCOVER_PRIORITY.length : ra;
+    const pb = rb === -1 ? DISCOVER_PRIORITY.length : rb;
+    if (pa !== pb) return pa - pb;
+    return modelVersionScore(b) - modelVersionScore(a);
+  });
+  return { models: found, errorReason, errorStatus };
 }
 
 export async function onRequestPost(context) {
@@ -299,15 +365,18 @@ export async function onRequestPost(context) {
     // tiên mới tự dò thêm qua GET /v1beta/models (đã lọc loại trừ). Lỗi
     // 429/403 dùng chung khóa/hạn mức nên thông báo chi tiết ngay; nội
     // dung bị lọc an toàn cũng trả ngay vì đổi model không đổi kết quả.
-    const envModel = String(env?.GEMINI_MODEL || '').trim();
+    const envModel = normalizeModelName(env?.GEMINI_MODEL || '');
     const preferredModels = [...new Set([envModel, ...PREFERRED_MODELS].filter(Boolean))];
     const triedModels = new Set();
     let lastResult = null;
+    let lastTriedModel = '';
 
     const attemptModels = async (models) => {
-      for (const model of models) {
-        if (triedModels.has(model)) continue;
+      for (const rawModel of models) {
+        const model = normalizeModelName(rawModel);
+        if (!model || triedModels.has(model)) continue;
         triedModels.add(model);
+        lastTriedModel = model;
         const result = await callGemini(model, apiKey, prompt.system, userPrompt, generationConfig, controller.signal);
         if (result.blockReason === 'SAFETY' || result.finishReason === 'SAFETY') {
           return geminiResultResponse(result, mode);
@@ -326,13 +395,25 @@ export async function onRequestPost(context) {
     const firstPass = await attemptModels(preferredModels);
     if (firstPass) return firstPass;
 
-    const discoveredModels = await discoverGeminiFlashModels(apiKey, controller.signal);
-    const secondPass = await attemptModels(discoveredModels);
+    const discovered = await discoverGeminiFlashModels(apiKey, controller.signal);
+    const secondPass = await attemptModels(discovered.models);
     if (secondPass) return secondPass;
 
-    if (lastResult && !lastResult.ok) return upstreamErrorResponse(lastResult);
+    // #118: thông báo cuối luôn kèm tên model cuối cùng đã thử (+ lý do
+    // bước tự dò thất bại nếu có); khóa bị Google từ chối ngay từ bước
+    // GET /v1beta/models cũng được nhận diện thành câu khóa không hợp lệ.
+    if (isApiKeyInvalidText(discovered.errorReason)) {
+      return failWith(API_KEY_INVALID_ERROR, 400);
+    }
+    if (lastResult && !lastResult.ok) {
+      return upstreamErrorResponse(lastResult, { model: lastTriedModel, discoveryReason: discovered.errorReason });
+    }
     if (lastResult) return friendlyError(502);
-    return failWith('Không thể kết nối máy chủ AI (mã 404), vui lòng thử lại sau.', 502);
+    const discReason = shortGoogleReason(discovered.errorReason);
+    return failWith(
+      `Không thể kết nối máy chủ AI (mã 404${lastTriedModel ? ` - model: ${lastTriedModel}` : ''}), vui lòng thử lại sau.${discReason ? ` (Tự dò model lỗi: ${discReason})` : ''}`,
+      502,
+    );
   } catch (e) {
     // Timeout (AbortError) hoặc lỗi mạng: vẫn trả JSON thân thiện.
     if (e?.name === 'AbortError') return friendlyError(504);
