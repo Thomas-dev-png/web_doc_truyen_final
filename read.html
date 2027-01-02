@@ -97,6 +97,7 @@
         rgba(255, 255, 255, .05) 200deg, transparent 260deg);
     }
     .vinyl-spinning { animation: tvc-spin 4s linear infinite; }
+    .vinyl-ambient-select option { background: #1c1c1c; color: #f5f5f4; }
     @keyframes tvc-spin { to { transform: rotate(360deg); } }
 
     /* Hào quang/sóng âm quanh đĩa khi đang phát */
@@ -166,6 +167,10 @@
         <button type="button" id="btn-chat-auto" aria-pressed="false"
                 class="tvc-paper-line inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:border-[#b85c48] hover:text-[#b85c48] disabled:cursor-not-allowed disabled:opacity-50">
           Tự chạy
+        </button>
+        <button type="button" id="btn-chat-sfx" aria-pressed="true" title="Bật/tắt âm hiệu bong bóng chat"
+                class="tvc-paper-line inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:border-[#b85c48] hover:text-[#b85c48]">
+          Âm hiệu
         </button>
         <button type="button" id="btn-chat-reset"
                 class="tvc-paper-line inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:border-[#b85c48] hover:text-[#b85c48]">
@@ -301,6 +306,17 @@
             <button data-sleep="chapter" type="button" class="w-full rounded-lg px-3 py-2 text-left text-sm opacity-80 transition hover:bg-white/10">Hết chương hiện tại</button>
             <button data-sleep="off" type="button" class="w-full rounded-lg px-3 py-2 text-left text-sm opacity-80 transition hover:bg-white/10">Tắt hẹn giờ</button>
           </div>
+        </div>
+        <div class="inline-flex items-center gap-2 rounded-full border border-white/15 px-3 py-1.5" title="Âm thanh nền thư giãn — tổng hợp tại máy bằng Web Audio, không tải file">
+          <svg class="h-3.5 w-3.5 shrink-0 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.42-8.98 6 6 0 0 1 11.7 1.62A4 4 0 0 1 17.5 18H7Z"/><path d="m8 19-1 2"/><path d="m12 18-1 2"/><path d="m16 19-1 2"/></svg>
+          <span class="text-xs font-medium opacity-80">Âm nền</span>
+          <select id="v-ambient" aria-label="Chọn âm thanh nền" class="vinyl-ambient-select cursor-pointer bg-transparent text-xs font-medium focus:outline-none">
+            <option value="off">Tắt</option>
+            <option value="rain">Mưa đêm nhẹ</option>
+            <option value="wind">Gió tĩnh</option>
+          </select>
+          <input id="v-ambient-vol" type="range" min="0" max="100" value="15" step="1" disabled
+                 aria-label="Âm lượng âm nền" title="Âm lượng âm nền" class="w-20 cursor-pointer disabled:opacity-40" />
         </div>
         <button id="v-toc" type="button"
                 class="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3 py-1.5 text-xs font-medium transition hover:bg-white/10" title="Chọn chương khác"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Danh sách chương</span></button>

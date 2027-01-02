@@ -22,6 +22,7 @@ import {
   adminTierOf, identityBadgesHtml, glowNameClass, topAuthorStyle, commentSkinClass, commentSkinOverlayHtml,
   todayVN, questFlagGet, GIFT_PACKAGES, showToast, sharePageLink,
 } from './utils.js';
+import { playChatPop, playChatChime, startAmbient, stopAmbient, setAmbientVolume } from './audio-fx.js';
 
 const params = new URLSearchParams(location.search);
 // Link từ Chuông thông báo (#81) dùng read.html?id={story_id}&chapter=...;
@@ -176,16 +177,68 @@ const snappedRate = TTS_RATES.reduce((a, b) =>
 const tts = {
   state: 'idle', // idle | playing | paused
   sentences: [], // các câu của chương, theo thứ tự render trên trang
+  casting: [],   // (#129) phân vai song song theo chỉ số câu (truyện thường: null)
   segIndex: 0,   // chỉ số câu hiện tại
   rate: snappedRate,
   voice: null,
   generation: 0, // tăng mỗi lần hủy utterance -> bỏ qua sự kiện onend/onerror cũ
 };
 
+// (#129) Ưu tiên giọng tiếng Việt tự nhiên nhất theo thứ tự
+// HoaiMy (nữ) -> NamMinh (nam) -> Google Tiếng Việt -> giọng vi bất kỳ.
+const VI_VOICE_PRIORITY = ['hoaimy', 'namminh', 'google tiếng việt', 'google vietnamese'];
+
+function vietnameseVoices() {
+  if (!TTS_SUPPORTED) return [];
+  return speechSynthesis.getVoices().filter((v) => {
+    const lang = String(v.lang || '').toLowerCase();
+    return lang.startsWith('vi') || /viet/i.test(v.name || '');
+  });
+}
+
+function pickVietnameseVoice() {
+  const list = vietnameseVoices();
+  for (const key of VI_VOICE_PRIORITY) {
+    const found = list.find((v) => String(v.name || '').toLowerCase().includes(key));
+    if (found) return found;
+  }
+  return list[0] || null;
+}
+
+// (#129) Phân vai cho truyện chat: giọng nữ cho nhân vật bên trái +
+// giọng nam cho nhân vật bên phải (nhận diện theo tên giọng quen thuộc
+// HoaiMy/NamMinh và từ khóa giới tính; thiếu thì rơi về giọng Việt mặc
+// định và hạ pitch khi phát).
+function resolveChatVoices() {
+  const list = vietnameseVoices();
+  const byName = (re) => list.find((v) => re.test(String(v.name || ''))) || null;
+  const female = byName(/hoaimy|nữ|female|\blinh\b/i) || pickVietnameseVoice();
+  const male = byName(/namminh|nam minh|male|\bđức\b/i);
+  return { vi: pickVietnameseVoice(), female, male };
+}
+
+// Gán giọng/pitch/rate theo phân vai cho 1 utterance (#129)
+function applyTtsCasting(utterance, casting) {
+  if (!casting) return;
+  const voices = resolveChatVoices();
+  if (casting.kind === 'female') {
+    if (voices.female) utterance.voice = voices.female;
+  } else if (casting.kind === 'male') {
+    if (voices.male) {
+      utterance.voice = voices.male;
+    } else {
+      if (voices.vi) utterance.voice = voices.vi;
+      utterance.pitch = 0.88; // thiết bị chỉ có 1 giọng Việt: hạ tông làm giọng nam
+    }
+  } else { // narrator / system: tông trầm nhẹ, chậm hơn 5%
+    utterance.pitch = 0.94;
+    utterance.rate = Math.max(0.5, tts.rate * 0.95);
+  }
+}
+
 function ttsPickVoice() {
   if (!TTS_SUPPORTED) return;
-  const voices = speechSynthesis.getVoices();
-  tts.voice = voices.find((v) => v.lang?.toLowerCase().startsWith('vi')) || null;
+  tts.voice = pickVietnameseVoice();
 }
 if (TTS_SUPPORTED) {
   ttsPickVoice();
@@ -245,6 +298,30 @@ function splitSentences(par) {
   return out;
 }
 
+// (#129) Dựng danh sách câu đọc cho truyện chat + phân vai từng câu:
+// nhân vật bên trái -> giọng nữ, bên phải -> giọng nam (thiếu giọng nam
+// thì bước phát sẽ hạ pitch 0.88), dẫn chuyện/hệ thống -> pitch 0.94 và
+// chậm 5%. Lời thoại đọc nguyên văn, bỏ tên nhân vật lặp lại thừa thãi
+// để nghe như kịch truyền thanh.
+function buildChatTtsSentences() {
+  tts.sentences = [];
+  tts.casting = [];
+  for (const m of chat.messages) {
+    const text = String(m.text ?? '').trim();
+    if (!text) continue;
+    let casting = { kind: 'narrator' };
+    if (m.type === 'dialogue') {
+      const ch = chat.characters.get(m.character_id);
+      casting = { kind: ch?.side === 'right' ? 'male' : 'female' };
+    }
+    for (const piece of splitSentences(text)) {
+      if (!piece.text) continue;
+      tts.sentences.push(piece.text);
+      tts.casting.push(casting);
+    }
+  }
+}
+
 // Toast gợi ý nổi phía trên mini-player (thay hint trong toolbar cũ)
 let ttsToastTimer = null;
 function showTtsHint(message) {
@@ -271,6 +348,7 @@ function speakFrom(index) {
     // Hẹn giờ "Hết chương hiện tại": dừng tại đây thay vì chuyển chương
     if (sleepTimer.stopAtChapterEnd) {
       clearSleepTimer();
+      stopAmbientSound(); // (#129) hết chương theo hẹn giờ: tắt cả âm nền
       showTtsHint('Hẹn giờ tắt: đã dừng theo hẹn giờ.');
       syncPlayerUI();
       return;
@@ -288,6 +366,7 @@ function speakFrom(index) {
   utterance.lang = 'vi-VN';
   utterance.rate = tts.rate;
   if (tts.voice) utterance.voice = tts.voice;
+  applyTtsCasting(utterance, tts.casting?.[index]); // (#129) phân vai nam/nữ/dẫn chuyện
   utterance.onend = () => {
     if (gen === tts.generation && tts.state === 'playing') speakFrom(index + 1);
   };
@@ -358,6 +437,7 @@ function ttsStop() {
   tts.segIndex = 0;
   ttsInvalidate();
   ttsClearHighlight();
+  stopAmbientSound(); // (#129) dừng hẳn -> tắt âm nền Đĩa Than
   syncPlayerUI();
 }
 
@@ -406,6 +486,7 @@ els.content.addEventListener('click', () => {
 document.getElementById('btn-chat-all')?.addEventListener('click', showAllChat);
 document.getElementById('btn-chat-reset')?.addEventListener('click', resetChat);
 document.getElementById('btn-chat-auto')?.addEventListener('click', toggleAutoPlay);
+document.getElementById('btn-chat-sfx')?.addEventListener('click', toggleChatSfx);
 // (#128) rời trang: dọn sạch interval Tự chạy + timeout 3 chấm
 window.addEventListener('pagehide', () => { stopAutoPlay(); clearChatTyping(); });
 
@@ -416,6 +497,31 @@ window.addEventListener('pagehide', () => { stopAutoPlay(); clearChatTyping(); }
 
 const player = { visible: false };
 const sleepTimer = { mode: 'off', endsAt: 0, interval: null, stopAtChapterEnd: false };
+
+// (#129) Âm nền thư giãn trong Đĩa Than: tổng hợp bằng Web Audio (audio-fx),
+// mặc định Tắt + âm lượng 15% để không át giọng đọc.
+const ambientState = { kind: 'off', volume: 0.15 };
+
+function syncAmbientUI() {
+  const sel = document.getElementById('v-ambient');
+  if (sel) sel.value = ambientState.kind;
+  const vol = document.getElementById('v-ambient-vol');
+  if (vol) {
+    vol.value = String(Math.round(ambientState.volume * 100));
+    vol.disabled = ambientState.kind === 'off';
+  }
+}
+
+function applyAmbient() {
+  if (ambientState.kind === 'off') stopAmbient();
+  else startAmbient(ambientState.kind, ambientState.volume);
+}
+
+function stopAmbientSound() {
+  ambientState.kind = 'off';
+  stopAmbient();
+  syncAmbientUI();
+}
 
 function setCoverDisplay(imgEl, fallbackEl, url) {
   if (imgEl) {
@@ -531,6 +637,7 @@ function enterVinyl() {
 }
 
 function exitVinyl() {
+  stopAmbientSound(); // (#129) rời chế độ Đĩa Than -> tắt âm nền
   state.mode = 'read';
   localStorage.setItem(MODE_VINYL_KEY, 'read');
   document.getElementById('vinyl-mode')?.classList.add('hidden');
@@ -611,6 +718,7 @@ function setSleepTimer(mode) {
       if (Date.now() >= sleepTimer.endsAt) {
         clearSleepTimer();
         ttsPause();
+        stopAmbientSound(); // (#129) hết giờ: tắt cả âm nền
         showTtsHint('Hẹn giờ tắt: đã tạm dừng nghe.');
         return;
       }
@@ -700,10 +808,22 @@ function bindPlayerControls() {
       document.getElementById('v-sleep-menu')?.classList.add('hidden');
     }
   });
+  // (#129) Âm nền trong Đĩa Than: chọn loại + thanh trượt âm lượng
+  document.getElementById('v-ambient')?.addEventListener('change', (e) => {
+    ambientState.kind = e.target.value;
+    applyAmbient();
+    syncAmbientUI();
+  });
+  document.getElementById('v-ambient-vol')?.addEventListener('input', (e) => {
+    ambientState.volume = Math.min(100, Math.max(0, Number(e.target.value) || 0)) / 100;
+    if (ambientState.kind !== 'off') setAmbientVolume(ambientState.volume);
+  });
+  syncAmbientUI();
 }
 
 // Rời trang (chuyển chương/đóng tab) -> dừng hẳn giọng đọc
 window.addEventListener('pagehide', () => {
+  stopAmbientSound(); // (#129)
   if (TTS_SUPPORTED) speechSynthesis.cancel();
 });
 
@@ -899,6 +1019,7 @@ function renderChatWindow(scroll = true) {
     : '';
   list.innerHTML = chat.messages.slice(0, chat.shown).map(chatBubbleHtml).join('') + typingHtml;
   updateAutoPlayButton();
+  updateChatSfxButton(); // (#129) đồng bộ icon Âm hiệu mỗi lần render
   if (scroll) {
     requestAnimationFrame(() => {
       const scroller = document.scrollingElement || document.documentElement;
@@ -939,10 +1060,38 @@ function advanceChat(fromAuto = false) {
 
 // Bung tin tiếp theo thành bong bóng thật, thay thế bong bóng 3 chấm (#128).
 function revealNextChatMessage() {
+  const revealed = chat.messages[chat.shown];
   chat.typingIndex = -1;
   chat.shown += 1;
   renderChatWindow(true);
+  // (#129) Âm hiệu khi bong bóng xuất hiện: pop cho thoại nhân vật,
+  // chime trầm ấm cho tin Hệ thống; dẫn chuyện im lặng như bước 3 chấm.
+  if (chatSfxEnabled && revealed) {
+    if (revealed.type === 'dialogue') playChatPop();
+    else if (revealed.type === 'system') playChatChime();
+  }
   if (chat.shown >= chat.messages.length) stopAutoPlay();
+}
+
+// (#129) Nút Âm hiệu trên thanh công cụ truyện chat: bật/tắt SFX, lưu lựa
+// chọn vào localStorage (mặc định bật; chỉ phát sau tương tác người dùng
+// nên không vướng chính sách autoplay của trình duyệt).
+const CHAT_SFX_KEY = 'tvc_chat_sfx';
+let chatSfxEnabled = true;
+try { chatSfxEnabled = localStorage.getItem(CHAT_SFX_KEY) !== '0'; } catch { /* giữ mặc định bật */ }
+
+function updateChatSfxButton() {
+  const btn = document.getElementById('btn-chat-sfx');
+  if (!btn) return;
+  btn.setAttribute('aria-pressed', chatSfxEnabled ? 'true' : 'false');
+  btn.innerHTML = `${svgIcon(chatSfxEnabled ? 'volume2' : 'volumeX', 'h-3.5 w-3.5')} Âm hiệu`;
+}
+
+function toggleChatSfx() {
+  chatSfxEnabled = !chatSfxEnabled;
+  try { localStorage.setItem(CHAT_SFX_KEY, chatSfxEnabled ? '1' : '0'); } catch { /* bỏ qua */ }
+  updateChatSfxButton();
+  if (chatSfxEnabled) playChatPop(); // nghe thử ngay khi bật
 }
 
 function clearChatTyping() {
@@ -1037,6 +1186,7 @@ async function renderChapter() {
 
   // Chuẩn bị nội dung cho trình nghe audio (tách câu + bọc span highlight)
   tts.sentences = [];
+  tts.casting = []; // (#129) phân vai song song, reset mỗi chương
   tts.segIndex = 0;
   tts.state = 'idle';
 
@@ -1046,8 +1196,7 @@ async function renderChapter() {
     try {
       const handled = await loadChatChapter(label);
       if (handled) {
-        const text = chatMessagesToText(chat.messages, chat.characters);
-        tts.sentences = text ? text.split('\n').filter(Boolean) : [];
+        buildChatTtsSentences(); // (#129) đọc phân vai nam/nữ/dẫn chuyện, bỏ tên nhân vật
         setPlayerMeta();
         syncPlayerUI();
         return;
@@ -1085,6 +1234,7 @@ async function renderChapter() {
           + (brAfter && k < sentences.length - 1 ? '<br>' : '');
       }).join(' ');
       tts.sentences.push(...sentences.map((s) => stripRichMarkers(s.text)));
+      tts.casting.push(...sentences.map(() => null)); // (#129) truyện thường: không phân vai
       return isQuote
         ? `<blockquote class="mb-5 border-l-[3px] border-[#b85c48] bg-[#b85c48]/5 px-4 py-3">${spans}</blockquote>`
         : `<p class="mb-5 leading-relaxed">${spans}</p>`;
