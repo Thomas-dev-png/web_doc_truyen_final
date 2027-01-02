@@ -872,9 +872,11 @@ export function avatarFrameClass(profile, topRank) {
 // Huy hiệu TOP 1/2/3 trên ảnh bìa truyện (#85 mục 3): vàng kim / bạc / đồng,
 // kèm vương miện. Thứ hạng do trang xác định bằng topStoryRankOf().
 const TOP_STORY_BADGE_STYLES = {
-  1: 'bg-[#f59e0b] text-[#251300] shadow-[0_0_12px_rgba(245,158,11,0.55)] ring-1 ring-amber-100/80',
-  2: 'bg-[#94a3b8] text-white shadow-md ring-1 ring-slate-100/70',
-  3: 'bg-[#b85c48] text-white shadow-md ring-1 ring-[#d1745f]/70',
+  // (#135) Hạ độ sáng nhẹ (vàng hổ phách đậm, bạc trầm, đất nung sâu, glow dịu)
+  // cho hòa tông dark-first; giữ phân biệt hạng 1/2/3 bằng sắc độ.
+  1: 'bg-[#d97706] text-[#251300] shadow-[0_0_8px_rgba(217,119,6,0.35)] ring-1 ring-amber-200/50',
+  2: 'bg-[#7c8da6] text-white shadow-md ring-1 ring-slate-200/60',
+  3: 'bg-[#a34f3d] text-white shadow-md ring-1 ring-[#d1745f]/50',
 };
 
 export function topStoryBadgeHtml(rank) {

@@ -38,6 +38,9 @@ function normTag(t) { return canonicalStoryTag(t).toLowerCase(); }
 const FILTER_BTN_BASE = 'inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border px-3.5 text-xs font-medium transition';
 const FILTER_BTN_ON = 'border-transparent bg-[#b85c48] text-white shadow-sm';
 const FILTER_BTN_OFF = 'border-stone-300 bg-white text-stone-600 hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:bg-white/5 dark:text-stone-300 dark:hover:text-[#d1745f]';
+// (#135) Lựa chọn "mặc định" (Tất cả / Tất cả định dạng) đang chọn: surface
+// trung tính trầm — chỉ các lựa chọn khác mặc định mới dùng màu nhấn #b85c48.
+const FILTER_BTN_ON_NEUTRAL = 'border-stone-700 bg-stone-800 text-white dark:border-white/40 dark:bg-white/15 dark:text-white';
 
 // (#133) Bỏ emoji khỏi tiêu đề/mô tả ở tầng hiển thị trên card (không sửa
 // dữ liệu gốc) để thẻ gọn, nhất quán — gồm cả biến thể VS16 + nối ZWJ.
@@ -88,8 +91,6 @@ function cacheEls() {
     shelfSection: document.getElementById('tu-sach'),
     shelfTabs: document.getElementById('shelf-tabs'),
     heroSignup: document.getElementById('hero-signup'),
-    ribbon: document.getElementById('tet-ribbon'),
-    ribbonClose: document.getElementById('tet-ribbon-close'),
   };
 }
 
@@ -117,14 +118,14 @@ function freshKindFor(story) {
 }
 
 function coverHtml(story, showBadge = true) {
-  const initial = escapeHtml((story.title || 'T').trim().charAt(0).toUpperCase() || 'T');
+  const initial = escapeHtml((stripCardEmoji(story.title || 'T').trim().charAt(0).toUpperCase() || 'T')); // (#135)
   const fallback = `
     <div class="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-gradient-to-br from-stone-100 to-stone-200 text-stone-400 dark:from-white/10 dark:to-white/5">
       <span class="text-3xl font-serif font-bold opacity-70">${initial}</span>
       ${svgIcon('book', 'h-6 w-6 opacity-50')}
     </div>`;
   const img = story.cover_url
-    ? `<img src="${escapeHtml(story.cover_url)}" alt="${escapeHtml(story.title)}" loading="lazy" decoding="async"
+    ? `<img src="${escapeHtml(story.cover_url)}" alt="${escapeHtml(stripCardEmoji(story.title))}" loading="lazy" decoding="async"
            class="absolute inset-0 block h-full w-full object-cover transition duration-300 group-hover:scale-105"
            onerror="this.classList.add('hidden');" />`
     : '';
@@ -165,7 +166,7 @@ function renderCard(story, firstChapter) {
   const lc = story.latestChapter;
   const lcFresh = lc?.created_at && (Date.now() - new Date(lc.created_at).getTime() < 24 * 60 * 60 * 1000);
   const latestLine = lcFresh
-    ? `<p class="mt-1.5 flex items-center gap-1.5 truncate text-xs font-medium text-emerald-600 dark:text-emerald-400">${svgIcon('sparkles', 'h-3.5 w-3.5 shrink-0')} Chương ${lc.chapter_number}${lc.title?.trim() ? ` · ${escapeHtml(lc.title.trim())}` : ''}<span class="shrink-0 font-normal text-stone-400 dark:text-stone-500">· ${freshTimeLabel(lc.created_at)}</span></p>`
+    ? `<p class="mt-1.5 flex items-center gap-1.5 truncate text-xs font-medium text-emerald-600 dark:text-emerald-400">${svgIcon('sparkles', 'h-3.5 w-3.5 shrink-0')} Chương ${lc.chapter_number}${lc.title?.trim() ? ` · ${escapeHtml(stripCardEmoji(lc.title.trim()))}` : ''}<span class="shrink-0 font-normal text-stone-400 dark:text-stone-500">· ${freshTimeLabel(lc.created_at)}</span></p>`
     : '';
   const cardTags = pickCardTags(story.tags, state.tags); // (#133) tối đa 3 tag, ưu tiên khớp bộ lọc
   const meta1 = [
@@ -255,9 +256,9 @@ function renderClearButton() {
 // ------------------------- Tủ sách (1 tầng, 2 tab: Đang đọc dở / Đang theo dõi) -------------------------
 
 function shelfCard({ href, title, coverUrl, authorName, genre, sub, primaryLabel, unfollowId }) {
-  const initial = escapeHtml((title || 'T').trim().charAt(0).toUpperCase() || 'T');
+  const initial = escapeHtml((stripCardEmoji(title || 'T').trim().charAt(0).toUpperCase() || 'T')); // (#135)
   const cover = coverUrl
-    ? `<img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(title)}" loading="lazy" decoding="async" class="absolute inset-0 h-full w-full object-cover" onerror="this.classList.add('hidden');" />`
+    ? `<img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(stripCardEmoji(title))}" loading="lazy" decoding="async" class="absolute inset-0 h-full w-full object-cover" onerror="this.classList.add('hidden');" />`
     : '';
   return `
     <article class="flex items-center gap-3 rounded-xl border border-stone-200 bg-white p-2.5 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
@@ -266,7 +267,7 @@ function shelfCard({ href, title, coverUrl, authorName, genre, sub, primaryLabel
         <span class="absolute inset-0 flex items-center justify-center text-xl font-serif font-bold text-stone-400 ${cover ? 'hidden' : ''}">${initial}</span>
       </a>
       <div class="min-w-0 flex-1">
-        <a href="${href}" class="block truncate text-sm font-semibold text-stone-800 hover:text-[#b85c48] dark:text-stone-100">${escapeHtml(title)}</a>
+        <a href="${href}" class="block truncate text-sm font-semibold text-stone-800 hover:text-[#b85c48] dark:text-stone-100">${escapeHtml(stripCardEmoji(title))}</a>
         <p class="truncate text-xs text-stone-400">${escapeHtml([authorName, genre].filter(Boolean).join(' · ') || 'Tác phẩm')}</p>
         ${sub ? `<p class="mt-0.5 truncate text-xs text-[#b85c48]">${escapeHtml(sub)}</p>` : ''}
       </div>
@@ -629,18 +630,18 @@ function renderNewStrip(items) {
       <div class="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
         ${items.map((s) => {
           const lc = s.latestChapter;
-          const initial = escapeHtml((s.title || 'T').trim().charAt(0).toUpperCase() || 'T');
+          const initial = escapeHtml((stripCardEmoji(s.title || 'T').trim().charAt(0).toUpperCase() || 'T')); // (#135)
           const miniCover = `
             <span class="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-stone-100 to-stone-200 font-serif text-lg font-bold text-stone-400 dark:from-white/10 dark:to-white/5">${initial}</span>
             ${s.cover_url ? `<img src="${escapeHtml(s.cover_url)}" alt="" loading="lazy" decoding="async" class="absolute inset-0 h-full w-full object-cover" onerror="this.classList.add('hidden')" />` : ''}`;
           const latestText = lc
-            ? `Chương ${lc.chapter_number}${lc.title?.trim() ? ` · ${escapeHtml(lc.title.trim())}` : ''}`
+            ? `Chương ${lc.chapter_number}${lc.title?.trim() ? ` · ${escapeHtml(stripCardEmoji(lc.title.trim()))}` : ''}`
             : 'Mới đăng truyện';
           return `
           <a href="${storyUrl(s.id)}" class="group flex items-center gap-3 rounded-xl border border-stone-200 bg-white p-2.5 shadow-sm transition hover:shadow-md dark:border-white/10 dark:bg-[#1c1c1c]">
             <span class="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">${miniCover}</span>
             <span class="min-w-0 flex-1">
-              <span class="block truncate text-sm font-bold text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(s.title)}</span>
+              <span class="block truncate text-sm font-bold text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(stripCardEmoji(s.title))}</span>
               <span ${s.author_id ? `data-profile-id="${escapeHtml(s.author_id)}" title="Xem hồ sơ tác giả"` : ''} class="block truncate text-xs text-stone-400 ${s.author_id ? 'cursor-pointer transition hover:text-[#b85c48] dark:hover:text-[#d1745f]' : ''}">${svgIcon('pen', 'h-3 w-3 inline-block align-[-1px]')} ${escapeHtml(s.author_name || 'Đang cập nhật')}</span>
               <span class="mt-0.5 flex items-center gap-1 truncate text-xs font-medium text-emerald-600 dark:text-emerald-400">${svgIcon('sparkles', 'h-3 w-3 shrink-0')} ${latestText}</span>
               <span class="flex items-center gap-1 text-[11px] text-stone-400 dark:text-stone-500">${svgIcon('clock', 'h-3 w-3')} ${freshTimeLabel(storyActivityTime(s) || s.created_at)}</span>
@@ -695,7 +696,7 @@ function renderFeaturedStrip(items) {
       </div>
       <div class="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
         ${items.map((s) => {
-          const initial = escapeHtml((s.title || 'T').trim().charAt(0).toUpperCase() || 'T');
+          const initial = escapeHtml((stripCardEmoji(s.title || 'T').trim().charAt(0).toUpperCase() || 'T')); // (#135)
           const miniCover = `
             <span class="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-stone-100 to-stone-200 font-serif text-lg font-bold text-stone-400 dark:from-white/10 dark:to-white/5">${initial}</span>
             ${s.cover_url ? `<img src="${escapeHtml(s.cover_url)}" alt="" loading="lazy" decoding="async" class="absolute inset-0 h-full w-full object-cover" onerror="this.classList.add('hidden')" />` : ''}`;
@@ -703,7 +704,7 @@ function renderFeaturedStrip(items) {
           <a href="${storyUrl(s.id)}" class="group flex items-center gap-3 rounded-xl border border-stone-200 bg-white p-2.5 shadow-sm transition hover:shadow-md dark:border-white/10 dark:bg-[#1c1c1c]">
             <span class="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">${miniCover}</span>
             <span class="min-w-0 flex-1">
-              <span class="block truncate text-sm font-bold text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(s.title)}</span>
+              <span class="block truncate text-sm font-bold text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(stripCardEmoji(s.title))}</span>
               <span ${s.author_id ? `data-profile-id="${escapeHtml(s.author_id)}" title="Xem hồ sơ tác giả"` : ''} class="block truncate text-xs text-stone-400 ${s.author_id ? 'cursor-pointer transition hover:text-[#b85c48] dark:hover:text-[#d1745f]' : ''}">${svgIcon('pen', 'h-3 w-3 inline-block align-[-1px]')} ${escapeHtml(s.author_name || 'Đang cập nhật')}</span>
               <span class="mt-1 flex flex-wrap items-center gap-1.5">
                 ${featuredBadgeHtml(s)}
@@ -915,7 +916,7 @@ function podiumCardHtml(story, rank, tab) {
       </span>
       <span class="min-w-0 flex-1 md:w-full">
         <span class="mb-1 inline-flex md:hidden">${topStoryBadgeHtml(rank)}</span>
-        <span class="block w-full line-clamp-2 text-sm font-bold leading-snug text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f] md:mt-3 ${isFirst ? 'md:text-base' : ''}">${escapeHtml(story.title || 'Truyện')}</span>
+        <span class="block w-full line-clamp-2 text-sm font-bold leading-snug text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f] md:mt-3 ${isFirst ? 'md:text-base' : ''}">${escapeHtml(stripCardEmoji(story.title || 'Truyện'))}</span>
         <span class="mt-1.5 flex max-w-full flex-wrap items-center gap-1.5 text-xs md:justify-center">
           <span ${story.author_id ? `data-profile-id="${escapeHtml(story.author_id)}" title="Xem hồ sơ tác giả"` : ''} class="min-w-0 truncate ${story.author_id ? 'cursor-pointer transition hover:text-[#b85c48] dark:hover:text-[#d1745f] ' : ''}${aStyle ? `${aStyle.name} font-bold` : 'text-stone-500 dark:text-stone-400'}">${escapeHtml(story.author_name || 'Đang cập nhật')}</span>
         </span>
@@ -931,7 +932,7 @@ function leaderboardRestItemHtml(story, rank, metricHtml) {
       <span class="w-9 shrink-0 text-center font-serif text-xl font-bold text-stone-400 dark:text-stone-500">${String(rank).padStart(2, '0')}</span>
       <span class="relative h-14 w-10 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">${coverHtml(story, false)}</span>
       <span class="min-w-0 flex-1">
-        <span class="block truncate font-semibold text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(story.title || 'Truyện')}</span>
+        <span class="block truncate font-semibold text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(stripCardEmoji(story.title || 'Truyện'))}</span>
         <span ${story.author_id ? `data-profile-id="${escapeHtml(story.author_id)}" title="Xem hồ sơ tác giả"` : ''} class="mt-0.5 block truncate text-xs text-stone-500 dark:text-stone-400 ${story.author_id ? 'cursor-pointer transition hover:text-[#b85c48] dark:hover:text-[#d1745f]' : ''}">${escapeHtml(story.author_name || 'Đang cập nhật')}${story.genre ? ` · ${escapeHtml(story.genre)}` : ''}</span>
       </span>
       <span class="shrink-0 text-xs font-semibold text-stone-500 dark:text-stone-400">${metricHtml}</span>
@@ -1036,8 +1037,9 @@ function renderLeaderboardEmpty() {
 function renderStatusFilter() {
   if (!els.statusFilter) return;
   els.statusFilter.querySelectorAll('button[data-status]').forEach((btn) => {
-    const on = (btn.dataset.status || '') === state.progress;
-    btn.className = `${FILTER_BTN_BASE} ${on ? FILTER_BTN_ON : FILTER_BTN_OFF}`; // (#133) một màu active duy nhất
+    const val = btn.dataset.status || '';
+    const on = val === state.progress;
+    btn.className = `${FILTER_BTN_BASE} ${on ? (val === '' ? FILTER_BTN_ON_NEUTRAL : FILTER_BTN_ON) : FILTER_BTN_OFF}`; // (#135) mặc định trung tính, lọc thật dùng một màu nhấn (#133)
   });
 }
 
@@ -1046,8 +1048,9 @@ function renderStatusFilter() {
 function renderFormatFilter() {
   if (!els.formatFilter) return;
   els.formatFilter.querySelectorAll('button[data-format]').forEach((btn) => {
-    const on = (btn.dataset.format || 'all') === (state.format || 'all');
-    btn.className = `${FILTER_BTN_BASE} ${on ? FILTER_BTN_ON : FILTER_BTN_OFF}`;
+    const val = btn.dataset.format || 'all';
+    const on = val === (state.format || 'all');
+    btn.className = `${FILTER_BTN_BASE} ${on ? (val === 'all' ? FILTER_BTN_ON_NEUTRAL : FILTER_BTN_ON) : FILTER_BTN_OFF}`; // (#135)
   });
 }
 
@@ -1119,24 +1122,6 @@ function setLeaderboardTab(tab) {
   else { leaderboardTab = tab; loadLeaderboard(); }
 }
 
-
-// ------------------------- Tết Đinh Mùi 2027 — Băng rôn chúc mừng -------------------------
-
-// Dải băng rôn chúc mừng: đóng -> ẩn, lưu trạng thái vào sessionStorage (chỉ hiện session)
-function initTetRibbon() {
-  if (els.ribbonClose?.dataset.bound) return;
-  if (!els.ribbon || !els.ribbonClose) return;
-  els.ribbonClose.dataset.bound = '1';
-  try {
-    if (sessionStorage.getItem('tvc_ribbon_closed') === '1') {
-      els.ribbon.classList.add('hidden');
-    }
-  } catch { /* sessionStorage bị chặn -> vẫn hiện băng rôn */ }
-  els.ribbonClose.addEventListener('click', () => {
-    els.ribbon.classList.add('hidden');
-    try { sessionStorage.setItem('tvc_ribbon_closed', '1'); } catch { /* bỏ qua */ }
-  });
-}
 
 // ------------------------- Sự kiện & khởi động -------------------------
 
@@ -1335,9 +1320,6 @@ async function init() {
   renderStatusFilter();
   renderFormatFilter();
   renderShelf();
-
-  // Tết Đinh Mùi 2027: băng rôn chúc mừng
-  initTetRibbon();
 
   bindEvents();
 
