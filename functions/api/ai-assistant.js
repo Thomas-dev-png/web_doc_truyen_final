@@ -1,5 +1,5 @@
 // ============================================================
-// functions/api/ai-assistant.js — Decision #114 + #115 + #117 + #125: Trợ Lý AI
+// functions/api/ai-assistant.js — Decision #114 + #115 + #117 + #125-#127: Trợ Lý AI
 // qua Cloudflare Pages Function (route POST /api/ai-assistant).
 //
 // Proxy bảo mật tới nhà cung cấp AI: GROQ_API_KEY là nguồn chính từ #125,
@@ -68,6 +68,19 @@
 // (sẽ dính lỗi chặn vùng) — toàn chuỗi lỗi cuối 503 được nghỉ ~400ms
 // thử lại đúng 1 nhịp rồi báo lỗi quá tải tiếng Việt; Gemini chỉ chạy
 // khi groqKey trống.
+//
+// Decision #127 (cập nhật model Groq hiện hành + tự dò model sống):
+// model gemma2-9b-it đã bị Groq khai tử (400 decommissioned của nó đè
+// lỗi tạm thời của các model trước nó) nên chuỗi ưu tiên đổi thành
+// [llama-3.3-70b-versatile, openai/gpt-oss-120b, openai/gpt-oss-20b,
+// llama-3.1-8b-instant] (xóa hẳn gemma2-9b-it và qwen/qwen3-32b). Hết
+// chuỗi ưu tiên — kể cả sau nhịp nghỉ 400ms thử lại khi lỗi cuối 503
+// (#126) — mà vẫn thất bại và không phải 401 khóa sai, handler tự gọi
+// GET /openai/v1/models, lọc bỏ model không sinh văn bản chat
+// (whisper/orpheus/tts/guard/safeguard/moderation/vision) cùng các
+// model đã thử, rồi thử tối đa 2 model khả dụng đầu tiên. Mọi quy tắc
+// #126 giữ nguyên: cắt <think>, không fallback Gemini khi có groqKey,
+// 401 dừng ngay.
 // ============================================================
 
 const GEMINI_TIMEOUT_MS = 15000;
@@ -80,10 +93,17 @@ const MODE_TEXT_LIMITS = { synopsis: 8000, continue: 8000, polish: 8000, summari
 // hết danh sách mới tự dò thêm qua GET /v1beta/models (đã lọc loại trừ).
 const PREFERRED_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
 // Groq — nguồn chính từ #125 (không chặn khu vực Cloudflare như Gemini):
-// thử lần lượt 70B chất lượng -> Qwen3 dự phòng -> 8B instant siêu nhanh
-// khi model lớn quá tải. env.GROQ_MODEL (nếu đặt) được thử trước chuỗi.
+// thử lần lượt chuỗi GROQ_MODELS hiện hành (#127: đã bỏ hoàn toàn
+// gemma2-9b-it bị khai tử và qwen/qwen3-32b; env.GROQ_MODEL nếu đặt
+// được thử trước chuỗi). Hết chuỗi ưu tiên mới tự dò model sống qua
+// GET /openai/v1/models (#127).
 const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const GROQ_MODELS = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'qwen/qwen3-32b', 'gemma2-9b-it'];
+const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
+const GROQ_MODELS = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'];
+// (#127) model không sinh văn bản chat thông thường — lọc khỏi kết quả
+// tự dò; tối đa bấy nhiêu model tự dò được thử nối tiếp.
+const GROQ_DISCOVER_EXCLUDED = ['whisper', 'orpheus', 'tts', 'guard', 'safeguard', 'moderation', 'vision'];
+const GROQ_DISCOVER_MAX = 2;
 const GROQ_KEY_INVALID_ERROR = 'Khóa API Groq chưa hợp lệ, vui lòng kiểm tra lại GROQ_API_KEY trên Cloudflare.';
 const GROQ_RATE_LIMIT_ERROR = 'Trợ lý AI đang nhận nhiều yêu cầu, vui lòng thử lại sau vài giây.';
 const NO_PROVIDER_KEY_ERROR = 'Chưa cấu hình GROQ_API_KEY trên máy chủ Cloudflare.';
@@ -279,10 +299,51 @@ async function callGroq(model, apiKey, systemPrompt, userPrompt, generationConfi
   return {
     status: res.status,
     ok: res.ok,
+    model,
     text: cleanGroqText(data?.choices?.[0]?.message?.content || ''),
     errorMessage: String(data?.error?.message || ''),
     errorStatus: String(data?.error?.code || data?.error?.type || ''),
   };
+}
+
+// Tự dò model Groq đang hoạt động qua GET /openai/v1/models (#127):
+// khi mọi model trong chuỗi ưu tiên đều lỗi (kể cả 400 decommissioned /
+// 404 model đã biến mất), lấy danh sách model hiện có trên tài khoản
+// Groq, loại các model không sinh văn bản chat (whisper/tts/guard/
+// vision...) và các model đã thử, trả tối đa GROQ_DISCOVER_MAX model
+// khả dụng đầu tiên (giữ nguyên thứ tự Groq trả về) để thử nối tiếp.
+// Dò lỗi HTTP/mạng thì trả danh sách rỗng kèm reason — lỗi cuối vẫn bám
+// theo kết quả chuỗi ưu tiên; riêng AbortError (timeout tổng) rethrow.
+async function discoverGroqModels(apiKey, signal, excludeIds = new Set()) {
+  const found = [];
+  let reason = '';
+  try {
+    const res = await fetch(GROQ_MODELS_URL, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal,
+    });
+    let data = null;
+    try { data = await res.json(); } catch { /* thân phản hồi không phải JSON */ }
+    if (!res.ok) {
+      reason = String(data?.error?.message || `HTTP ${res.status}`);
+      return { models: found, reason };
+    }
+    const items = Array.isArray(data?.data) ? data.data : [];
+    for (const item of items) {
+      const id = String(item?.id || '').trim();
+      if (!id || excludeIds.has(id) || found.includes(id)) continue;
+      const lower = id.toLowerCase();
+      if (GROQ_DISCOVER_EXCLUDED.some((bad) => lower.includes(bad))) continue;
+      found.push(id);
+      if (found.length >= GROQ_DISCOVER_MAX) break;
+    }
+  } catch (e) {
+    if (e?.name === 'AbortError') throw e;
+    console.warn('[ai-assistant] Tự dò model Groq lỗi:', e);
+    reason = String(e?.message || e || '');
+  }
+  return { models: found, reason };
 }
 
 async function callGemini(model, apiKey, systemPrompt, userPrompt, generationConfig, signal, route = { baseUrl: DIRECT_GEMINI_BASE_URL, gatewayId: '' }) {
@@ -361,8 +422,9 @@ function upstreamErrorResponse(result, extra = {}) {
   );
 }
 
-// Lỗi Groq cuối cùng khi không có Gemini dự phòng (#125): 401 khóa sai /
-// 429 quá tải có câu riêng; còn lại kèm lý do rút gọn từ Groq nếu có.
+// Lỗi Groq cuối cùng khi đã có groqKey — không bao giờ rơi sang Gemini
+// (#126): 401 khóa sai / 429 quá tải / 5xx quá tải có câu riêng; còn
+// lại kèm lý do rút gọn từ Groq + tên model cuối cùng đã thử (#127).
 function groqFailureResponse(result) {
   if (!result) return friendlyError(502);
   if (result.status === 401) return failWith(GROQ_KEY_INVALID_ERROR, 401);
@@ -372,11 +434,12 @@ function groqFailureResponse(result) {
     return failWith(`Máy chủ AI Groq đang quá tải tạm thời (mã ${result.status}), bạn vui lòng bấm thử lại sau vài giây.`, 502);
   }
   const reason = shortGoogleReason(result.errorMessage);
+  const modelPart = result.model ? ` - model: ${result.model}` : '';
   if (result.status) {
     return failWith(
       reason
-        ? `Không thể kết nối máy chủ AI (mã ${result.status}: ${reason})`
-        : `Không thể kết nối máy chủ AI (mã ${result.status}), vui lòng thử lại sau.`,
+        ? `Không thể kết nối máy chủ AI (mã ${result.status}: ${reason})${modelPart}`
+        : `Không thể kết nối máy chủ AI (mã ${result.status}${modelPart}), vui lòng thử lại sau.`,
       502,
     );
   }
@@ -524,18 +587,21 @@ export async function onRequestPost(context) {
       maxOutputTokens: prompt.maxOutputTokens,
     };
 
-    // Ưu tiên 1 — Groq (#126): khi ĐÃ cấu hình groqKey chỉ chạy chuỗi
+    // Ưu tiên 1 — Groq (#126 + #127): khi ĐÃ cấu hình groqKey chỉ chạy
     // Groq, TUYỆT ĐỐI không rơi sang Gemini (sẽ dính lỗi chặn vùng của
-    // Google). Thử lần lượt chuỗi model; 401 khóa sai dừng chuỗi ngay,
-    // mọi lỗi tạm thời khác (429/500/502/503/504/400/404, mạng, 200
-    // rỗng) chuyển model tiếp theo. Toàn chuỗi thất bại với lỗi cuối
-    // 503 -> nghỉ ~400ms thử lại đúng 1 nhịp; vẫn lỗi -> báo lỗi Groq
-    // tiếng Việt theo mã (groqFailureResponse).
+    // Google). Thử chuỗi model ưu tiên; 401 khóa sai dừng ngay; mọi lỗi
+    // tạm thời khác (429/500/502/503/504/400/404, mạng, 200 rỗng)
+    // chuyển model tiếp theo. Toàn chuỗi lỗi cuối 503 -> nghỉ ~400ms
+    // thử lại đúng 1 nhịp (#126). Vẫn thất bại (và không phải 401) ->
+    // tự dò model sống qua GET /openai/v1/models (#127), thử tối đa 2
+    // model chưa thử đầu tiên. Hết cách -> báo lỗi Groq theo mã.
     if (groqKey) {
       const groqModels = [...new Set([cleanEnvText(env?.GROQ_MODEL || ''), ...GROQ_MODELS].filter(Boolean))];
-      const attemptGroqChain = async () => {
+      const triedGroqModels = new Set();
+      const attemptGroqModels = async (models) => {
         let last = null;
-        for (const model of groqModels) {
+        for (const model of models) {
+          triedGroqModels.add(model);
           let result = null;
           try {
             result = await callGroq(model, groqKey, prompt.system, userPrompt, generationConfig, controller.signal);
@@ -551,10 +617,21 @@ export async function onRequestPost(context) {
         return { result: null, last };
       };
 
-      let outcome = await attemptGroqChain();
+      let outcome = await attemptGroqModels(groqModels);
       if (!outcome.result && outcome.last?.status === 503) {
         await new Promise((resolve) => setTimeout(resolve, 400));
-        outcome = await attemptGroqChain();
+        outcome = await attemptGroqModels(groqModels);
+      }
+      if (!outcome.result && outcome.last?.status !== 401) {
+        const discovered = await discoverGroqModels(groqKey, controller.signal, triedGroqModels);
+        if (discovered.models.length) {
+          console.warn('[ai-assistant] Tự dò model Groq, thử:', discovered.models.join(', '));
+          const second = await attemptGroqModels(discovered.models);
+          if (second.result) {
+            return jsonResponse({ ok: true, mode, text: second.result.text }, 200);
+          }
+          if (second.last) outcome = second;
+        }
       }
       if (outcome.result) {
         return jsonResponse({ ok: true, mode, text: outcome.result.text }, 200);
