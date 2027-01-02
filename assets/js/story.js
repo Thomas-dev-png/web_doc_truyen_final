@@ -27,7 +27,7 @@ import {
   isFollowed, toggleFollow, isNominated, toggleNominated, getProgressFor,
   avatarHtml, formatUserIdentity, updateSeoMeta, seoDescriptionText,
   adminTierOf, identityBadgesHtml, glowNameClass, topAuthorStyle, equippedNameColorClass, commentSkinClass, commentSkinOverlayHtml,
-  topStoryBadgeHtml, topStoryRankOf,
+  topStoryRankOf, coverCornerBadgesHtml,
   todayVN, GIFT_PACKAGES, showToast, featuredBadgeHtml, sharePageLink,
 } from './utils.js';
 
@@ -162,15 +162,10 @@ function coverHtml(story) {
       <span class="text-6xl font-serif font-bold opacity-70">${initial}</span>
       ${svgIcon('book', 'h-10 w-10 opacity-50')}
     </div>`;
-  // Huy hiệu góc trên-trái ảnh bìa (#73 + #85): TOP 1-3 theo lượt xem đứng
-  // đầu cột huy hiệu, TRUYỆN CHAT xếp ngay bên dưới — hiện cả với fallback.
-  const chatBadge = story.story_type === 'chat'
-    ? `<span class="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-[#251300] shadow-md">${svgIcon('message', 'h-3.5 w-3.5')} Truyện Chat</span>`
-    : '';
-  const topBadge = topStoryBadgeHtml(storyTopRank);
-  const featuredBadge = featuredBadgeHtml(story); // ĐỀ CỬ 24h bằng Linh Thạch (#90)
-  const badgesHtml = (topBadge || featuredBadge || chatBadge)
-    ? `<div class="absolute left-2 top-2 z-10 flex flex-col items-start gap-1">${topBadge}${featuredBadge}${chatBadge}</div>` : '';
+  // Nhãn góc bìa (#121): trên-trái TOP (nếu có hạng), dưới-trái CHAT —
+  // micro-badge siêu gọn, không che artwork. Huy hiệu ĐỀ CỬ (#90) nằm ở
+  // hàng chip thông tin bên phải; nhãn Chat đầy đủ chữ cũng ở đó.
+  const badgesHtml = coverCornerBadgesHtml({ rank: storyTopRank, isChat: story.story_type === 'chat' });
   if (!story.cover_url) return `${fallback}${badgesHtml}`;
   // Fallback TRƯỚC, ảnh SAU, cả hai absolute inset-0: ảnh luôn vẽ đè lên
   // placeholder (ảnh lỗi -> onerror ẩn ảnh để lộ fallback).
@@ -223,6 +218,7 @@ function renderStory(story, chapters) {
   const tags = [
     progressTag(story.progress_status),
     story.story_type === 'chat' ? `<span class="inline-flex items-center gap-1.5 rounded-full bg-[#b85c48]/10 px-3 py-1 text-xs font-semibold text-[#b85c48] dark:bg-[#b85c48]/15 dark:text-[#e08a73]">${svgIcon('message', 'h-3 w-3')} Chat</span>` : '',
+    featuredBadgeHtml(story),
     story.genre ? `<span class="inline-flex items-center gap-1.5 rounded-full border border-stone-300 px-3 py-1 text-xs font-medium text-stone-600 dark:border-white/10 dark:text-stone-300">${svgIcon('tag', 'h-3 w-3')} ${escapeHtml(story.genre)}</span>` : '',
     ...userTags.map((t) => `<a href="index.html?tag=${encodeURIComponent(t)}" class="inline-flex items-center gap-1 rounded-full border border-[#f59e0b]/40 px-2.5 py-1 text-xs font-medium text-amber-600 transition hover:bg-[#f59e0b]/10 dark:text-amber-400" title="Lọc truyện theo tag: ${escapeHtml(t)}">${svgIcon('tag', 'h-3 w-3')} ${escapeHtml(t)}</a>`),
     statusBadge,

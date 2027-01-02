@@ -23,7 +23,7 @@ import {
   validateCoverFile, COVER_TYPES, COVER_MAX_BYTES,
   adminBadgeHtml, glowNameClass, identityBadgesHtml, topAuthorBadgeHtml,
   readerLevelOf, levelBadgeHtml, questFlagGet, formatDate, storyUrl, profileBannerHtml, equippedBannerItem,
-  AUTHOR_GENRES, AUTHOR_SOURCE_META, authorSourceBadgeHtml,
+  AUTHOR_GENRES, AUTHOR_SOURCE_META, authorSourceBadgeHtml, coverCornerBadgesHtml,
 } from './utils.js';
 
 const els = {
@@ -777,6 +777,7 @@ function renderPublicProfile(profile, stories) {
         <span class="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">
           <span class="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-stone-100 to-stone-200 font-serif text-lg font-bold text-stone-400 dark:from-white/10 dark:to-white/5">${escapeHtml((s.title || 'T').trim().charAt(0).toUpperCase() || 'T')}</span>
           ${s.cover_url ? `<img src="${escapeHtml(s.cover_url)}" alt="" loading="lazy" decoding="async" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()" />` : ''}
+          ${coverCornerBadgesHtml({ isChat: s.story_type === 'chat' })}
         </span>
         <span class="min-w-0 flex-1">
           <span class="block truncate text-sm font-bold text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(s.title || 'Truyện')}</span>
