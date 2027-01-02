@@ -45,6 +45,16 @@ export async function fetchStories({ search = '', genre = '', progress = '', tag
   const from = (page - 1) * limit;
   const to = from + limit - 1;
 
+  // (#132) Lọc tag chuyển hẳn xuống tầng JS: supabase-js KHÔNG có
+  // phương thức over cho cột TEXT[] (gọi là văng lỗi runtime) — tuyệt đối
+  // không dùng lại. Server chỉ query theo điều kiện thường (genre,
+  // progress, story_type, search, sort); có tag chọn thì lấy cửa sổ
+  // rộng rồi lọc đủ mọi tag đã chọn ở client (storyMatchesAllTags).
+  const wantedTags = (Array.isArray(tags) && tags.length ? tags : (tag ? [tag] : []))
+    .map((t) => canonicalStoryTag(t))
+    .filter(Boolean);
+  const filterByTags = wantedTags.length > 0;
+
   const buildQuery = (cols, useType = true) => {
     let query = supabase.from('stories').select(cols, { count: 'exact' }).eq('status', 'published');
 
@@ -62,17 +72,8 @@ export async function fetchStories({ search = '', genre = '', progress = '', tag
     // Lọc theo định dạng truyện (#73): 'novel' (truyện chữ) / 'chat' (hội thoại)
     if (useType && story_type) query = query.eq('story_type', story_type === 'chat' ? 'chat' : 'novel');
 
-    // Lọc theo tag (TEXT[]): PostgREST over.
-    // - tags[] (#131): tiền lọc bằng ov (khớp BẤT KỲ tag nào trong danh
-    //   sách gồm cả dạng thường để phủ tag cũ) rồi client lọc AND toàn bộ.
-    // - tag đơn: giữ nguyên eq. như trước cho các nơi gọi cũ (khối sự kiện).
-    const overFilter = buildTagsOverFilter(tags);
-    if (overFilter) {
-      query = query.over('tags', overFilter);
-    } else if (tag) {
-      const safeTag = String(tag).trim().replace(/[%_\\]/g, '');
-      if (safeTag) query = query.over('tags', `eq.${safeTag}`);
-    }
+    // (#132) Tag KHÔNG lọc ở server nữa (xem wantedTags ở đầu hàm) —
+    // buildQuery chỉ còn các điều kiện thường kể trên.
 
     // Sắp xếp server-side: Mới cập nhật / Lượt xem cao nhất / Nhiều chương nhất
     let ordered = query;
@@ -86,6 +87,10 @@ export async function fetchStories({ search = '', genre = '', progress = '', tag
       ordered = query.order('title', { ascending: true });
     }
 
+    // (#132) Lọc tag ở tầng JS: lấy cửa sổ rộng tối đa 1000 dòng (trần
+    // mặc định của PostgREST) rồi lọc đủ tag + cắt trang ở client bên
+    // dưới; không chọn tag nào thì phân trang/limit server như cũ.
+    if (filterByTags) return ordered.range(0, 999);
     return all ? ordered.limit(limit) : ordered.range(from, to);
   };
 
@@ -115,7 +120,18 @@ export async function fetchStories({ search = '', genre = '', progress = '', tag
     }
   }
 
-  return { stories: data ?? [], count: count ?? 0, error };
+  let stories = data ?? [];
+  let total = count ?? 0;
+  if (filterByTags && !error) {
+    // (#132) Lọc ở tầng JS bằng tên tag chuẩn: phủ cả dữ liệu cũ chưa
+    // chuẩn hóa lẫn biến thể đồng nghĩa (đam mỹ -> Yaoi, bách hợp -> Yuri).
+    const wants = wantedTags.map((t) => t.toLowerCase());
+    stories = stories.filter((st) => storyMatchesAllTags(st.tags, wants));
+    total = stories.length; // tổng truyện theo danh sách ĐÃ lọc tag
+    stories = all ? stories.slice(0, limit) : stories.slice(from, to + 1); // +1: range() server bao hàm cả hai đầu, slice() thì không
+  }
+
+  return { stories, count: total, error };
 }
 
 // Điểm trung bình + tổng lượt đánh giá từng truyện từ bảng story_ratings
@@ -405,24 +421,14 @@ function normalizeTags(tags) {
   return normalizeStoryTags(tags);
 }
 
-// Dựng chuỗi tiền lọc PostgREST `ov.{...}` cho danh sách tag (#131):
-// mỗi tag chuẩn kèm cả dạng chữ thường để phủ dữ liệu cũ chưa chuẩn
-// hóa; phần tử có khoảng trắng được đặt trong ngoặc kép theo cú pháp
-// mảng của PostgREST. Trả null khi không còn tag hợp lệ.
-function buildTagsOverFilter(tags) {
-  if (!Array.isArray(tags) || !tags.length) return null;
-  const values = [];
-  const seen = new Set();
-  for (const raw of tags) {
-    const canonical = canonicalStoryTag(raw).replace(/["\\%_]/g, '').trim();
-    if (!canonical) continue;
-    for (const v of [canonical, canonical.toLowerCase()]) {
-      if (seen.has(v)) continue;
-      seen.add(v);
-      values.push(/\s/.test(v) ? `"${v}"` : v);
-    }
-  }
-  return values.length ? `ov.{${values.join(',')}}` : null;
+// (#132) Truyện có chứa ĐỦ mọi tag đang chọn không: chuẩn hóa tags của
+// truyện về tên chuẩn rồi so khớp không phân biệt hoa/thường (đam mỹ
+// == Yaoi, bách hợp == Yuri, yuri == Yuri...). wantedLower do
+// fetchStories truyền vào đã là tên chuẩn chữ thường.
+function storyMatchesAllTags(storyTags, wantedLower) {
+  if (!wantedLower?.length) return true;
+  const owned = new Set(normalizeStoryTags(storyTags).map((t) => t.toLowerCase()));
+  return wantedLower.every((w) => owned.has(w));
 }
 
 function normalizeProgress(v) {
