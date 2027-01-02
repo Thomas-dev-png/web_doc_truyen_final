@@ -54,8 +54,11 @@ const ICON_MENU = svgIcon('menu', 'h-5 w-5');
 const ICON_BELL = svgIcon('bell', 'h-4 w-4');
 const ICON_CLOSE = svgIcon('x', 'h-5 w-5');
 
-// Menu lọc nhanh (khớp danh sách thể loại trong utils.js GENRES)
-const HEADER_GENRES = ['Tiên hiệp', 'Đô thị', 'Ngôn tình', 'Huyền huyễn', 'Tự sáng tác'];
+// (#134) Đủ 7 thể loại chuẩn (khớp GENRES trong utils.js) cho Popover
+// "Khám phá" + Mobile Menu; trước đây thiếu Kiếm hiệp & Khác.
+const HEADER_GENRES = ['Tiên hiệp', 'Đô thị', 'Ngôn tình', 'Huyền huyễn', 'Kiếm hiệp', 'Tự sáng tác', 'Khác'];
+// (#134) 6 tag chuẩn lối tắt trong Popover "Khám phá"
+const HEADER_DISCOVER_TAGS = ['Yuri', 'Yaoi', 'Yandere', 'Hệ thống', 'Trọng sinh', 'Xuyên không'];
 
 // ============================================================
 // ONLINE — Supabase Realtime Presence (channel 'online-users')
@@ -142,70 +145,107 @@ async function trackPresence() {
 
 function navItemsHtml(activeGenre) {
   const item = (href, label, active) =>
-    `<a href="${href}" class="whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition ${active
+    `<a href="${href}" class="flex min-h-11 items-center whitespace-nowrap rounded-xl px-3 text-sm transition ${active
       ? 'bg-[#b85c48]/10 font-semibold text-[#b85c48]'
       : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">${label}</a>`;
+  const label = (text) =>
+    `<p class="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-stone-400 dark:text-stone-500">${text}</p>`;
 
   const onIndex = location.pathname.endsWith('index.html') || location.pathname === '/' || location.pathname.endsWith('/');
-  const items = [item('index.html', 'Trang chủ', onIndex && !activeGenre)];
+  const curGenre = activeGenre ?? (new URLSearchParams(location.search).get('genre') || '');
+  const items = [item('index.html', 'Trang chủ', onIndex && !curGenre)];
   items.push(item('index.html#tu-sach', 'Tủ sách', false));
+  // (#134) Thể loại đủ 8 mục (Tất cả + 7 thể loại chuẩn), cuộn tới Kho Truyện
+  items.push(label('Thể loại'));
+  items.push(item('index.html#danh-sach-truyen', 'Tất cả thể loại', false));
   for (const g of HEADER_GENRES) {
-    items.push(item(`index.html?genre=${encodeURIComponent(g)}`, g, onIndex && activeGenre === g));
+    items.push(item(`index.html?genre=${encodeURIComponent(g)}#danh-sach-truyen`, g, onIndex && curGenre === g));
   }
-  // Tàng Bảo Các (#92, trang riêng #94): ngay sau Tự sáng tác, trỏ thẳng
-  // shop.html; active khi đang đứng ở chính trang cửa hàng.
+  // (#134) Nhóm Khám phá: định dạng + Đề cử 24h + mở Bảng Tag 23 tag
+  items.push(label('Khám phá'));
+  items.push(item('index.html?format=novel#danh-sach-truyen', 'Truyện chữ', false));
+  items.push(item('index.html?format=chat#danh-sach-truyen', 'Truyện Chat', false));
+  items.push(item('index.html#leaderboard', 'Đề cử 24h', false));
+  items.push(item('index.html?tagpanel=1#danh-sach-truyen', 'Xem tất cả 23 tag', false));
+  // Tàng Bảo Các (#92, trang riêng #94): trỏ thẳng shop.html
   const onSpiritShop = location.pathname.endsWith('shop.html');
   items.push(item('shop.html', `<span class="inline-flex items-center gap-1.5">${svgIcon('gem', 'h-3.5 w-3.5 text-[#f59e0b]')}Tàng Bảo Các</span>`, onSpiritShop));
   return items.join('');
 }
-
-// Menu Desktop (>=768px): tinh gọn — Trang chủ, Tủ sách, dropdown
-// Thể loại ▾ (danh sách thể loại thả xuống), Tự sáng tác, Tàng Bảo Các (#92).
+// Menu Desktop (>=768px): Trang chủ, Tủ sách, Popover "Khám phá" (#134:
+// mega-menu 2 cột — đủ 8 thể loại + định dạng/Đề cử 24h/tag nổi bật, thay
+// dropdown Thể loại 4 mục cũ bị cắt cụt và trùng với bộ lọc Kho Truyện),
+// Tàng Bảo Các (#92). "Tự sáng tác" nằm trong cột Thể loại của popover.
 function desktopNavHtml(activeGenre) {
-  const item = (href, label, active) =>
+  const pill = (href, label, active) =>
     `<a href="${href}" class="whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition ${active
       ? 'bg-[#b85c48]/10 font-semibold text-[#b85c48]'
       : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">${label}</a>`;
 
   const onIndex = location.pathname.endsWith('index.html') || location.pathname === '/' || location.pathname.endsWith('/');
-  const genres = HEADER_GENRES.filter((g) => g !== 'Tự sáng tác');
-  const genreItems = genres
-    .map((g) => item(`index.html?genre=${encodeURIComponent(g)}`, g, onIndex && activeGenre === g))
-    .join('');
-
-  const genreActive = onIndex && HEADER_GENRES.includes(activeGenre);
-  // Đang ở trang Tàng Bảo Các riêng (#94) -> nổi bật mục này trên Header
   const onSpiritShop = location.pathname.endsWith('shop.html');
+  const discoverActive = onIndex && HEADER_GENRES.includes(activeGenre);
+
+  const menuLink = (href, label, active, icon = '') =>
+    `<a href="${href}" role="menuitem" class="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm transition ${active
+      ? 'bg-[#b85c48]/10 font-semibold text-[#b85c48]'
+      : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">${icon}<span class="min-w-0 flex-1 truncate">${label}</span></a>`;
+  const headCls = 'flex items-center gap-1.5 px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-stone-400 dark:text-stone-500';
+
+  const genreLinks = [
+    menuLink('index.html#danh-sach-truyen', 'Tất cả thể loại', onIndex && !activeGenre, svgIcon('layers', 'h-4 w-4 shrink-0')),
+    ...HEADER_GENRES.map((g) =>
+      menuLink(`index.html?genre=${encodeURIComponent(g)}#danh-sach-truyen`, g, onIndex && activeGenre === g)),
+  ].join('');
+
+  const discoverLinks = [
+    menuLink('index.html?format=novel#danh-sach-truyen', 'Truyện chữ', false, svgIcon('book', 'h-4 w-4 shrink-0')),
+    menuLink('index.html?format=chat#danh-sach-truyen', 'Truyện Chat', false, svgIcon('message', 'h-4 w-4 shrink-0')),
+    menuLink('index.html#leaderboard', 'Đề cử 24h', false, svgIcon('clock', 'h-4 w-4 shrink-0')),
+  ].join('');
+
+  const tagChips = HEADER_DISCOVER_TAGS.map((t) =>
+    `<a href="index.html?tag=${encodeURIComponent(t)}#danh-sach-truyen" role="menuitem" class="inline-flex min-h-11 items-center rounded-full border border-stone-300 px-3 text-xs font-medium text-stone-600 transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:text-stone-300">${escapeHtml(t)}</a>`
+  ).join('');
 
   return `
-    <a href="index.html" class="whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition ${onIndex && !activeGenre
-      ? 'bg-[#b85c48]/10 font-semibold text-[#b85c48]'
-      : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">Trang chủ</a>
-    <a href="index.html#tu-sach" class="whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5">Tủ sách</a>
+    ${pill('index.html', 'Trang chủ', onIndex && !activeGenre)}
+    ${pill('index.html#tu-sach', 'Tủ sách', false)}
     <div class="relative">
-      <button type="button" id="genre-dropdown-toggle" aria-label="Chọn thể loại" aria-expanded="false" aria-controls="genre-dropdown"
-              class="whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition ${genreActive
+      <button type="button" id="discover-dropdown-toggle" aria-label="Khám phá thể loại, định dạng và tag nổi bật" aria-expanded="false" aria-controls="discover-dropdown"
+              class="inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition ${discoverActive
                 ? 'bg-[#b85c48]/10 font-semibold text-[#b85c48]'
                 : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">
-        Thể loại
-        <span class="inline-flex h-3.5 w-3.5">${ICON_CHEVRON_DOWN}</span>
+        Khám phá
+        <span id="discover-chevron" class="inline-flex h-3.5 w-3.5 transition-transform">${ICON_CHEVRON_DOWN}</span>
       </button>
-      <div id="genre-dropdown" role="menu"
-           class="absolute left-0 top-full z-50 mt-1.5 w-52 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-2xl transition-all duration-200
-                  dark:border-white/10 dark:bg-[#161616] hidden">
-        <nav class="flex flex-col gap-0.5">${genreItems}</nav>
+      <div id="discover-dropdown" role="menu" aria-label="Khám phá"
+           class="absolute left-1/2 top-full z-50 mt-2 hidden max-h-[min(85vh,34rem)] w-[min(36rem,calc(100vw-2rem))] -translate-x-1/2 overflow-y-auto rounded-2xl border border-stone-200 bg-white p-4 shadow-2xl dark:border-white/10 dark:bg-[#161616]">
+        <div class="grid gap-5 sm:grid-cols-2">
+          <div>
+            <p class="${headCls}">${svgIcon('layers', 'h-3.5 w-3.5')} Thể loại</p>
+            <nav class="flex flex-col gap-0.5">${genreLinks}</nav>
+          </div>
+          <div>
+            <p class="${headCls}">${svgIcon('sparkles', 'h-3.5 w-3.5')} Định dạng &amp; Nổi bật</p>
+            <nav class="flex flex-col gap-0.5">${discoverLinks}</nav>
+            <p class="${headCls} mt-3">${svgIcon('tag', 'h-3.5 w-3.5')} Tag nổi bật</p>
+            <div class="flex flex-wrap gap-1.5 px-1">${tagChips}</div>
+          </div>
+        </div>
+        <div class="mt-4 border-t border-stone-100 pt-3 dark:border-white/10">
+          <a href="index.html?tagpanel=1#danh-sach-truyen" role="menuitem"
+             class="flex min-h-11 items-center justify-center gap-2 rounded-xl text-sm font-semibold text-[#b85c48] transition hover:bg-[#b85c48]/10">
+            ${svgIcon('tag', 'h-4 w-4')} Xem tất cả 23 tag
+          </a>
+        </div>
       </div>
     </div>
-    <a href="index.html?genre=${encodeURIComponent('Tự sáng tác')}"
-       class="whitespace-nowrap rounded-full px-3 py-1.5 text-sm transition ${onIndex && activeGenre === 'Tự sáng tác'
-        ? 'bg-[#b85c48]/10 font-semibold text-[#b85c48]'
-        : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">Tự sáng tác</a>
     <a href="shop.html"${onSpiritShop ? ' aria-current="page"' : ''}
        class="inline-flex whitespace-nowrap items-center gap-1.5 rounded-full px-3 py-1.5 text-sm transition ${onSpiritShop
         ? 'bg-[#b85c48]/10 font-semibold text-[#b85c48]'
         : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-white/5'}">${svgIcon('gem', 'h-3.5 w-3.5 text-[#f59e0b]')}Tàng Bảo Các</a>`;
 }
-
 // ============================================================
 // LỊCH SỬ TRUY CẬP — ghi nhận tự động mỗi khi mở trang
 // - session_id ngẫu nhiên theo phiên (sessionStorage, giữ ổn định trong 1 phiên)
@@ -1183,8 +1223,8 @@ export async function mountHeader(opts = {}) {
 
   // Thanh tìm kiếm Popover Desktop (thả xuống ngay dưới header)
   wireSearchPopover(onSearch);
-  // Dropdown Thể loại Desktop
-  wireGenreDropdown();
+  // Popover "Khám phá" Desktop (#134)
+  wireDiscoverDropdown();
 
   // Chuông thông báo — bind + render theo trạng thái đăng nhập
   wireNotifPopover();
@@ -1313,18 +1353,24 @@ function wireSearchPopover(onSearch) {
   });
 }
 
-// Dropdown Thể loại Desktop — click toggle mở/đóng, click ngoài/ESC đóng
-function wireGenreDropdown() {
-  const toggle = document.getElementById('genre-dropdown-toggle');
-  const panel = document.getElementById('genre-dropdown');
+// Popover "Khám phá" Desktop (#134) — click toggle mở/đóng, click ngoài/
+// ESC đóng, chọn mục xong tự đóng (kể cả link cùng trang #danh-sach-truyen).
+function wireDiscoverDropdown() {
+  const toggle = document.getElementById('discover-dropdown-toggle');
+  const panel = document.getElementById('discover-dropdown');
   if (!toggle || !panel) return;
+  const chevron = document.getElementById('discover-chevron');
   const setOpen = (open) => {
     panel.classList.toggle('hidden', !open);
     toggle.setAttribute('aria-expanded', String(open));
+    chevron?.classList.toggle('rotate-180', open);
   };
   toggle.addEventListener('click', (e) => {
     e.stopPropagation();
     setOpen(panel.classList.contains('hidden'));
+  });
+  panel.addEventListener('click', (e) => {
+    if (e.target.closest('a')) setOpen(false);
   });
   document.addEventListener('click', (e) => {
     if (panel.classList.contains('hidden')) return;
@@ -1335,7 +1381,6 @@ function wireGenreDropdown() {
     if (e.key === 'Escape' && !panel.classList.contains('hidden')) setOpen(false);
   });
 }
-
 async function renderAuthInto(container) {
   if (!container) return;
 
@@ -1423,7 +1468,7 @@ export function renderMobileMenu() {
         <a href="login.html?tab=register" class="rounded-lg bg-[#b85c48] px-4 py-2.5 text-center text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">Đăng ký</a>
       </div>
       ${searchFormHtml()}
-      <nav class="mt-3 flex flex-col gap-0.5">${navItemsHtml('')}</nav>
+      <nav class="mt-3 flex flex-col gap-0.5">${navItemsHtml()}</nav>
     `;
     bindMobileSearch(body, window._headerOnSearch);
     return;
@@ -1458,7 +1503,7 @@ export function renderMobileMenu() {
       ${notifUnread > 0 ? `<span class="ml-auto inline-flex min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-4 text-white">${notifUnread > 99 ? '99+' : notifUnread}</span>` : ''}
     </button>
     ${searchFormHtml()}
-    <nav class="mt-3 flex flex-col gap-0.5">${navItemsHtml('')}</nav>
+    <nav class="mt-3 flex flex-col gap-0.5">${navItemsHtml()}</nav>
     <button type="button" id="mobile-logout-btn" class="mt-3 w-full rounded-lg border border-stone-200 px-4 py-2.5 text-sm font-medium text-red-600 transition hover:bg-red-50 dark:border-white/10 dark:hover:bg-red-950">${svgIcon('logout', 'h-4 w-4')} Đăng xuất</button>
   `;
   document.getElementById('mobile-notif-bell')?.addEventListener('click', () => {

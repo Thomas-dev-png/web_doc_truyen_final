@@ -1309,6 +1309,7 @@ async function init() {
   if (['updated', 'views', 'rating', 'chapters'].includes(urlSort)) state.sort = urlSort;
   loadTagFromUrl();
   renderTagQuickFilter(); // (#131) hiện hàng Tag nổi bật ngay khi vào trang
+  if (urlParams.get('tagpanel') === '1') setTagPanelOpen(true); // (#134) Popover header mở sẵn Bảng Tag
 
   // Header (có ô tìm kiếm) + footer dùng chung
   await mountHeader({
