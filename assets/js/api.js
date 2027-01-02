@@ -340,22 +340,28 @@ export async function fetchFirstChapters(storyIds) {
 // ============================================================
 // Luôn select tường minh author_id (quyết định #61): trang chi tiết cần
 // author_id để gửi thông báo cho tác giả khi có bình luận / đánh giá sao.
-// Nếu DB thiếu cột mở rộng (tags/created_at/updated_at) thì fallback '*
-// (vẫn bao gồm author_id của bảng stories).
+// #118: bảng stories KHÔNG có cột updated_at (schema gốc trong quytrinh.md
+// chỉ có created_at) — từng để cột này trong select khiến PostgREST trả
+// 400 ở mọi lượt tải truyện (Console read.html/story.html bẩn lỗi 400)
+// trước khi fallback '*' chạy. Nay select đúng cột schema gốc + các cột
+// migration đã có trong sql/; DB chưa chạy spirit_shop.sql (thiếu
+// featured_until) thì thử bản thu hẹp, cuối cùng mới '*'.
 const STORY_DETAIL_COLS =
-  'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags, story_type, created_at, updated_at, featured_until';
+  'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags, story_type, created_at, featured_until';
+const STORY_DETAIL_COLS_BASE =
+  'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags, story_type, created_at';
 
 export async function fetchStoryById(id) {
   try {
-    let { data, error } = await withTimeout(
-      supabase.from('stories').select(STORY_DETAIL_COLS).eq('id', id).maybeSingle(),
-      'Tải thông tin truyện',
-    );
-    if (error) {
+    const tries = [STORY_DETAIL_COLS, STORY_DETAIL_COLS_BASE, '*'];
+    let data = null;
+    let error = null;
+    for (const cols of tries) {
       ({ data, error } = await withTimeout(
-        supabase.from('stories').select('*').eq('id', id).maybeSingle(),
+        supabase.from('stories').select(cols).eq('id', id).maybeSingle(),
         'Tải thông tin truyện',
       ));
+      if (!error) break;
     }
     return { story: data, error };
   } catch (e) {
