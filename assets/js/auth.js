@@ -15,7 +15,9 @@ import { supabase } from './config.js';
 // displayName (tùy chọn): lưu vào user metadata; profile column display_name
 // được update riêng qua updateProfile sau khi đăng ký thành công.
 export async function signUp(email, password, displayName) {
-  const payload = { email, password };
+  // #123: tự trim email ngay tại tầng auth — khoảng trắng vô tình dính
+  // từ bàn phím mobile/autofill không còn làm hỏng đăng ký/đăng nhập.
+  const payload = { email: String(email || '').trim(), password };
   if (displayName) payload.data = { display_name: displayName };
   const { data, error } = await supabase.auth.signUp(payload);
   return { data, error };
@@ -23,7 +25,26 @@ export async function signUp(email, password, displayName) {
 
 // --- Đăng nhập -----------------------------------------------------------
 export async function signIn(email, password) {
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  const cleanEmail = String(email || '').trim();
+  const { data, error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+  return { data, error };
+}
+
+// --- Quên mật khẩu (#123) --------------------------------------------------
+// Gửi email khôi phục: link trong email đưa người dùng về login.html kèm
+// phiên khôi phục (detectSessionInUrl trong config.js) + hash type=recovery;
+// trang login lắng nghe PASSWORD_RECOVERY để mở form đặt mật khẩu mới.
+export async function requestPasswordReset(email) {
+  const cleanEmail = String(email || '').trim();
+  const { data, error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+    redirectTo: `${window.location.origin}/login.html`,
+  });
+  return { data, error };
+}
+
+// Đặt mật khẩu mới cho phiên hiện tại (phiên khôi phục từ email).
+export async function updatePassword(newPassword) {
+  const { data, error } = await supabase.auth.updateUser({ password: newPassword });
   return { data, error };
 }
 
@@ -59,10 +80,22 @@ export function onAuthStateChange(callback) {
   return supabase.auth.onAuthStateChange((_event, session) => callback(session));
 }
 
+// Như trên nhưng truyền cả event — dùng cho luồng khôi phục mật khẩu
+// (event === 'PASSWORD_RECOVERY') ở trang login (#123).
+export function onAuthEvent(callback) {
+  return supabase.auth.onAuthStateChange((event, session) => callback(event, session));
+}
+
 // --- Dịch lỗi Auth sang tiếng Việt --------------------------------------
 const VI_AUTH_ERRORS = {
-  'Invalid login credentials': 'Email hoặc mật khẩu không đúng.',
-  'Invalid email or password': 'Email hoặc mật khẩu không đúng.',
+  // #123: lỗi đăng nhập sai thường do dính dấu cách/chữ hoa/bộ gõ — hướng
+  // dẫn bật biểu tượng con mắt kiểm tra lại thay vì báo khô khan.
+  'Invalid login credentials':
+    'Email hoặc mật khẩu chưa chính xác. Hãy bật biểu tượng con mắt để kiểm tra lại chữ hoa/thường và bộ gõ tiếng Việt.',
+  'Invalid email or password':
+    'Email hoặc mật khẩu chưa chính xác. Hãy bật biểu tượng con mắt để kiểm tra lại chữ hoa/thường và bộ gõ tiếng Việt.',
+  'Rate limit exceeded':
+    'Bạn đã gửi quá nhiều yêu cầu trong thời gian ngắn. Vui lòng đợi vài phút rồi thử lại.',
   'Email not confirmed': 'Email chưa được xác nhận. Vui lòng kiểm tra hộp thư.',
   'User already registered': 'Email này đã được đăng ký. Vui lòng đăng nhập.',
   'Password should be at least 6 characters': 'Mật khẩu cần ít nhất 6 ký tự.',
