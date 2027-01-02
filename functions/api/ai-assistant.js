@@ -4,7 +4,8 @@
 //
 // Proxy bảo mật tới Google Gemini API: khóa GEMINI_API_KEY chỉ đọc từ
 // biến môi trường phía server (context.env), tuyệt đối không lộ ra
-// client — gửi lên Google qua header x-goog-api-key, không nằm trong URL.
+// client — gửi tới Gemini qua header x-goog-api-key (và ?key= khi qua
+// Cloudflare AI Gateway theo chuẩn tương thích của Cloudflare, #119).
 //
 // Bốn chế độ (mode): 'synopsis' | 'continue' | 'polish' | 'summarize'.
 // Mọi lỗi (thiếu khóa, quá tải 429, timeout, JSON hỏng...) đều trả JSON
@@ -41,6 +42,16 @@
 // nguyên nhân (khóa sai/chưa bật API) kèm tên model cuối cùng đã thử,
 // thay vì lỗi 404 chung chung. Tự dò theo tối đa 3 trang, ưu tiên
 // flash mới nhất: 2.5-flash -> 2.0-flash -> flash-latest -> 1.5-flash.
+//
+// Decision #119 (định tuyến qua Cloudflare AI Gateway): Google từ chối
+// lời gọi thẳng từ Cloudflare Pages bằng "User location is not
+// supported for the API use" — khi đã cấu hình GEMINI_GATEWAY_URL trên
+// dashboard, mọi lời gọi (cả generateContent lẫn tự dò /models) đi qua
+// endpoint account-scoped của AI Gateway (chuẩn hóa về đuôi
+// /google-ai-studio/v1beta cho cả dạng api.cloudflare.com/.../ai/run
+// lẫn gateway.ai.cloudflare.com/v1/...), kèm header cf-aig-gateway-id
+// (GEMINI_GATEWAY_ID, mặc định 'taivancac-ai') và khóa qua cả ?key= lẫn
+// x-goog-api-key; chưa cấu hình gateway thì fallback gọi thẳng Google.
 // ============================================================
 
 const GEMINI_TIMEOUT_MS = 15000;
@@ -142,16 +153,79 @@ function isApiKeyInvalidText(text) {
   return /API_KEY_INVALID|API key not valid/i.test(String(text || ''));
 }
 
-async function callGemini(model, apiKey, systemPrompt, userPrompt, generationConfig, signal) {
+// Định tuyến Gemini qua Cloudflare AI Gateway (#119): Google từ chối
+// các request xuất phát từ hạ tầng Cloudflare Pages ("User location is
+// not supported for the API use") — khi dự án đã cấu hình
+// GEMINI_GATEWAY_URL, mọi lời gọi Gemini đi qua endpoint account-scoped
+// của Gateway kèm header cf-aig-gateway-id; chưa cấu hình thì fallback
+// gọi thẳng Google như cũ, tuyệt đối không đổi shape response.
+const DIRECT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
+const DEFAULT_GATEWAY_ID = 'taivancac-ai';
+
+// Làm sạch biến môi trường do người dùng dán trên dashboard Cloudflare
+// (khoảng trắng / dấu ngoặc thừa / dấu gạch chéo cuối URL) — cùng phép
+// làm sạch đã áp cho GEMINI_API_KEY từ #117.
+function cleanEnvText(value, { stripTrailingSlashes = false } = {}) {
+  let cleaned = String(value || '').trim().replace(/^["']+|["']+$/g, '').trim();
+  if (stripTrailingSlashes) cleaned = cleaned.replace(/\/+$/, '');
+  return cleaned;
+}
+
+// Chuẩn hóa URL gốc của AI Gateway về dạng kết thúc bằng
+// "/google-ai-studio/v1beta" để nối tiếp "/models/<model>:generateContent":
+// - api.cloudflare.com/client/v4/accounts/<id>/ai/run (hoặc .../ai):
+//   thay đuôi thành /ai/gateway/google-ai-studio/v1beta;
+// - gateway.ai.cloudflare.com/v1/<account>/<gateway>: nối đuôi còn thiếu;
+// - đã có sẵn /google-ai-studio (kèm hay chưa kèm /v1beta): giữ nguyên,
+//   chỉ bổ sung /v1beta nếu thiếu;
+// - định dạng account-scoped khác từ dashboard: giữ nguyên gốc đã cho.
+function resolveGatewayBaseUrl(gatewayUrl) {
+  const base = cleanEnvText(gatewayUrl, { stripTrailingSlashes: true });
+  if (!base) return DIRECT_GEMINI_BASE_URL;
+  const lower = base.toLowerCase();
+  if (lower.includes('api.cloudflare.com/client/v4/accounts/')) {
+    let root = base;
+    if (lower.endsWith('/ai/run')) root = base.slice(0, -'/ai/run'.length);
+    else if (lower.endsWith('/ai')) root = base.slice(0, -'/ai'.length);
+    const rootLower = root.toLowerCase();
+    if (rootLower.includes('/google-ai-studio')) {
+      return rootLower.endsWith('/v1beta') ? root : `${root}/v1beta`;
+    }
+    return `${root}/ai/gateway/google-ai-studio/v1beta`;
+  }
+  if (lower.includes('gateway.ai.cloudflare.com/v1/')) {
+    if (!lower.includes('/google-ai-studio')) return `${base}/google-ai-studio/v1beta`;
+    return lower.endsWith('/v1beta') ? base : `${base}/v1beta`;
+  }
+  return base;
+}
+
+// Route Gemini đầy đủ từ env: { baseUrl, gatewayId } — gatewayId chỉ gắn
+// khi thực sự gọi qua Gateway (mặc định 'taivancac-ai' nếu để trống).
+function resolveGatewayRoute(env) {
+  const baseUrl = resolveGatewayBaseUrl(env?.GEMINI_GATEWAY_URL || '');
+  const viaGateway = baseUrl !== DIRECT_GEMINI_BASE_URL;
+  const gatewayId = cleanEnvText(env?.GEMINI_GATEWAY_ID || '');
+  return { baseUrl, gatewayId: viaGateway ? (gatewayId || DEFAULT_GATEWAY_ID) : '' };
+}
+
+// Header cho mọi lời gọi Gemini: khóa qua x-goog-api-key (tương thích cả
+// đường gọi thẳng lẫn qua Gateway) + cf-aig-gateway-id khi qua Gateway.
+function geminiRequestHeaders(apiKey, gatewayId, extra = {}) {
+  return {
+    'x-goog-api-key': apiKey,
+    ...(gatewayId ? { 'cf-aig-gateway-id': gatewayId } : {}),
+    ...extra,
+  };
+}
+
+async function callGemini(model, apiKey, systemPrompt, userPrompt, generationConfig, signal, route = { baseUrl: DIRECT_GEMINI_BASE_URL, gatewayId: '' }) {
   const cleanModel = normalizeModelName(model);
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`,
+    `${route.baseUrl}/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(apiKey)}`,
     {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
+      headers: geminiRequestHeaders(apiKey, route.gatewayId, { 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
@@ -257,18 +331,19 @@ function modelVersionScore(name) {
   return Number(m[1]) * 1000 + (Number(m[2]) || 0) * 10;
 }
 
-async function discoverGeminiFlashModels(apiKey, signal) {
+async function discoverGeminiFlashModels(apiKey, signal, route = { baseUrl: DIRECT_GEMINI_BASE_URL, gatewayId: '' }) {
   const found = [];
   let errorReason = '';
   let errorStatus = '';
   let pageToken = '';
   try {
     for (let page = 0; page < 3; page += 1) {
-      const url = new URL('https://generativelanguage.googleapis.com/v1beta/models');
+      const url = new URL(`${route.baseUrl}/models`);
+      url.searchParams.set('key', apiKey);
       if (pageToken) url.searchParams.set('pageToken', pageToken);
       const res = await fetch(url.toString(), {
         method: 'GET',
-        headers: { 'x-goog-api-key': apiKey },
+        headers: geminiRequestHeaders(apiKey, route.gatewayId),
         signal,
       });
       let data = null;
@@ -354,6 +429,14 @@ export async function onRequestPost(context) {
       return friendlyError(503);
     }
 
+    // Định tuyến (#119): qua Cloudflare AI Gateway khi đã cấu hình
+    // GEMINI_GATEWAY_URL (vượt lỗi "vùng không được hỗ trợ" của Google),
+    // ngược lại fallback gọi thẳng generativelanguage.googleapis.com.
+    const route = resolveGatewayRoute(env);
+    if (route.gatewayId) {
+      console.warn('[ai-assistant] Gọi Gemini qua AI Gateway:', route.gatewayId, route.baseUrl);
+    }
+
     const userPrompt = prompt.buildUser({ title, genre, text, idea });
     const generationConfig = {
       temperature: prompt.temperature,
@@ -377,7 +460,7 @@ export async function onRequestPost(context) {
         if (!model || triedModels.has(model)) continue;
         triedModels.add(model);
         lastTriedModel = model;
-        const result = await callGemini(model, apiKey, prompt.system, userPrompt, generationConfig, controller.signal);
+        const result = await callGemini(model, apiKey, prompt.system, userPrompt, generationConfig, controller.signal, route);
         if (result.blockReason === 'SAFETY' || result.finishReason === 'SAFETY') {
           return geminiResultResponse(result, mode);
         }
@@ -395,7 +478,7 @@ export async function onRequestPost(context) {
     const firstPass = await attemptModels(preferredModels);
     if (firstPass) return firstPass;
 
-    const discovered = await discoverGeminiFlashModels(apiKey, controller.signal);
+    const discovered = await discoverGeminiFlashModels(apiKey, controller.signal, route);
     const secondPass = await attemptModels(discovered.models);
     if (secondPass) return secondPass;
 
