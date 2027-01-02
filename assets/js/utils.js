@@ -1418,6 +1418,70 @@ export function formatBytes(bytes) {
 export const GENRES = ['Tiên hiệp', 'Đô thị', 'Ngôn tình', 'Huyền huyễn', 'Kiếm hiệp', 'Tự sáng tác', 'Khác'];
 
 // ------------------------------------------------------------
+// Danh mục TAG CHUẨN phân nhóm dùng chung toàn trang (#131):
+// bộ chọn chip trong Phòng Sáng Tác, lọc nhanh ở trang chủ và
+// chuẩn hóa mọi tag nhập tự do về đúng tên chuẩn. Không emoji.
+// ------------------------------------------------------------
+export const CURATED_TAG_GROUPS = [
+  { name: 'Tình cảm & CP', tags: ['Yuri', 'Yaoi', 'Ngôn tình', 'Không CP', 'Harem', 'Thanh mai trúc mã'] },
+  { name: 'Nhân vật & Bàn tay vàng', tags: ['Yandere', 'Tsundere', 'Nữ cường', 'Phản diện', 'Hệ thống', 'Trọng sinh', 'Xuyên không', 'Tổng tài'] },
+  { name: 'Bối cảnh & Sắc thái', tags: ['Học đường', 'Cổ đại', 'Mạt thế', 'Linh dị', 'Ngọt sủng', 'Ngược', 'Hài hước', 'Tâm lý', 'Trinh thám'] },
+];
+export const CURATED_TAGS = CURATED_TAG_GROUPS.flatMap((g) => g.tags);
+// Tag nổi bật hiển thị trước ở hàng lọc nhanh trang chủ (#131); bấm
+// "Xem tất cả tag" sẽ mở rộng đủ danh mục chuẩn ở trên.
+export const FEATURED_TAGS = ['Yuri', 'Yaoi', 'Yandere', 'Hệ thống', 'Trọng sinh', 'Xuyên không', 'Học đường', 'Ngọt sủng', 'Ngược', 'Linh dị'];
+
+// Biến thể đồng nghĩa / viết thường / không dấu -> tên tag chuẩn
+const TAG_SYNONYMS = {
+  'bách hợp': 'Yuri', 'bach hop': 'Yuri', 'gl': 'Yuri', 'girl love': 'Yuri', 'girls love': 'Yuri',
+  'đam mỹ': 'Yaoi', 'dam my': 'Yaoi', 'bl': 'Yaoi', 'boy love': 'Yaoi', 'boys love': 'Yaoi',
+  'he thong': 'Hệ thống', 'system': 'Hệ thống',
+  'trong sinh': 'Trọng sinh', 'rebirth': 'Trọng sinh',
+  'xuyen khong': 'Xuyên không', 'transmigration': 'Xuyên không',
+  'khong cp': 'Không CP', 'ngon tinh': 'Ngôn tình', 'thanh mai truc ma': 'Thanh mai trúc mã',
+  'nu cuong': 'Nữ cường', 'phan dien': 'Phản diện', 'tong tai': 'Tổng tài',
+  'hoc duong': 'Học đường', 'co dai': 'Cổ đại', 'mat the': 'Mạt thế', 'linh di': 'Linh dị',
+  'ngot sung': 'Ngọt sủng', 'nguoc': 'Ngược', 'hai huoc': 'Hài hước',
+  'tam ly': 'Tâm lý', 'trinh tham': 'Trinh thám',
+};
+const TAG_CANONICAL_MAP = (() => {
+  const map = new Map();
+  for (const t of CURATED_TAGS) map.set(t.toLowerCase(), t);
+  for (const [k, v] of Object.entries(TAG_SYNONYMS)) map.set(k, v);
+  return map;
+})();
+
+// Chuẩn hóa 1 tag: trim + gộp khoảng trắng thừa, ánh xạ biến thể đồng
+// nghĩa/viết thường về tên chuẩn; tag tự do giữ nguyên chữ nhưng viết
+// hoa chữ cái đầu. Trả '' nếu rỗng (#131).
+export function canonicalStoryTag(tag) {
+  const cleaned = String(tag ?? '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return '';
+  return TAG_CANONICAL_MAP.get(cleaned.toLowerCase())
+    || cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+// Chuẩn hóa danh sách tag của 1 truyện (#131): nhận chuỗi (cách nhau dấu
+// phẩy) hoặc mảng, ánh xạ về tên chuẩn, loại trùng (không phân biệt
+// hoa/thường + đồng nghĩa cùng đích), giới hạn tối đa 6 tag/truyện.
+export function normalizeStoryTags(rawTags) {
+  const parts = Array.isArray(rawTags) ? rawTags : String(rawTags ?? '').split(/[,\uff0c]/);
+  const out = [];
+  const seen = new Set();
+  for (const part of parts) {
+    const canonical = canonicalStoryTag(part);
+    if (!canonical) continue;
+    const key = canonical.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(canonical);
+    if (out.length >= 6) break;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------
 // progress_status trong DB là enum tiếng Anh theo CHECK constraint
 // stories_progress_status_check: 'ongoing' | 'completed' | 'paused'.
 // UI luôn hiển thị tiếng Việt; dữ liệu legacy tiếng Việt cũng map được.

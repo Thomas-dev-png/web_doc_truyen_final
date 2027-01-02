@@ -27,7 +27,7 @@ import {
   updateUserAdminTier, fetchTopAuthorRanks, fetchProfilesByIds,
   claimDailyQuest, adminGrantSpiritStones, dispatchStonesChanged,
 } from './api.js';
-import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, storyUrl, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, splitDialogueParagraphs, renderContentHtml, parseChatContent, serializeChatContent, makeChatMessageId, getAuthorRank, adminTierOf, adminBadgeHtml, identityBadgesHtml, glowNameClass, todayVN, formatDate, authorSourceBadgeHtml } from './utils.js';
+import { escapeHtml, compressImage, formatBytes, validateCoverFile, formatViews, timeAgo, storyUrl, progressInfo, toProgressValue, svgIcon, normalizeUnicode, normalizeChapterText, splitDialogueParagraphs, renderContentHtml, parseChatContent, serializeChatContent, makeChatMessageId, getAuthorRank, adminTierOf, adminBadgeHtml, identityBadgesHtml, glowNameClass, todayVN, formatDate, authorSourceBadgeHtml, CURATED_TAG_GROUPS, CURATED_TAGS, normalizeStoryTags, canonicalStoryTag } from './utils.js';
 
 const els = {
   loading: document.getElementById('admin-loading'),
@@ -200,6 +200,8 @@ const els = {
   storyType: document.getElementById('story-type'),
   storyTags: document.getElementById('story-tags'),
   storyTagsChips: document.getElementById('story-tags-chips'),
+  storyTagGroups: document.getElementById('story-tag-groups'),
+  storyTagsCount: document.getElementById('story-tags-count'),
 
   // Trợ lý AI văn án (#114)
   storyAiBtn: document.getElementById('story-ai-synopsis-btn'),
@@ -1708,6 +1710,7 @@ export let storyTagsState = [];
 
 function renderStoryTagsChips() {
   const wrap = els.storyTagsChips;
+  if (els.storyTagsCount) els.storyTagsCount.textContent = `Đã chọn ${storyTagsState.length}/6 tag`;
   if (!wrap) return;
   if (!storyTagsState.length) { wrap.innerHTML = ''; return; }
   wrap.innerHTML = storyTagsState.map((t, i) => `
@@ -1719,12 +1722,45 @@ function renderStoryTagsChips() {
 }
 
 export function addStoryTag(raw) {
-  const t = String(raw ?? '').trim();
+  const t = canonicalStoryTag(raw); // (#131) ánh xạ đồng nghĩa/viết thường về tên chuẩn
   if (!t) return;
   if (storyTagsState.length >= 6) { toast('Tối đa 6 tag / truyện.'); return; }
-  if (storyTagsState.includes(t)) return;
+  if (storyTagsState.some((x) => canonicalStoryTag(x).toLowerCase() === t.toLowerCase())) return;
   storyTagsState.push(t);
   renderStoryTagsChips();
+}
+
+// (#131) Bộ chọn Tag Chuẩn theo 3 nhóm (CURATED_TAG_GROUPS trong utils):
+// chip sáng = đã chọn; bấm chọn/bỏ chọn đồng bộ storyTagsState + chips +
+// bộ đếm. Datalist gợi ý tag chuẩn cho ô nhập tùy chỉnh cũng nạp tại đây.
+function renderStoryTagPicker() {
+  const wrap = els.storyTagGroups;
+  if (!wrap) return;
+  const selected = new Set(storyTagsState.map((t) => canonicalStoryTag(t).toLowerCase()));
+  const btnCls = (active) => `inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
+    active
+      ? 'border-[#b85c48] bg-[#b85c48] text-white shadow-sm'
+      : 'border-stone-300 text-stone-600 hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:text-stone-300'}`;
+  wrap.innerHTML = CURATED_TAG_GROUPS.map((g) => `
+    <div>
+      <p class="text-[11px] font-semibold uppercase tracking-wide text-stone-400">${escapeHtml(g.name)}</p>
+      <div class="mt-1 flex flex-wrap gap-1.5">
+        ${g.tags.map((t) => `<button type="button" data-curated-tag="${escapeHtml(t)}" aria-pressed="${selected.has(t.toLowerCase())}" class="${btnCls(selected.has(t.toLowerCase()))}">${escapeHtml(t)}</button>`).join('')}
+      </div>
+    </div>`).join('');
+  const dl = document.getElementById('story-tag-suggestions');
+  if (dl && !dl.children.length) {
+    dl.innerHTML = CURATED_TAGS.map((t) => `<option value="${escapeHtml(t)}"></option>`).join('');
+  }
+}
+
+function toggleCuratedStoryTag(tag) {
+  const canonical = canonicalStoryTag(tag);
+  const idx = storyTagsState.findIndex((t) => canonicalStoryTag(t).toLowerCase() === canonical.toLowerCase());
+  if (idx >= 0) storyTagsState.splice(idx, 1);
+  else addStoryTag(canonical);
+  renderStoryTagsChips();
+  renderStoryTagPicker();
 }
 
 // 2) prefill tags khi mở modal sửa truyện
@@ -1740,10 +1776,11 @@ export function openStoryModal(story) {
   if (els.storyType) els.storyType.value = story?.story_type === 'chat' ? 'chat' : 'novel';
   els.storyFormError.classList.add('hidden');
 
-  // Tags: nạp danh sách hiện có
-  storyTagsState = Array.isArray(story?.tags) ? [...story.tags] : [];
+  // Tags: nạp danh sách hiện có (chuẩn hóa ngay: đồng nghĩa -> tên chuẩn, tối đa 6)
+  storyTagsState = normalizeStoryTags(story?.tags || []);
   if (els.storyTags) els.storyTags.value = '';
   renderStoryTagsChips();
+  renderStoryTagPicker();
 
   // Ảnh bìa: hiển thị ảnh hiện tại (nếu có); chưa chọn file mới
   resetCoverState(story?.cover_url || '');
@@ -1779,7 +1816,7 @@ els.storyForm.addEventListener('submit', async (e) => {
     progress_status: els.storyProgress.value,
     status: els.storyStatus.value,
     story_type: els.storyType?.value === 'chat' ? 'chat' : 'novel',
-    tags: storyTagsState.slice(),
+    tags: normalizeStoryTags(storyTagsState),
   };
   if (!fields.title.trim()) {
     showFormError(els.storyFormError, 'Vui lòng nhập tiêu đề.');
@@ -1843,6 +1880,7 @@ els.storyTags?.addEventListener('keydown', (e) => {
   } else if (e.key === 'Backspace' && !els.storyTags.value && storyTagsState.length) {
     storyTagsState.pop();
     renderStoryTagsChips();
+    renderStoryTagPicker();
   }
 });
 els.storyTags?.addEventListener('change', () => {
@@ -1856,7 +1894,13 @@ els.storyTagsChips?.addEventListener('click', (e) => {
   if (!btn) return;
   storyTagsState.splice(Number(btn.dataset.removeTag), 1);
   renderStoryTagsChips();
+  renderStoryTagPicker();
 });
+els.storyTagGroups?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-curated-tag]');
+  if (btn) toggleCuratedStoryTag(btn.dataset.curatedTag);
+});
+renderStoryTagPicker();
 
 els.storyList.addEventListener('click', async (e) => {
   const chaptersBtn = e.target.closest('button[data-chapters]');
