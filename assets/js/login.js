@@ -3,13 +3,22 @@
 // - Hỗ trợ ?tab=register (hoặc legacy ?mode=signup) mở thẳng form đăng ký
 // - Hỗ trợ ?next=<url> (sau khi thành công chuyển hướng, chỉ relative)
 // - Nút hiện/ẩn mật khẩu, spinner loading, đồng bộ display_name sau đăng ký
+// - (#123) Tự trim email, lỗi đăng nhập thân thiện kèm gợi ý con mắt,
+//   luồng Quên mật khẩu: gửi link khôi phục + đặt mật khẩu mới khi quay
+//   lại từ email (PASSWORD_RECOVERY hoặc hash type=recovery)
 // ============================================================
 
-import { signIn, signUp, authErrorMessage, getCurrentUser } from './auth.js';
+import { signIn, signUp, signOut, authErrorMessage, getCurrentUser, requestPasswordReset, updatePassword, onAuthEvent } from './auth.js';
 import { updateProfile } from './api.js';
 
 const params = new URLSearchParams(location.search);
 const next = sanitizeNext(params.get('next'));
+
+// (#123) Link khôi phục mật khẩu từ email quay về kèm hash type=recovery
+// (và access_token) — khi đó KHÔNG tự chuyển hướng như phiên thường.
+const recoveryHashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+const isRecoveryHash = recoveryHashParams.get('type') === 'recovery';
+let recoveryMode = isRecoveryHash;
 
 // --- Chống vòng lặp điều hướng ---
 // Đã có phiên đăng nhập hợp lệ thì không hiển thị lại form đăng nhập/đăng
@@ -18,7 +27,7 @@ const next = sanitizeNext(params.get('next'));
 (async () => {
   try {
     const user = await getCurrentUser();
-    if (user) window.location.replace(next);
+    if (user && !recoveryMode) window.location.replace(next);
   } catch { /* chưa đăng nhập -> hiển thị form như thường */ }
 })();
 
@@ -42,6 +51,25 @@ const els = {
   signupSubmit: document.getElementById('signup-submit'),
   signupSubmitText: document.getElementById('signup-submit-text'),
   signupSpinner: document.getElementById('signup-spinner'),
+  authTabs: document.getElementById('auth-tabs'),
+  forgotLink: document.getElementById('forgot-link'),
+  loginInfo: document.getElementById('login-info'),
+  resetForm: document.getElementById('reset-form'),
+  resetEmail: document.getElementById('reset-email'),
+  resetError: document.getElementById('reset-error'),
+  resetInfo: document.getElementById('reset-info'),
+  resetSubmit: document.getElementById('reset-submit'),
+  resetSubmitText: document.getElementById('reset-submit-text'),
+  resetSpinner: document.getElementById('reset-spinner'),
+  resetBack: document.getElementById('reset-back'),
+  recoveryForm: document.getElementById('recovery-form'),
+  recoveryPassword: document.getElementById('recovery-password'),
+  recoveryConfirm: document.getElementById('recovery-confirm'),
+  recoveryError: document.getElementById('recovery-error'),
+  recoveryInfo: document.getElementById('recovery-info'),
+  recoverySubmit: document.getElementById('recovery-submit'),
+  recoverySubmitText: document.getElementById('recovery-submit-text'),
+  recoverySpinner: document.getElementById('recovery-spinner'),
 };
 
 // ?tab=register (hoặc legacy ?mode=signup) mở thẳng form Đăng ký
@@ -54,16 +82,29 @@ function sanitizeNext(value) {
   return value.replace(/^\/+/, '');
 }
 
-function setTabActive() {
+// (#123) Bốn "view" của trang: đăng nhập / đăng ký / quên mật khẩu /
+// đặt mật khẩu mới. Thanh tab chỉ hiện ở 2 view đầu.
+let view = mode;
+
+function applyView() {
   const active = 'bg-white text-stone-800 shadow-sm dark:bg-stone-900 dark:text-stone-100';
   const inactive = 'text-stone-500 hover:text-stone-700 dark:text-stone-400 dark:hover:text-stone-200';
-  const loginOn = mode === 'login';
+  const loginOn = view === 'login';
+  const signupOn = view === 'signup';
 
   els.tabLogin.className = `rounded-lg px-3 py-2 transition-all duration-200 ${loginOn ? active : inactive}`;
-  els.tabSignup.className = `rounded-lg px-3 py-2 transition-all duration-200 ${loginOn ? inactive : active}`;
+  els.tabSignup.className = `rounded-lg px-3 py-2 transition-all duration-200 ${signupOn ? active : inactive}`;
 
   els.loginForm.classList.toggle('hidden', !loginOn);
-  els.signupForm.classList.toggle('hidden', loginOn);
+  els.signupForm.classList.toggle('hidden', !signupOn);
+  els.resetForm?.classList.toggle('hidden', view !== 'reset');
+  els.recoveryForm?.classList.toggle('hidden', view !== 'recovery');
+  els.authTabs?.classList.toggle('hidden', !loginOn && !signupOn);
+}
+
+function showView(nextView) {
+  view = nextView;
+  applyView();
 }
 
 function setError(el, message) {
@@ -104,10 +145,15 @@ function bindPasswordToggle(btnId, inputId, eyeId, eyeoffId) {
 
 function setMode(newMode) {
   mode = newMode;
-  setTabActive();
+  showView(newMode);
   setError(els.loginError, '');
   setError(els.signupError, '');
   setInfo(els.signupInfo, '');
+  setInfo(els.loginInfo, '');
+  setError(els.resetError, '');
+  setInfo(els.resetInfo, '');
+  setError(els.recoveryError, '');
+  setInfo(els.recoveryInfo, '');
 
   // Đồng bộ URL để F5 giữ đúng form (giữ lại next)
   const q = new URLSearchParams();
@@ -124,6 +170,9 @@ els.tabSignup.addEventListener('click', () => setMode('signup'));
 // --- Nút hiện/ẩn mật khẩu ---
 bindPasswordToggle('toggle-login-pw', 'login-password', 'icon-login-eye', 'icon-login-eyeoff');
 bindPasswordToggle('toggle-signup-pw', 'signup-password', 'icon-signup-eye', 'icon-signup-eyeoff');
+bindPasswordToggle('toggle-confirm-pw', 'signup-confirm', 'icon-confirm-eye', 'icon-confirm-eyeoff');
+bindPasswordToggle('toggle-recovery-pw', 'recovery-password', 'icon-recovery-eye', 'icon-recovery-eyeoff');
+bindPasswordToggle('toggle-recovery-confirm-pw', 'recovery-confirm', 'icon-recovery-confirm-eye', 'icon-recovery-confirm-eyeoff');
 
 // --- Đăng nhập ---
 els.loginForm.addEventListener('submit', async (e) => {
@@ -194,5 +243,86 @@ els.signupForm.addEventListener('submit', async (e) => {
   }
 });
 
+// --- Quên mật khẩu (#123) ---
+els.forgotLink?.addEventListener('click', () => {
+  setError(els.loginError, '');
+  setInfo(els.loginInfo, '');
+  // Điền sẵn email đang gõ ở form đăng nhập (đã trim) cho tiện.
+  if (els.resetEmail && !els.resetEmail.value.trim()) {
+    els.resetEmail.value = els.loginEmail.value.trim();
+  }
+  showView('reset');
+  els.resetEmail?.focus();
+});
+els.resetBack?.addEventListener('click', () => setMode('login'));
+
+els.resetForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  setError(els.resetError, '');
+  setInfo(els.resetInfo, '');
+  const email = els.resetEmail.value.trim();
+  if (!email) {
+    setError(els.resetError, 'Vui lòng nhập email đã đăng ký.');
+    return;
+  }
+  setLoading(els.resetSubmit, els.resetSubmitText, els.resetSpinner, true, 'Đang gửi…');
+  try {
+    const { error } = await requestPasswordReset(email);
+    if (error) {
+      setError(els.resetError, authErrorMessage(error));
+      return;
+    }
+    setInfo(els.resetInfo, 'Đã gửi link đặt lại mật khẩu tới email của bạn. Vui lòng kiểm tra hộp thư (kể cả thư mục Spam) và bấm vào link trong email.');
+  } catch (err) {
+    setError(els.resetError, authErrorMessage(err));
+  } finally {
+    setLoading(els.resetSubmit, els.resetSubmitText, els.resetSpinner, false, 'Gửi link đặt lại mật khẩu');
+  }
+});
+
+// --- Đặt lại mật khẩu mới từ link email (#123) ---
+onAuthEvent((event) => {
+  if (event === 'PASSWORD_RECOVERY') {
+    recoveryMode = true;
+    showView('recovery');
+    els.recoveryPassword?.focus();
+  }
+});
+
+els.recoveryForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  setError(els.recoveryError, '');
+  setInfo(els.recoveryInfo, '');
+  const password = els.recoveryPassword.value;
+  const confirm = els.recoveryConfirm.value;
+  if (password.length < 6) {
+    setError(els.recoveryError, 'Mật khẩu mới cần ít nhất 6 ký tự.');
+    return;
+  }
+  if (password !== confirm) {
+    setError(els.recoveryError, 'Mật khẩu nhập lại không khớp.');
+    return;
+  }
+  setLoading(els.recoverySubmit, els.recoverySubmitText, els.recoverySpinner, true, 'Đang lưu…');
+  try {
+    const { error } = await updatePassword(password);
+    if (error) {
+      setError(els.recoveryError, authErrorMessage(error));
+      return;
+    }
+    // Phiên khôi phục chỉ dùng để đặt mật khẩu — đăng xuất rồi về form
+    // đăng nhập (setMode cũng dọn hash chứa token khôi phục khỏi URL).
+    try { await signOut(); } catch { /* bỏ qua */ }
+    recoveryMode = false;
+    setMode('login');
+    setInfo(els.loginInfo, 'Đặt lại mật khẩu thành công. Hãy đăng nhập bằng mật khẩu mới.');
+  } catch (err) {
+    setError(els.recoveryError, authErrorMessage(err));
+  } finally {
+    setLoading(els.recoverySubmit, els.recoverySubmitText, els.recoverySpinner, false, 'Lưu mật khẩu mới');
+  }
+});
+
 // --- Khởi động ---
 setMode(mode);
+if (recoveryMode) showView('recovery');
