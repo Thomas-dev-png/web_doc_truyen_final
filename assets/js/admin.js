@@ -261,6 +261,10 @@ const els = {
   chatAddMsg: document.getElementById('chat-add-msg'),
   chatMessagesList: document.getElementById('chat-messages-list'),
   chatEmpty: document.getElementById('chat-empty'),
+  chatPasteToggle: document.getElementById('chat-paste-toggle'),
+  chatPastePanel: document.getElementById('chat-paste-panel'),
+  chatPasteInput: document.getElementById('chat-paste-input'),
+  chatPasteApply: document.getElementById('chat-paste-apply'),
 
   confirmModal: document.getElementById('confirm-modal'),
   confirmMessage: document.getElementById('confirm-message'),
@@ -2765,6 +2769,8 @@ function renderChatMessages(focusIndex = null) {
 
 async function initChatBuilder(chapter) {
   const isChat = state.currentStory?.story_type === 'chat';
+  setChatPastePanelOpen(false); // (#128) mỗi chương: đóng khung dán kịch bản cũ
+  if (els.chatPasteInput) els.chatPasteInput.value = '';
   chatState.active = isChat;
   resetPendingNewAvatar();
   setChatBuilderMode(isChat);
@@ -2987,6 +2993,100 @@ function addChatMessage() {
     ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   els.chatDraftInput?.focus();
 }
+
+// Bảng màu Cast sẵn có (#128) — đồng bộ đúng 8 ô màu trong admin.html để
+// nhân vật tự tạo khi dán kịch bản dùng đúng palette của Chat Builder.
+const CHAT_PASTE_COLORS = ['#b85c48', '#f59e0b', '#3b82f6', '#10b981', '#8b5cf6', '#ec4899', '#14b8a6', '#f43f5e'];
+
+function setChatPastePanelOpen(open) {
+  els.chatPastePanel?.classList.toggle('hidden', !open);
+  els.chatPasteToggle?.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) els.chatPasteInput?.focus();
+}
+
+// Dán kịch bản nhanh (#128): mỗi dòng không rỗng -> 1 bong bóng nối vào
+// cuối Danh sách thoại:
+//  - "[Hệ thống] Nội dung" / "Hệ thống: Nội dung" -> tin system
+//  - "Tên nhân vật: Lời thoại" (tên hợp lệ ở đầu dòng) -> thoại của nhân
+//    vật khớp tên trong Cast, không phân biệt hoa/thường; chưa có thì tự
+//    tạo nhân vật mới vào Cast (màu theo bảng màu sẵn có, Trái/Phải xen
+//    kẽ theo thứ tự cast hiện tại) rồi mới tạo thoại
+//  - còn lại -> dẫn chuyện (narrator)
+async function convertPastedChatScript() {
+  const raw = normalizeUnicode(els.chatPasteInput?.value || '');
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) {
+    toast('Dán kịch bản vào ô trên rồi bấm Chuyển thành thoại.', 'error');
+    els.chatPasteInput?.focus();
+    return;
+  }
+  const applyBtn = els.chatPasteApply;
+  if (applyBtn) applyBtn.disabled = true;
+  const newMessages = [];
+  let createdCount = 0;
+  try {
+    for (const line of lines) {
+      const systemMatch = line.match(/^\[\s*hệ thống\s*\]\s*(.+)$/i) || line.match(/^hệ thống\s*:\s*(.+)$/i);
+      if (systemMatch) {
+        newMessages.push({ id: makeChatMessageId(), type: 'system', character_id: null, text: systemMatch[1].trim().slice(0, 2000) });
+        continue;
+      }
+      const dialogueMatch = line.match(/^([^:]{1,60}?)\s*:\s*(.+)$/);
+      const speakerName = dialogueMatch?.[1]?.trim() || '';
+      const dialogueText = dialogueMatch?.[2]?.trim() || '';
+      // "Tên hợp lệ": có chữ cái, không lẫn dấu câu kết câu, có lời thoại theo sau
+      const isValidSpeaker = speakerName.length > 0
+        && /\p{L}/u.test(speakerName)
+        && !/[.!?;,]/.test(speakerName)
+        && !speakerName.startsWith('[');
+      if (dialogueMatch && isValidSpeaker && dialogueText) {
+        let character = chatState.characters.find((c) => c.name.toLowerCase() === speakerName.toLowerCase()) || null;
+        if (!character) {
+          const side = chatState.characters.length % 2 === 0 ? 'left' : 'right';
+          const color = CHAT_PASTE_COLORS[chatState.characters.length % CHAT_PASTE_COLORS.length];
+          let created = null;
+          try {
+            const { character: saved, error } = await createStoryCharacter({
+              story_id: state.currentStory.id, name: speakerName, side, color,
+              sort_order: chatState.characters.length,
+            });
+            if (error) console.warn('[admin] Tự tạo nhân vật khi dán kịch bản lỗi, giữ bản cục bộ:', error);
+            created = saved || null;
+          } catch (e) {
+            console.warn('[admin] Tự tạo nhân vật khi dán kịch bản lỗi, giữ bản cục bộ:', e);
+          }
+          character = created || { id: makeChatMessageId(), name: speakerName, side, color };
+          chatState.characters.push(character);
+          createdCount += 1;
+        }
+        newMessages.push({ id: makeChatMessageId(), type: 'dialogue', character_id: character.id, text: dialogueText.slice(0, 2000) });
+        continue;
+      }
+      newMessages.push({ id: makeChatMessageId(), type: 'narrator', character_id: null, text: line.slice(0, 2000) });
+    }
+  } finally {
+    if (applyBtn) applyBtn.disabled = false;
+  }
+  if (!newMessages.length) return;
+  chatState.messages.push(...newMessages);
+  if (els.chatPasteInput) els.chatPasteInput.value = '';
+  setChatPastePanelOpen(false);
+  renderChatCast();
+  renderChatSpeakers();
+  renderChatMessages();
+  els.chatMessagesList?.querySelector(`[data-chat-row="${chatState.messages.length - 1}"]`)
+    ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  toast(createdCount
+    ? `Đã thêm ${newMessages.length} thoại và tạo ${createdCount} nhân vật mới.`
+    : `Đã thêm ${newMessages.length} thoại vào danh sách.`);
+}
+
+els.chatPasteToggle?.addEventListener('click', () => {
+  setChatPastePanelOpen(!!els.chatPastePanel?.classList.contains('hidden'));
+});
+els.chatPasteApply?.addEventListener('click', convertPastedChatScript);
+els.chatPasteInput?.addEventListener('input', () => normalizeFieldValue(els.chatPasteInput));
+if (els.chatPasteInput) bindNfcPaste(els.chatPasteInput);
 
 els.chatCastAdd?.addEventListener('click', addChatCharacter);
 els.chatCastAvatarPick?.addEventListener('click', () => pickCharacterAvatar('__new__'));
