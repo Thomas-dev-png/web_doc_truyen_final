@@ -1,17 +1,24 @@
 // ============================================================
-// functions/story.html.js — Decision #109: Cloudflare Pages Function
-// bơm Open Graph ĐỘNG cho Trang Truyện (/story.html?id=... và /story).
+// functions/story.html.js — Decision #109 + #116: Cloudflare Pages
+// Function bơm Open Graph ĐỘNG cho Trang Truyện (/story.html?id=...
+// và /story qua functions/story.js).
 //
 // Bot Facebook/Zalo/Telegram/Discord/Twitter không chạy JS nên không
-// đọc được meta phía client — hàm này lấy HTML gốc từ ASSETS, truy vấn
+// đọc được meta phía client — hàm này lấy HTML gốc, truy vấn
 // Supabase REST (timeout 2.5s) rồi thay title/OG/Twitter/JSON-LD Book.
-// Có id là bơm ngay (kèm Cache-Control s-maxage) cho cả bot lẫn người;
-// mọi lỗi đều fallback nguyên bản HTML gốc, tuyệt đối không gây 500.
+// Có id là bơm ngay (kèm Cache-Control s-maxage) cho cả bot lẫn người.
+//
+// #116 (chống trắng trang tuyệt đối): HTML gốc luôn qua
+// fetchOriginalHtml() (context.next() -> ASSETS.fetch -> thử lại đuôi
+// .html cho pretty URL); chỉ bơm SEO khi asset 200 + text/html + body
+// không rỗng, ngược lại trả nguyên response gốc; mọi lỗi/timeout
+// fallback HTML gốc ngay — không bao giờ body rỗng/500/404 giả tạo.
 // ============================================================
 
 import {
   SITE_ORIGIN, DEFAULT_OG_IMAGE, SEO_CACHE_CONTROL,
   cleanText, absoluteImage, fetchSupabaseRest, injectSeo,
+  fetchOriginalHtml, htmlNotFoundResponse,
 } from './_seo.js';
 
 async function fetchStoryRow(env, id) {
@@ -25,15 +32,13 @@ async function fetchStoryRow(env, id) {
 export async function onRequestGet(context) {
   const { request, env } = context;
 
-  let original;
-  try {
-    original = await env.ASSETS.fetch(request);
-  } catch (e) {
-    console.warn('[seo/story] ASSETS.fetch lỗi:', e);
-    return new Response('Not Found', { status: 404 });
-  }
+  const original = await fetchOriginalHtml(context);
+  if (!original) return htmlNotFoundResponse();
 
   try {
+    const contentType = String(original.headers.get('content-type') || '').toLowerCase();
+    if (original.status !== 200 || !contentType.includes('text/html')) return original;
+
     const url = new URL(request.url);
     const id = url.searchParams.get('id') || url.searchParams.get('storyId') || url.searchParams.get('story') || '';
     if (!id) return original;
@@ -42,6 +47,8 @@ export async function onRequestGet(context) {
     if (!story?.title) return original;
 
     const html = await original.clone().text();
+    if (!html || !/<html[\s>]/i.test(html)) return original;
+
     const pageUrl = `${SITE_ORIGIN}/story.html?id=${encodeURIComponent(id)}`;
     const title = `${story.title} — Tài Văn Các`;
     const description = cleanText(story.description, 160)
@@ -61,13 +68,12 @@ export async function onRequestGet(context) {
     };
 
     const out = injectSeo(html, { title, description, image, url: pageUrl, type: 'article', jsonLd });
-    return new Response(out, {
-      status: 200,
-      headers: {
-        'content-type': 'text/html; charset=utf-8',
-        'cache-control': SEO_CACHE_CONTROL,
-      },
-    });
+    if (!out || !/<html[\s>]/i.test(out)) return original;
+
+    const headers = new Headers(original.headers);
+    headers.set('content-type', 'text/html; charset=utf-8');
+    headers.set('cache-control', SEO_CACHE_CONTROL);
+    return new Response(out, { status: original.status, headers });
   } catch (e) {
     console.warn('[seo/story] Bơm OG lỗi, trả HTML gốc:', e);
     return original;

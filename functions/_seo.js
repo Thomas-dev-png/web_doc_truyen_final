@@ -108,8 +108,11 @@ function jsonLdScript(data) {
 export function injectSeo(html, { title, description, image, url, type = 'article', jsonLd = null } = {}) {
   let out = String(html);
   const missing = [];
+  // Hàm thay thế (không phải chuỗi) để tiêu đề/mô tả chứa $& $' $$ từ dữ
+  // liệu truyện không bị String.replace diễn giải thành mẫu đặc biệt
+  // làm hỏng cấu trúc HTML (#116).
   const swap = (pattern, replacement) => {
-    if (pattern.test(out)) out = out.replace(pattern, replacement);
+    if (pattern.test(out)) out = out.replace(pattern, () => replacement);
     else missing.push(replacement);
   };
 
@@ -138,7 +141,63 @@ export function injectSeo(html, { title, description, image, url, type = 'articl
 
   if (missing.length) {
     const block = `${missing.join('\n  ')}\n`;
-    out = /<\/head>/i.test(out) ? out.replace(/<\/head>/i, `${block}</head>`) : `${block}${out}`;
+    // Cũng phải dùng hàm thay thế: khối chèn chứa $& / $' từ dữ liệu truyện
+    // sẽ lại phá HTML nếu dùng chuỗi thay thế (#116).
+    out = /<\/head>/i.test(out) ? out.replace(/<\/head>/i, () => `${block}</head>`) : `${block}${out}`;
   }
   return out;
+}
+
+// ============================================================
+// Lấy HTML gốc cho Pages Functions SEO (#116): ưu tiên
+// context.next() — đi qua pipeline phục vụ asset của Pages nên cả
+// /read lẫn /read.html đều về đúng file; lỗi/thiếu thì thử
+// env.ASSETS.fetch(request), rồi thử lại với đuôi .html (pretty URL).
+// Trả null khi mọi đường đều thất bại — caller tự trả trang lỗi HTML.
+// ============================================================
+export async function fetchOriginalHtml(context) {
+  const { request, env } = context || {};
+  try {
+    if (typeof context?.next === 'function') {
+      const res = await context.next();
+      if (res && res.status === 200) return res;
+    }
+  } catch (e) {
+    console.warn('[seo] context.next() lỗi, thử ASSETS.fetch:', e?.name || e);
+  }
+  try {
+    if (env?.ASSETS?.fetch) {
+      const res = await env.ASSETS.fetch(request);
+      if (res && res.status === 200) return res;
+      try {
+        const url = new URL(request.url);
+        if (!url.pathname.toLowerCase().endsWith('.html')) {
+          const retryUrl = new URL(request.url);
+          retryUrl.pathname = `${url.pathname.replace(/\/+$/, '')}.html`;
+          const retry = await env.ASSETS.fetch(new Request(retryUrl.toString(), request));
+          if (retry && retry.status === 200) return retry;
+        }
+      } catch { /* thử lại .html lỗi thì giữ nguyên response đầu */ }
+      return res || null;
+    }
+  } catch (e) {
+    console.warn('[seo] ASSETS.fetch lỗi:', e?.name || e);
+  }
+  return null;
+}
+
+// Trang lỗi HTML tối giản khi asset gốc thật sự không tồn tại (#116) —
+// không bao giờ trả body rỗng hay text trơ khiến người dùng tưởng trắng trang.
+export function htmlNotFoundResponse() {
+  const html = '<!doctype html><html lang="vi"><head><meta charset="utf-8" />'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1" />'
+    + '<title>Không tìm thấy trang | Tài Văn Các</title></head>'
+    + '<body style="font-family:system-ui,sans-serif;padding:3rem 1rem;text-align:center;color:#444">'
+    + '<p style="font-size:1.1rem;font-weight:600">Không tìm thấy trang này.</p>'
+    + '<p><a href="/" style="color:#b85c48">Quay về trang chủ</a></p>'
+    + '</body></html>';
+  return new Response(html, {
+    status: 404,
+    headers: { 'content-type': 'text/html; charset=utf-8' },
+  });
 }
