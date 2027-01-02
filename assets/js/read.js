@@ -26,8 +26,8 @@ import {
 const params = new URLSearchParams(location.search);
 // Link từ Chuông thông báo (#81) dùng read.html?id={story_id}&chapter=...;
 // các link nội bộ khác dùng ?story=... — chấp nhận cả hai.
-const storyId = params.get('story') || params.get('id');
-const chapterId = params.get('chapter');
+const storyId = params.get('story') || params.get('id') || params.get('storyId');
+const chapterId = params.get('chapter') || params.get('chapterId');
 
 // --- Tùy chọn đọc (lưu localStorage) ------------------------------------
 const THEME_KEY = 'truyen_theme';
@@ -111,7 +111,7 @@ function setTheme(key) {
 }
 
 function applyFont() {
-  els.content.style.fontSize = `${state.fontSize}px`;
+  if (els.content) els.content.style.fontSize = `${state.fontSize}px`;
   const label = document.getElementById('font-size-label');
   if (label) label.textContent = `${state.fontSize}px`;
 }
@@ -511,12 +511,20 @@ function closePlayer() {
 // Chuyển chế độ: Đọc & Nghe <-> Đĩa Than
 function enterVinyl() {
   state.mode = 'vinyl';
-  localStorage.setItem(MODE_VINYL_KEY, 'vinyl');
+  try { localStorage.setItem(MODE_VINYL_KEY, 'vinyl'); } catch (e) { console.warn('[read] Lưu chế độ nghe lỗi:', e); }
   document.getElementById('vinyl-mode')?.classList.remove('hidden');
   document.body.classList.add('overflow-hidden');
-  setPlayerMeta();
-  syncPlayerUI();
-  updateModeButtons();
+  try {
+    setPlayerMeta();
+    syncPlayerUI();
+    updateModeButtons();
+  } catch (e) {
+    // Lỗi phụ khi khôi phục Đĩa Than: gỡ overlay ngay, không được che trang đọc (#116).
+    console.warn('[read] Vào chế độ Đĩa Than lỗi, quay lại đọc thường:', e);
+    document.getElementById('vinyl-mode')?.classList.add('hidden');
+    document.body.classList.remove('overflow-hidden');
+    state.mode = 'read';
+  }
 }
 
 function exitVinyl() {
@@ -1682,10 +1690,28 @@ function renderBottom() {
 }
 
 function renderMessage(message, isError = false) {
-  els.top.innerHTML = '';
-  els.bottom.innerHTML = '';
-  els.content.innerHTML =
-    `<p class="py-16 text-center ${isError ? 'text-red-600' : 'opacity-60'}">${escapeHtml(message)}</p>`;
+  if (els.top) els.top.innerHTML = '';
+  if (els.bottom) els.bottom.innerHTML = '';
+  if (!els.content) return;
+  if (!isError) {
+    els.content.innerHTML = `<p class="py-16 text-center opacity-60">${escapeHtml(message)}</p>`;
+    return;
+  }
+  // Panel lỗi thân thiện (#116): không bao giờ để màn hình trắng/kẹt
+  // "Đang tải..." — luôn có đường thoát (tải lại / về trang truyện).
+  const backHref = storyId ? storyUrl(storyId) : 'index.html';
+  const backLabel = storyId ? 'Quay về trang truyện' : 'Về trang chủ';
+  els.content.innerHTML = `
+    <div class="py-14 text-center">
+      <span class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#b85c48]/10 text-[#b85c48]">${svgIcon('alert', 'h-6 w-6')}</span>
+      <p class="mt-4 text-base font-bold text-stone-800 dark:text-stone-100">Chưa tải được chương này</p>
+      <p class="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-stone-500 dark:text-stone-400">${escapeHtml(message)}</p>
+      <div class="mt-5 flex flex-wrap items-center justify-center gap-2">
+        <button type="button" id="reader-retry-load" class="inline-flex items-center gap-1.5 rounded-full bg-[#b85c48] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#a04f3d]">${svgIcon('refresh', 'h-4 w-4')} Thử tải lại</button>
+        <a href="${backHref}" class="inline-flex items-center gap-1.5 rounded-full border border-stone-300 px-4 py-2 text-sm font-medium text-stone-700 transition hover:bg-stone-100 dark:border-white/15 dark:text-stone-200 dark:hover:bg-white/5">${svgIcon('book', 'h-4 w-4')} ${backLabel}</a>
+      </div>
+    </div>`;
+  document.getElementById('reader-retry-load')?.addEventListener('click', () => window.location.reload());
 }
 
 // ============================================================
@@ -1833,38 +1859,77 @@ async function onAiSummaryClick() {
 
 // ------------------------- Khởi động -------------------------
 
-async function init() {
-  await mountHeader({ search: false }); // trang đọc không cần ô tìm kiếm
-  mountFooter();
+// Chạy một bước khởi tạo mà không để lỗi của nó sập cả trang (#116):
+// lỗi đồng bộ và bất đồng bộ đều chỉ console.warn rồi đi tiếp.
+function safeStep(label, fn) {
+  try {
+    const result = fn();
+    if (result && typeof result.catch === 'function') {
+      result.catch((e) => console.warn(`[read] ${label} lỗi:`, e));
+    }
+    return result;
+  } catch (e) {
+    console.warn(`[read] ${label} lỗi:`, e);
+    return undefined;
+  }
+}
 
-  // Khôi phục tùy chọn đọc
-  // Nền đọc mặc định (#87): đã lưu thì dùng lựa chọn đó; chưa chọn bao giờ
-  // thì khớp theme hệ thống của site (mặc định Dark-first -> nền Tối) thay
-  // vì ép về Trắng.
-  const savedReaderTheme = localStorage.getItem(THEME_KEY);
-  state.theme = THEMES[savedReaderTheme]
-    ? savedReaderTheme
-    : (document.documentElement.classList.contains('dark') ? 'dark' : 'light');
-  state.fontSize = Number(localStorage.getItem(FONT_KEY)) || FONT_DEFAULT;
-  applyTheme();
-  applyFont();
-  initAiSummaryUI();
+// Timeout tổng cho cụm tải chương ở init (#116): api.js đã có timeout
+// 8s từng truy vấn, lớp này chặn nốt trường hợp treo bất thường để
+// giao diện kịp hiện panel lỗi thay vì kẹt "Đang tải..." vô tận.
+function withLoadTimeout(promise, ms = 12000, label = 'Tải chương') {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} quá lâu — mạng có thể đang chập chờn.`)), ms);
+  });
+  return Promise.race([Promise.resolve(promise), timeout]).finally(() => clearTimeout(timer));
+}
+
+async function init() {
+  // Header/footer là thành phần phụ: bắn chạy nền, KHÔNG await — header
+  // chậm/treo không bao giờ được chặn việc tải và hiển thị nội dung
+  // chương (#116: nguyên nhân kẹt "Đang tải..." trên bản live).
+  safeStep('Gắn header', () => mountHeader({ search: false }));
+  safeStep('Gắn footer', mountFooter);
+
+  // Khôi phục tùy chọn đọc (lỗi storage chỉ rơi về mặc định, không sập trang)
+  try {
+    const savedReaderTheme = localStorage.getItem(THEME_KEY);
+    state.theme = THEMES[savedReaderTheme]
+      ? savedReaderTheme
+      : (document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+    state.fontSize = Number(localStorage.getItem(FONT_KEY)) || FONT_DEFAULT;
+  } catch (e) {
+    console.warn('[read] Khôi phục tùy chọn đọc lỗi, dùng mặc định:', e);
+    state.theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+    state.fontSize = FONT_DEFAULT;
+  }
+  safeStep('Áp dụng nền đọc', applyTheme);
+  safeStep('Áp dụng cỡ chữ', applyFont);
+  safeStep('Khởi tạo khối AI tóm tắt', initAiSummaryUI);
 
   if (!storyId || !chapterId) {
-    renderMessage('Thiếu thông tin truyện hoặc chương.', true);
+    renderMessage('Thiếu thông tin truyện hoặc chương. Hãy mở chương từ trang truyện để đọc tiếp.', true);
     return;
   }
 
-  const [{ chapter, error }, { chapters, error: listError }, { story, error: storyError }] =
-    await Promise.all([
+  let loaded;
+  try {
+    loaded = await withLoadTimeout(Promise.all([
       fetchChapterById(chapterId),
       fetchChapterList(storyId),
       fetchStoryById(storyId),
-    ]);
+    ]));
+  } catch (e) {
+    console.warn('[read] Tải chương quá lâu hoặc lỗi:', e);
+    renderMessage('Tải chương mất quá nhiều thời gian — mạng có thể đang chập chờn. Vui lòng thử lại sau giây lát.', true);
+    return;
+  }
+  const [{ chapter, error }, { chapters, error: listError }, { story, error: storyError }] = loaded;
 
-  if (error) { renderMessage(`Lỗi tải chương: ${error.message}`, true); return; }
+  if (error) { renderMessage(`Lỗi tải chương: ${error.message || 'không xác định'}`, true); return; }
   if (!chapter || chapter.story_id !== storyId) {
-    renderMessage('Không tìm thấy chương này.', true);
+    renderMessage('Không tìm thấy chương này trong truyện đã chọn.', true);
     return;
   }
 
@@ -1874,7 +1939,7 @@ async function init() {
   state.index = state.chapters.findIndex((c) => c.id === chapter.id);
 
   // SEO động: title/meta/OG theo truyện + chương vừa tải (ảnh bìa thật)
-  {
+  safeStep('Cập nhật SEO động', () => {
     const chapterLabel = chapter.title?.trim() || `Chương ${chapter.chapter_number}`;
     const storyTitle = state.story?.title || 'Tài Văn Các';
     updateSeoMeta({
@@ -1887,36 +1952,63 @@ async function init() {
       url: `https://taivancac.pages.dev/read.html?story=${encodeURIComponent(storyId)}&chapter=${encodeURIComponent(chapterId)}`,
       type: 'article',
     });
-  }
+  });
 
   // Đếm lượt xem truyện + lượt đọc chương này (#74): tối đa 1 lần mỗi
   // chương trong mỗi phiên đọc (sessionStorage chặn spam F5); RPC fire &
   // forget. Cộng lạc quan +1 vào số hiển thị trên thanh đầu chương.
-  const viewKey = `tvc_viewed_ch_${chapterId}`;
-  if (state.story && !sessionStorage.getItem(viewKey)) {
-    sessionStorage.setItem(viewKey, '1');
-    state.chapter.views = (Number(state.chapter.views) || 0) + 1;
-    incrementChapterViews(storyId, chapterId);
-  }
+  safeStep('Đếm lượt xem chương', () => {
+    const viewKey = `tvc_viewed_ch_${chapterId}`;
+    if (state.story && !sessionStorage.getItem(viewKey)) {
+      sessionStorage.setItem(viewKey, '1');
+      state.chapter.views = (Number(state.chapter.views) || 0) + 1;
+      incrementChapterViews(storyId, chapterId);
+    }
+  });
 
   // Lưu tiến độ đọc dở (Tủ sách: "Đọc tiếp Chương X")
-  if (state.story) saveProgress(state.story, chapter);
+  safeStep('Lưu tiến độ đọc', () => { if (state.story) saveProgress(state.story, chapter); });
 
   // Tự phát audio khi mở từ nút Nghe truyện / Nghe tiếp (?autoplay=1)
-  if (params.get('autoplay') === '1') setTimeout(() => ttsPlay(), 300);
+  if (params.get('autoplay') === '1') setTimeout(() => safeStep('Tự phát audio', () => ttsPlay()), 300);
 
-  renderTop();
-  renderChapter();
-  renderBottom();
+  try {
+    renderTop();
+  } catch (e) {
+    console.warn('[read] Render thanh đầu chương lỗi:', e);
+    if (els.top) els.top.innerHTML = '';
+  }
+  try {
+    await renderChapter();
+  } catch (e) {
+    console.warn('[read] Render nội dung chương lỗi:', e);
+    renderMessage('Không hiển thị được nội dung chương này. Vui lòng thử tải lại.', true);
+    return;
+  }
+  try {
+    renderBottom();
+  } catch (e) {
+    console.warn('[read] Render điều hướng chương lỗi:', e);
+  }
   // Tương tác theo chương (#81): tải nền phiên đăng nhập + hồ sơ, lượt
   // thích và bình luận của đúng chương này (không chặn hiển thị chương).
-  loadChapterSocial();
-  scheduleReadChapterQuest(); // Linh Thạch đọc chương sau 15 giây (#88)
-  updateReadingProgress();
-  bindPlayerControls();
+  safeStep('Tải tương tác chương', () => loadChapterSocial());
+  safeStep('Nhiệm vụ đọc chương', scheduleReadChapterQuest);
+  safeStep('Cập nhật tiến độ đọc', updateReadingProgress);
+  safeStep('Gắn điều khiển trình nghe', bindPlayerControls);
 
   // Khôi phục chế độ nghe (vinyl) nếu lần trước đang mở
-  if (localStorage.getItem(MODE_VINYL_KEY) === 'vinyl') enterVinyl();
+  safeStep('Khôi phục chế độ Đĩa Than', () => {
+    try {
+      if (localStorage.getItem(MODE_VINYL_KEY) === 'vinyl') enterVinyl();
+    } catch (e) {
+      console.warn('[read] Đọc chế độ nghe đã lưu lỗi:', e);
+    }
+  });
 }
 
-init();
+init().catch((e) => {
+  console.warn('[read] Khởi tạo trang đọc lỗi:', e);
+  safeStep('Hiện thông báo lỗi khởi tạo', () =>
+    renderMessage('Không khởi tạo được trang đọc. Vui lòng thử tải lại sau giây lát.', true));
+});
