@@ -1,11 +1,10 @@
 // ============================================================
-// functions/api/ai-assistant.js — Decision #114 + #115 + #117: Trợ Lý AI
+// functions/api/ai-assistant.js — Decision #114 + #115 + #117 + #125: Trợ Lý AI
 // qua Cloudflare Pages Function (route POST /api/ai-assistant).
 //
-// Proxy bảo mật tới Google Gemini API: khóa GEMINI_API_KEY chỉ đọc từ
-// biến môi trường phía server (context.env), tuyệt đối không lộ ra
-// client — gửi tới Gemini qua header x-goog-api-key (và ?key= khi qua
-// Cloudflare AI Gateway theo chuẩn tương thích của Cloudflare, #119).
+// Proxy bảo mật tới nhà cung cấp AI: GROQ_API_KEY là nguồn chính từ #125,
+// GEMINI_API_KEY là dự phòng cuối (#114-#119). Khóa chỉ đọc từ biến môi
+// trường phía server (context.env), tuyệt đối không lộ ra client.
 //
 // Bốn chế độ (mode): 'synopsis' | 'continue' | 'polish' | 'summarize'.
 // Mọi lỗi (thiếu khóa, quá tải 429, timeout, JSON hỏng...) đều trả JSON
@@ -52,6 +51,14 @@
 // lẫn gateway.ai.cloudflare.com/v1/...), kèm header cf-aig-gateway-id
 // (GEMINI_GATEWAY_ID, mặc định 'taivancac-ai') và khóa qua cả ?key= lẫn
 // x-goog-api-key; chưa cấu hình gateway thì fallback gọi thẳng Google.
+//
+// Decision #125 (chuyển nguồn chính sang Groq): Gemini chặn IP của
+// Cloudflare Pages tại Việt Nam ("User location is not supported..."),
+// nên khi có GROQ_API_KEY, trợ lý AI gọi Groq trước (OpenAI-compatible
+// chat/completions; chuỗi llama-3.3-70b-versatile -> qwen/qwen3-32b ->
+// llama-3.1-8b-instant; cắt khối <think> khỏi kết quả); Gemini kèm AI
+// Gateway (#119) thành dự phòng cuối khi Groq lỗi/không cấu hình. Lỗi
+// Groq 401/429 và thiếu cả hai khóa có thông báo tiếng Việt riêng.
 // ============================================================
 
 const GEMINI_TIMEOUT_MS = 15000;
@@ -63,6 +70,14 @@ const MODE_TEXT_LIMITS = { synopsis: 8000, continue: 8000, polish: 8000, summari
 // khi được đặt; gặp 400/404 tự chuyển model tiếp theo trong danh sách,
 // hết danh sách mới tự dò thêm qua GET /v1beta/models (đã lọc loại trừ).
 const PREFERRED_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
+// Groq — nguồn chính từ #125 (không chặn khu vực Cloudflare như Gemini):
+// thử lần lượt 70B chất lượng -> Qwen3 dự phòng -> 8B instant siêu nhanh
+// khi model lớn quá tải. env.GROQ_MODEL (nếu đặt) được thử trước chuỗi.
+const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_MODELS = ['llama-3.3-70b-versatile', 'qwen/qwen3-32b', 'llama-3.1-8b-instant'];
+const GROQ_KEY_INVALID_ERROR = 'Khóa API Groq chưa hợp lệ, vui lòng kiểm tra lại GROQ_API_KEY trên Cloudflare.';
+const GROQ_RATE_LIMIT_ERROR = 'Trợ lý AI đang nhận nhiều yêu cầu, vui lòng thử lại sau vài giây.';
+const NO_PROVIDER_KEY_ERROR = 'Chưa cấu hình GROQ_API_KEY trên máy chủ Cloudflare.';
 const FRIENDLY_ERROR = 'Trợ lý AI đang tạm nghỉ hoặc chưa cấu hình khóa API, vui lòng thử lại sau.';
 const API_KEY_INVALID_ERROR = 'Khóa API Gemini chưa hợp lệ, vui lòng kiểm tra lại GEMINI_API_KEY trên Cloudflare.';
 const RATE_LIMIT_ERROR = 'Trợ lý AI đang chạm giới hạn lượt gọi miễn phí trong phút, vui lòng đợi 30 giây rồi thử lại.';
@@ -219,6 +234,48 @@ function geminiRequestHeaders(apiKey, gatewayId, extra = {}) {
   };
 }
 
+// ---- Groq: nguồn chính từ #125 -------------------------------------------
+// Groq không chặn IP Cloudflare tại Việt Nam như Gemini và phản hồi rất
+// nhanh; API tương thích chuẩn OpenAI (chat/completions). Mọi kết quả
+// đều cắt khối suy nghĩ <think>...</think> trước khi trả client.
+function cleanGroqText(raw) {
+  return String(raw ?? '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<think>[\s\S]*$/i, '')
+    .trim();
+}
+
+async function callGroq(model, apiKey, systemPrompt, userPrompt, generationConfig, signal) {
+  const res = await fetch(GROQ_CHAT_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature: generationConfig.temperature,
+      max_tokens: generationConfig.maxOutputTokens,
+    }),
+    signal,
+  });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch { /* thân phản hồi không phải JSON — coi như rỗng bên dưới */ }
+  return {
+    status: res.status,
+    ok: res.ok,
+    text: cleanGroqText(data?.choices?.[0]?.message?.content || ''),
+    errorMessage: String(data?.error?.message || ''),
+    errorStatus: String(data?.error?.code || data?.error?.type || ''),
+  };
+}
+
 async function callGemini(model, apiKey, systemPrompt, userPrompt, generationConfig, signal, route = { baseUrl: DIRECT_GEMINI_BASE_URL, gatewayId: '' }) {
   const cleanModel = normalizeModelName(model);
   const res = await fetch(
@@ -293,6 +350,23 @@ function upstreamErrorResponse(result, extra = {}) {
     `Không thể kết nối máy chủ AI (mã ${result.status}${modelPart}), vui lòng thử lại sau.${discReason ? ` (Tự dò model lỗi: ${discReason})` : ''}`,
     502,
   );
+}
+
+// Lỗi Groq cuối cùng khi không có Gemini dự phòng (#125): 401 khóa sai /
+// 429 quá tải có câu riêng; còn lại kèm lý do rút gọn từ Groq nếu có.
+function groqFailureResponse(result) {
+  if (result.status === 401) return failWith(GROQ_KEY_INVALID_ERROR, 401);
+  if (result.status === 429) return failWith(GROQ_RATE_LIMIT_ERROR, 429);
+  const reason = shortGoogleReason(result.errorMessage);
+  if (result.status) {
+    return failWith(
+      reason
+        ? `Không thể kết nối máy chủ AI (mã ${result.status}: ${reason})`
+        : `Không thể kết nối máy chủ AI (mã ${result.status}), vui lòng thử lại sau.`,
+      502,
+    );
+  }
+  return friendlyError(502);
 }
 
 // Kết quả một lần gọi Gemini -> Response cuối cho client (#115):
@@ -421,20 +495,13 @@ export async function onRequestPost(context) {
       return failWith('Chưa có nội dung để xử lý — hãy viết thêm rồi thử lại.', 400);
     }
 
-    // Làm sạch khóa (#117): bỏ khoảng trắng và dấu ngoặc kép thừa hay gặp
-    // khi cấu hình biến môi trường trên Cloudflare — khóa "sạch" mới
-    // không bị Google trả 400 API key not valid oan.
-    const apiKey = String(env?.GEMINI_API_KEY || '').trim().replace(/^["']+|["']+$/g, '').trim();
-    if (!apiKey) {
-      return friendlyError(503);
-    }
-
-    // Định tuyến (#119): qua Cloudflare AI Gateway khi đã cấu hình
-    // GEMINI_GATEWAY_URL (vượt lỗi "vùng không được hỗ trợ" của Google),
-    // ngược lại fallback gọi thẳng generativelanguage.googleapis.com.
-    const route = resolveGatewayRoute(env);
-    if (route.gatewayId) {
-      console.warn('[ai-assistant] Gọi Gemini qua AI Gateway:', route.gatewayId, route.baseUrl);
+    // Khóa nhà cung cấp (#125): GROQ_API_KEY là nguồn chính (không chặn
+    // khu vực Cloudflare như Gemini), GEMINI_API_KEY là dự phòng cuối.
+    // Cả hai đều làm sạch khoảng trắng/dấu ngoặc thừa (#117) trước khi dùng.
+    const groqKey = cleanEnvText(env?.GROQ_API_KEY || '');
+    const geminiKey = String(env?.GEMINI_API_KEY || '').trim().replace(/^["']+|["']+$/g, '').trim();
+    if (!groqKey && !geminiKey) {
+      return failWith(NO_PROVIDER_KEY_ERROR, 503);
     }
 
     const userPrompt = prompt.buildUser({ title, genre, text, idea });
@@ -442,61 +509,104 @@ export async function onRequestPost(context) {
       temperature: prompt.temperature,
       maxOutputTokens: prompt.maxOutputTokens,
     };
-    // Tự chọn model (#115 + #117): thử lần lượt env.GEMINI_MODEL rồi chuỗi
-    // model Flash ổn định; gặp 400 (tham số/model không hỗ trợ) hoặc 404
-    // thì TỰ ĐỘNG thử model tiếp theo thay vì trả lỗi ngay. Hết chuỗi ưu
-    // tiên mới tự dò thêm qua GET /v1beta/models (đã lọc loại trừ). Lỗi
-    // 429/403 dùng chung khóa/hạn mức nên thông báo chi tiết ngay; nội
-    // dung bị lọc an toàn cũng trả ngay vì đổi model không đổi kết quả.
-    const envModel = normalizeModelName(env?.GEMINI_MODEL || '');
-    const preferredModels = [...new Set([envModel, ...PREFERRED_MODELS].filter(Boolean))];
-    const triedModels = new Set();
-    let lastResult = null;
-    let lastTriedModel = '';
 
-    const attemptModels = async (models) => {
-      for (const rawModel of models) {
-        const model = normalizeModelName(rawModel);
-        if (!model || triedModels.has(model)) continue;
-        triedModels.add(model);
-        lastTriedModel = model;
-        const result = await callGemini(model, apiKey, prompt.system, userPrompt, generationConfig, controller.signal, route);
-        if (result.blockReason === 'SAFETY' || result.finishReason === 'SAFETY') {
-          return geminiResultResponse(result, mode);
+    // Ưu tiên 1 — Groq (#125): thử lần lượt chuỗi model; 401 khóa sai thì
+    // dừng chuỗi ngay (đổi model không cứu được khóa), các lỗi còn lại
+    // (429/400/404/mạng/200 rỗng) thử model tiếp theo. Thành công trả
+    // ngay cùng shape { ok: true, mode, text }; hết chuỗi thì ghi lỗi
+    // cuối để dự phòng Gemini (nếu có khóa) hoặc báo lỗi Groq ở cuối hàm.
+    let groqFailure = null;
+    if (groqKey) {
+      const groqModels = [...new Set([cleanEnvText(env?.GROQ_MODEL || ''), ...GROQ_MODELS].filter(Boolean))];
+      let lastGroq = null;
+      for (const model of groqModels) {
+        let result = null;
+        try {
+          result = await callGroq(model, groqKey, prompt.system, userPrompt, generationConfig, controller.signal);
+        } catch (e) {
+          if (e?.name === 'AbortError') throw e;
+          lastGroq = { status: 0, ok: false, text: '', errorMessage: String(e?.message || e || '') };
+          continue;
         }
         if (result.ok && result.text) {
-          return geminiResultResponse(result, mode);
+          return jsonResponse({ ok: true, mode, text: result.text }, 200);
         }
-        if (!result.ok && result.status !== 400 && result.status !== 404) {
-          return geminiResultResponse(result, mode);
-        }
-        lastResult = result; // 400/404 (hoặc 200 rỗng): thử model tiếp theo
+        lastGroq = result;
+        if (result.status === 401) break;
       }
-      return null;
-    };
-
-    const firstPass = await attemptModels(preferredModels);
-    if (firstPass) return firstPass;
-
-    const discovered = await discoverGeminiFlashModels(apiKey, controller.signal, route);
-    const secondPass = await attemptModels(discovered.models);
-    if (secondPass) return secondPass;
-
-    // #118: thông báo cuối luôn kèm tên model cuối cùng đã thử (+ lý do
-    // bước tự dò thất bại nếu có); khóa bị Google từ chối ngay từ bước
-    // GET /v1beta/models cũng được nhận diện thành câu khóa không hợp lệ.
-    if (isApiKeyInvalidText(discovered.errorReason)) {
-      return failWith(API_KEY_INVALID_ERROR, 400);
+      groqFailure = lastGroq;
     }
-    if (lastResult && !lastResult.ok) {
-      return upstreamErrorResponse(lastResult, { model: lastTriedModel, discoveryReason: discovered.errorReason });
+
+    // Dự phòng cuối — Gemini (#114-#119) khi có GEMINI_API_KEY: toàn bộ
+    // cơ chế tự chọn/tự dò model, AI Gateway và chẩn đoán lỗi giữ nguyên;
+    // đổi tên khóa thành geminiKey cho rõ phạm vi.
+    if (geminiKey) {
+      const route = resolveGatewayRoute(env);
+      if (route.gatewayId) {
+        console.warn('[ai-assistant] Gọi Gemini qua AI Gateway:', route.gatewayId, route.baseUrl);
+      }
+      // Tự chọn model (#115 + #117): thử lần lượt env.GEMINI_MODEL rồi chuỗi
+      // model Flash ổn định; gặp 400 (tham số/model không hỗ trợ) hoặc 404
+      // thì TỰ ĐỘNG thử model tiếp theo thay vì trả lỗi ngay. Hết chuỗi ưu
+      // tiên mới tự dò thêm qua GET /v1beta/models (đã lọc loại trừ). Lỗi
+      // 429/403 dùng chung khóa/hạn mức nên thông báo chi tiết ngay; nội
+      // dung bị lọc an toàn cũng trả ngay vì đổi model không đổi kết quả.
+      const envModel = normalizeModelName(env?.GEMINI_MODEL || '');
+      const preferredModels = [...new Set([envModel, ...PREFERRED_MODELS].filter(Boolean))];
+      const triedModels = new Set();
+      let lastResult = null;
+      let lastTriedModel = '';
+
+      const attemptModels = async (models) => {
+        for (const rawModel of models) {
+          const model = normalizeModelName(rawModel);
+          if (!model || triedModels.has(model)) continue;
+          triedModels.add(model);
+          lastTriedModel = model;
+          const result = await callGemini(model, geminiKey, prompt.system, userPrompt, generationConfig, controller.signal, route);
+          if (result.blockReason === 'SAFETY' || result.finishReason === 'SAFETY') {
+            return geminiResultResponse(result, mode);
+          }
+          if (result.ok && result.text) {
+            return geminiResultResponse(result, mode);
+          }
+          if (!result.ok && result.status !== 400 && result.status !== 404) {
+            return geminiResultResponse(result, mode);
+          }
+          lastResult = result; // 400/404 (hoặc 200 rỗng): thử model tiếp theo
+        }
+        return null;
+      };
+
+      const firstPass = await attemptModels(preferredModels);
+      if (firstPass) return firstPass;
+
+      const discovered = await discoverGeminiFlashModels(geminiKey, controller.signal, route);
+      const secondPass = await attemptModels(discovered.models);
+      if (secondPass) return secondPass;
+
+      // #118: thông báo cuối luôn kèm tên model cuối cùng đã thử (+ lý do
+      // bước tự dò thất bại nếu có); khóa bị Google từ chối ngay từ bước
+      // GET /v1beta/models cũng được nhận diện thành câu khóa không hợp lệ.
+      if (isApiKeyInvalidText(discovered.errorReason)) {
+        return failWith(API_KEY_INVALID_ERROR, 400);
+      }
+      if (lastResult && !lastResult.ok) {
+        return upstreamErrorResponse(lastResult, { model: lastTriedModel, discoveryReason: discovered.errorReason });
+      }
+      if (lastResult) return friendlyError(502);
+      const discReason = shortGoogleReason(discovered.errorReason);
+      return failWith(
+        `Không thể kết nối máy chủ AI (mã 404${lastTriedModel ? ` - model: ${lastTriedModel}` : ''}), vui lòng thử lại sau.${discReason ? ` (Tự dò model lỗi: ${discReason})` : ''}`,
+        502,
+      );
     }
-    if (lastResult) return friendlyError(502);
-    const discReason = shortGoogleReason(discovered.errorReason);
-    return failWith(
-      `Không thể kết nối máy chủ AI (mã 404${lastTriedModel ? ` - model: ${lastTriedModel}` : ''}), vui lòng thử lại sau.${discReason ? ` (Tự dò model lỗi: ${discReason})` : ''}`,
-      502,
-    );
+
+    // Không có Gemini dự phòng: trả lỗi Groq theo mã đã quy định (#125);
+    // (khi có geminiKey khối trên luôn return nên điểm này không tới được).
+    if (groqFailure) return groqFailureResponse(groqFailure);
+    return friendlyError(502);
+
   } catch (e) {
     // Timeout (AbortError) hoặc lỗi mạng: vẫn trả JSON thân thiện.
     if (e?.name === 'AbortError') return friendlyError(504);
