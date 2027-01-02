@@ -1331,6 +1331,16 @@ export function serializeChatContent(messages) {
 
 // Chuyển mảng thoại thành văn bản đọc tự nhiên cho Audio TTS:
 // thoại nhân vật -> "[Tên nhân vật]: [Lời thoại]", dẫn chuyện/hệ thống -> nguyên văn.
+// Bỏ emoji khỏi văn bản ở tầng hiển thị (không sửa dữ liệu gốc): tiêu đề /
+// mô tả card (#133, chuyển về utils từ #136 để trang đọc dùng cho thẻ trích
+// dẫn) — gồm cả biến thể VS16 + nối ZWJ.
+export function stripCardEmoji(text) {
+  return String(text ?? '')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function chatMessagesToText(messages, charactersById) {
   return (messages ?? [])
     .map((m) => {

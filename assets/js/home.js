@@ -21,7 +21,7 @@ import {
   escapeHtml, storyUrl, readUrl, formatViews, formatDate, GENRES,
   getFollows, removeFollow, getReadingProgress, progressInfo, svgIcon, timeAgo,
   topStoryBadgeHtml, topStoryRankOf, topAuthorStyle, topAuthorBadgeHtml, coverCornerBadgesHtml,
-  featuredBadgeHtml, CURATED_TAG_GROUPS, CURATED_TAGS, FEATURED_TAGS, canonicalStoryTag, normalizeStoryTags,
+  featuredBadgeHtml, CURATED_TAG_GROUPS, CURATED_TAGS, FEATURED_TAGS, canonicalStoryTag, normalizeStoryTags, stripCardEmoji,
 } from './utils.js';
 
 const PAGE_SIZE = 12;
@@ -42,14 +42,7 @@ const FILTER_BTN_OFF = 'border-stone-300 bg-white text-stone-600 hover:border-[#
 // trung tính trầm — chỉ các lựa chọn khác mặc định mới dùng màu nhấn #b85c48.
 const FILTER_BTN_ON_NEUTRAL = 'border-stone-700 bg-stone-800 text-white dark:border-white/40 dark:bg-white/15 dark:text-white';
 
-// (#133) Bỏ emoji khỏi tiêu đề/mô tả ở tầng hiển thị trên card (không sửa
-// dữ liệu gốc) để thẻ gọn, nhất quán — gồm cả biến thể VS16 + nối ZWJ.
-function stripCardEmoji(text) {
-  return String(text ?? '')
-    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+// (#136) stripCardEmoji đã chuyển về utils.js (dùng chung với thẻ trích dẫn trang đọc).
 
 // (#133) Tag hiển thị trên card: tối đa 3, ưu tiên tag khớp bộ lọc hiện
 // tại (theo tên chuẩn), còn lại theo thứ tự đã lưu; extra = số tag dư.

@@ -6,7 +6,10 @@
 // GEMINI_API_KEY chỉ là dự phòng khi chưa cấu hình Groq (#114-#119, #126). Khóa chỉ đọc từ biến môi
 // trường phía server (context.env), tuyệt đối không lộ ra client.
 //
-// Bốn chế độ (mode): 'synopsis' | 'continue' | 'polish' | 'summarize'.
+// Năm chế độ (mode): 'synopsis' | 'continue' | 'polish' | 'summarize' | 'pick_quote'.
+// Decision #136 (thẻ trích dẫn trang đọc): 'pick_quote' trích nguyên văn
+// 1-2 câu đắt nhất của chương (đầu ra khóa ~220 ký tự qua finalizeModeText);
+// giữ nguyên chuỗi Groq #127 và quy tắc không fallback Gemini khi có khóa.
 // Mọi lỗi (thiếu khóa, quá tải 429, timeout, JSON hỏng...) đều trả JSON
 // { ok: false, error: <thông điệp thân thiện> } với status phù hợp —
 // không bao giờ crash 500.
@@ -87,7 +90,7 @@ const GEMINI_TIMEOUT_MS = 15000;
 // Giới hạn độ dài đầu vào theo chế độ (#117) — tránh vượt giới hạn token
 // của model Flash nhỏ: tóm tắt chương được gửi tối đa ~18.000 ký tự,
 // viết tiếp/chuốt văn/văn án tối đa ~8.000 ký tự.
-const MODE_TEXT_LIMITS = { synopsis: 8000, continue: 8000, polish: 8000, summarize: 18000 };
+const MODE_TEXT_LIMITS = { synopsis: 8000, continue: 8000, polish: 8000, summarize: 18000, pick_quote: 12000 };
 // Danh sách model Flash ưu tiên (#117) — env.GEMINI_MODEL luôn đứng đầu
 // khi được đặt; gặp 400/404 tự chuyển model tiếp theo trong danh sách,
 // hết danh sách mới tự dò thêm qua GET /v1beta/models (đã lọc loại trừ).
@@ -159,6 +162,13 @@ const MODE_PROMPTS = {
     system: 'Bạn là trợ lý tóm tắt cho độc giả truyện chữ tiếng Việt. Hãy tóm tắt nội dung chương được gửi thành 3-4 gạch đầu dòng thật súc tích, dễ nắm bắt: mỗi gạch một dòng bắt đầu bằng dấu "- ", nêu rõ diễn biến và điểm nhấn quan trọng nhất của chương. '
       + 'Không thêm chi tiết ngoài nội dung chương, không lời dẫn đầu hay kết luận dài, không dùng emoji.',
     buildUser: ({ text }) => `Nội dung chương cần tóm tắt:\n---\n${text}\n---\nHãy tóm tắt thành 3-4 gạch đầu dòng, mỗi dòng bắt đầu bằng dấu "- ".`,
+  },
+  pick_quote: {
+    temperature: 0.5,
+    maxOutputTokens: 200,
+    system: 'Bạn là biên tập viên trích dẫn cho truyện chữ tiếng Việt. Hãy chọn đúng 1 câu hoặc đoạn thoại/đoạn văn ấn tượng nhất trong nội dung chương được gửi. '
+      + 'Chỉ trả nguyên văn câu/đoạn đó (giữ nguyên từng chữ của tác giả, tối đa 220 ký tự), không thêm lời dẫn, không giải thích, không bọc ngoặc kép bao ngoài, không dùng emoji.',
+    buildUser: ({ text }) => `Nội dung chương:\n---\n${text}\n---\nHãy trích đúng một câu/đoạn đắt giá nhất, nguyên văn, tối đa 220 ký tự.`,
   },
 };
 
@@ -272,6 +282,32 @@ function cleanGroqText(raw) {
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/<think>[\s\S]*$/i, '')
     .trim();
+}
+
+// (#136) Chốt đầu ra riêng cho pick_quote: cắt khối <think> còn sót (đường
+// Gemini không qua cleanGroqText), gộp khoảng trắng, bỏ ngoặc kép bao ngoài
+// và khóa tối đa ~220 ký tự tại biên câu/từ gần nhất.
+function clampQuoteOutput(raw) {
+  let t = String(raw ?? '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<think>[\s\S]*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[“"‘']+/, '')
+    .replace(/[”"’']+$/, '')
+    .trim();
+  if (t.length <= 220) return t;
+  const cut = t.slice(0, 220);
+  const lastStop = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '), cut.lastIndexOf('… '));
+  if (lastStop >= 80) return cut.slice(0, lastStop + 1).trim();
+  const lastSpace = cut.lastIndexOf(' ');
+  return (lastSpace >= 80 ? cut.slice(0, lastSpace) : cut).trim();
+}
+
+// Áp chuẩn đầu ra theo mode trước khi trả client (#136): chỉ pick_quote
+// bị khóa độ dài; các mode khác giữ nguyên văn bản như cũ.
+function finalizeModeText(mode, text) {
+  return mode === 'pick_quote' ? clampQuoteOutput(text) : text;
 }
 
 async function callGroq(model, apiKey, systemPrompt, userPrompt, generationConfig, signal) {
@@ -459,7 +495,7 @@ function geminiResultResponse(result, mode) {
   if (!result.text) {
     return friendlyError(502);
   }
-  return jsonResponse({ ok: true, mode, text: result.text }, 200);
+  return jsonResponse({ ok: true, mode, text: finalizeModeText(mode, result.text) }, 200); // (#136)
 }
 
 // Tự dò model (#115 + #117 + #118): gọi GET /v1beta/models (theo tối đa
@@ -628,13 +664,13 @@ export async function onRequestPost(context) {
           console.warn('[ai-assistant] Tự dò model Groq, thử:', discovered.models.join(', '));
           const second = await attemptGroqModels(discovered.models);
           if (second.result) {
-            return jsonResponse({ ok: true, mode, text: second.result.text }, 200);
+            return jsonResponse({ ok: true, mode, text: finalizeModeText(mode, second.result.text) }, 200); // (#136)
           }
           if (second.last) outcome = second;
         }
       }
       if (outcome.result) {
-        return jsonResponse({ ok: true, mode, text: outcome.result.text }, 200);
+        return jsonResponse({ ok: true, mode, text: finalizeModeText(mode, outcome.result.text) }, 200); // (#136)
       }
       return groqFailureResponse(outcome.last);
     }

@@ -142,6 +142,12 @@
             <span id="ai-summary-btn-label">Tóm tắt nhanh bằng AI</span>
           </button>
           <span id="ai-summary-note" class="hidden text-xs text-stone-400"></span>
+          <!-- (#136) Mở thẻ trích dẫn (quote card) cho cả Truyện chữ lẫn Truyện Chat -->
+          <button type="button" id="btn-quote-card"
+                  class="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-stone-300 bg-white px-3.5 text-sm font-semibold text-stone-700 transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:bg-white/5 dark:text-stone-200">
+            <span id="quote-btn-icon" class="inline-flex"></span>
+            <span>Tạo thẻ trích dẫn</span>
+          </button>
         </div>
         <div id="ai-summary-card" class="hidden mt-3 rounded-2xl border border-[#f59e0b]/40 bg-[#f59e0b]/[0.07] p-4 dark:border-amber-400/30 dark:bg-amber-400/10">
           <div class="flex items-center gap-2">
@@ -155,6 +161,55 @@
           </div>
           <ul id="ai-summary-list" class="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-stone-700 dark:text-stone-200"></ul>
           <p id="ai-summary-error" class="hidden mt-2 text-sm text-red-600"></p>
+        </div>
+      </div>
+
+      <!-- (#136) Thẻ trích dẫn: chọn thủ công/AI gợi ý -> xem trước Canvas -> tải PNG/chép chữ -->
+      <div id="quote-card-panel" class="mt-3 hidden rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#1c1c1c]">
+        <div class="flex items-center gap-2">
+          <p class="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-bold text-stone-700 dark:text-stone-200">
+            <span id="quote-card-icon" class="inline-flex text-[#b85c48]"></span> Tạo thẻ trích dẫn
+          </p>
+          <button type="button" id="quote-close" aria-label="Đóng thẻ trích dẫn" title="Đóng thẻ trích dẫn"
+                  class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-stone-400 transition hover:bg-stone-900/5 hover:text-stone-600 dark:hover:bg-white/10 dark:hover:text-stone-200">
+            <span id="quote-close-icon" class="inline-flex"></span>
+          </button>
+        </div>
+        <label for="quote-text" class="mt-3 block text-xs font-semibold text-stone-500 dark:text-stone-400">Nội dung trích dẫn</label>
+        <textarea id="quote-text" rows="3" maxlength="220" placeholder="Bôi đen một đoạn trong chương rồi mở thẻ này, bấm vào bong bóng thoại (truyện chat), hoặc nhờ AI gợi ý bên dưới."
+                  class="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-sm leading-relaxed text-stone-800 transition focus:border-[#b85c48] focus:outline-none dark:border-white/15 dark:bg-white/5 dark:text-stone-100"></textarea>
+        <div class="mt-1 flex items-center justify-between gap-2">
+          <p id="quote-note" class="hidden text-xs text-stone-400"></p>
+          <p id="quote-count" class="ml-auto text-[11px] text-stone-400">0/220</p>
+        </div>
+        <div class="mt-2 flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-1" role="group" aria-label="Giao diện thẻ trích dẫn">
+            <button type="button" data-qtheme="dark" class="quote-theme-btn inline-flex min-h-11 items-center rounded-full border px-3 text-xs font-semibold transition">Tối</button>
+            <button type="button" data-qtheme="light" class="quote-theme-btn inline-flex min-h-11 items-center rounded-full border px-3 text-xs font-semibold transition">Sáng</button>
+            <button type="button" data-qtheme="warm" class="quote-theme-btn inline-flex min-h-11 items-center rounded-full border px-3 text-xs font-semibold transition">Ấm cổ điển</button>
+          </div>
+          <button type="button" id="btn-quote-ai"
+                  class="ml-auto inline-flex min-h-11 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#b85c48] px-3.5 text-sm font-bold text-white shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60">
+            <span id="quote-ai-icon" class="inline-flex"></span>
+            <span id="quote-ai-label">Gợi ý câu đắt bằng AI</span>
+          </button>
+        </div>
+        <div id="quote-speaker-row" class="mt-3 hidden flex-wrap items-center gap-2">
+          <label class="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm text-stone-600 dark:text-stone-300">
+            <input type="checkbox" id="quote-show-name" class="h-4 w-4 accent-[#b85c48]">
+            Hiện tên nhân vật
+          </label>
+          <input type="text" id="quote-speaker" maxlength="60" placeholder="Tên nhân vật"
+                 class="min-h-11 min-w-0 flex-1 rounded-xl border border-stone-300 px-3 text-sm text-stone-800 transition focus:border-[#b85c48] focus:outline-none dark:border-white/15 dark:bg-white/5 dark:text-stone-100">
+        </div>
+        <canvas id="quote-canvas" width="1080" height="1350" class="mt-3 w-full rounded-xl border border-stone-200 dark:border-white/10"></canvas>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <button type="button" id="btn-quote-download" class="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#b85c48] px-4 text-sm font-bold text-white shadow-sm transition hover:bg-[#a04f3d]">
+            <span id="quote-download-icon" class="inline-flex"></span> Tải ảnh PNG
+          </button>
+          <button type="button" id="btn-quote-copy" class="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full border border-stone-300 px-4 text-sm font-semibold text-stone-700 transition hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:text-stone-200">
+            <span id="quote-copy-icon" class="inline-flex"></span> Sao chép trích dẫn
+          </button>
         </div>
       </div>
 

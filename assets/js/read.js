@@ -18,7 +18,7 @@ import {
 import {
   escapeHtml, storyUrl, readUrl, saveProgress, svgIcon, formatViews, richTextToHtml,
   stripRichMarkers, sceneBreakHtml, updateSeoMeta, seoDescriptionText, parseChatContent,
-  chatMessagesToText, avatarHtml, formatUserIdentity, timeAgo,
+  chatMessagesToText, stripCardEmoji, avatarHtml, formatUserIdentity, timeAgo,
   adminTierOf, identityBadgesHtml, glowNameClass, topAuthorStyle, commentSkinClass, commentSkinOverlayHtml,
   todayVN, questFlagGet, GIFT_PACKAGES, showToast, sharePageLink,
 } from './utils.js';
@@ -75,6 +75,22 @@ const aiSummaryCard = document.getElementById('ai-summary-card');
 const aiSummaryList = document.getElementById('ai-summary-list');
 const aiSummaryError = document.getElementById('ai-summary-error');
 const aiSummaryClose = document.getElementById('ai-summary-close');
+// (#136) Phần tử thẻ trích dẫn — khai báo cùng cụm với AI Tóm tắt để initQuoteUI dùng
+const quoteBtn = document.getElementById('btn-quote-card');
+const quotePanel = document.getElementById('quote-card-panel');
+const quoteTextEl = document.getElementById('quote-text');
+const quoteCountEl = document.getElementById('quote-count');
+const quoteNoteEl = document.getElementById('quote-note');
+const quoteCloseBtn = document.getElementById('quote-close');
+const quoteAiBtn = document.getElementById('btn-quote-ai');
+const quoteAiLabel = document.getElementById('quote-ai-label');
+const quoteSpeakerRow = document.getElementById('quote-speaker-row');
+const quoteShowNameEl = document.getElementById('quote-show-name');
+const quoteSpeakerEl = document.getElementById('quote-speaker');
+const quoteCanvasEl = document.getElementById('quote-canvas');
+const quoteDownloadBtn = document.getElementById('btn-quote-download');
+const quoteCopyBtn = document.getElementById('btn-quote-copy');
+const quoteThemeBtns = document.querySelectorAll('.quote-theme-btn');
 
 // Thanh tiến độ cuộn (read.html)
 const progressBar = document.getElementById('reading-progress');
@@ -1183,6 +1199,7 @@ async function renderChapter() {
   const chapter = state.chapter;
   const label = chapter.title?.trim() || `Chương ${chapter.chapter_number}`;
   resetAiSummaryUI(); // hiện nút Tóm tắt nhanh + đóng thẻ cũ cho chương mới (#114)
+  resetQuoteUI(); // đóng thẻ trích dẫn cho chương mới (#136)
 
   // Chuẩn bị nội dung cho trình nghe audio (tách câu + bọc span highlight)
   tts.sentences = [];
@@ -2135,6 +2152,441 @@ async function onAiSummaryClick() {
   }
 }
 
+// ------------------------- Thẻ trích dẫn (#136) -------------------------
+// Tạo Quote Card ngay trong trang đọc: chọn thủ công (bôi đen đoạn văn /
+// bấm bong bóng thoại khi thẻ đang mở) hoặc nhờ AI gợi ý câu đắt
+// (mode pick_quote của ai-assistant; API lỗi -> fallback chọn câu nổi bật
+// phía client). Thẻ render bằng Canvas thuần, 3 giao diện Dark/Sáng/Ấm.
+
+const QUOTE_CARD_W = 1080;
+const QUOTE_CARD_H = 1350;
+const QUOTE_MAX_LEN = 220;
+const QUOTE_THEMES = {
+  dark: { bg1: '#26201a', bg2: '#171310', fg: '#f5efe6', sub: '#b8a894', accent: '#d1745f', frame: 'rgba(209,116,95,0.40)' },
+  light: { bg1: '#fffdf8', bg2: '#f3ecdd', fg: '#292524', sub: '#78716c', accent: '#b85c48', frame: 'rgba(184,92,72,0.28)' },
+  warm: { bg1: '#f8ecd2', bg2: '#ecd9a8', fg: '#4a2c14', sub: '#8a6a3b', accent: '#b45309', frame: 'rgba(146,64,14,0.45)' },
+};
+let quoteBusy = false;
+let quoteTheme = 'dark';
+let quotePanelOpen = false;
+let quoteStashSelection = '';
+
+// Làm sạch câu trích dẫn để hiển thị: bỏ emoji (stripCardEmoji ở utils),
+// bỏ ngoặc kép bao ngoài, gộp khoảng trắng và khóa ~220 ký tự tại biên
+// câu/từ gần nhất. Không sửa dữ liệu gốc trong DB.
+function cleanQuoteText(raw, max = QUOTE_MAX_LEN) {
+  let t = stripCardEmoji(String(raw ?? ''))
+    .replace(/^[“"‘']+/, '')
+    .replace(/[”"’']+$/, '')
+    .trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const lastStop = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '), cut.lastIndexOf('… '));
+  if (lastStop >= 60) return cut.slice(0, lastStop + 1).trim();
+  const lastSpace = cut.lastIndexOf(' ');
+  return (lastSpace >= 60 ? cut.slice(0, lastSpace) : cut).trim();
+}
+
+function setQuoteNote(msg) {
+  if (!quoteNoteEl) return;
+  quoteNoteEl.textContent = msg || '';
+  quoteNoteEl.classList.toggle('hidden', !msg);
+}
+
+function updateQuoteCount() {
+  if (quoteCountEl) quoteCountEl.textContent = `${quoteTextEl?.value.length || 0}/${QUOTE_MAX_LEN}`;
+}
+
+function setQuoteText(text) {
+  if (!quoteTextEl) return;
+  quoteTextEl.value = cleanQuoteText(text);
+  updateQuoteCount();
+  renderQuoteCanvas();
+}
+
+function setQuoteSpeaker(name, show) {
+  if (quoteSpeakerEl && name) quoteSpeakerEl.value = stripCardEmoji(name).slice(0, 60);
+  if (quoteShowNameEl && show) quoteShowNameEl.checked = true;
+}
+
+// Đoạn văn độc giả đang bôi đen trong khung đọc (nếu có)
+function selectionInReader() {
+  try {
+    const sel = window.getSelection?.();
+    if (!sel || sel.isCollapsed) return '';
+    const node = sel.anchorNode;
+    const el = node?.nodeType === 1 ? node : node?.parentElement;
+    if (!el || !els.content.contains(el)) return '';
+    return cleanQuoteText(sel.toString());
+  } catch { return ''; }
+}
+
+// Lấy lời thoại + tên nhân vật từ một bong bóng chat (khi thẻ đang mở,
+// click bong bóng được chặn riêng trong initQuoteUI để không phá cơ chế
+// "chạm để đọc tiếp" của truyện chat).
+function extractBubbleQuote(bubble) {
+  const nameEl = bubble.querySelector('.font-semibold');
+  const speaker = stripCardEmoji(nameEl?.textContent || '');
+  const box = bubble.querySelector('[class*="rounded-2xl"]');
+  let text = (box?.textContent || bubble.textContent || '').trim();
+  if (speaker && text.startsWith(speaker)) text = text.slice(speaker.length).trim();
+  return { text: cleanQuoteText(text), speaker };
+}
+
+function updateQuoteThemeButtons() {
+  quoteThemeBtns?.forEach((btn) => {
+    const on = btn.dataset.qtheme === quoteTheme;
+    btn.className = `quote-theme-btn inline-flex min-h-11 items-center rounded-full border px-3 text-xs font-semibold transition ${on
+      ? 'border-transparent bg-[#b85c48] text-white shadow-sm'
+      : 'border-stone-300 text-stone-600 hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:text-stone-300'}`;
+  });
+}
+
+function openQuotePanel() {
+  quotePanelOpen = true;
+  quotePanel?.classList.remove('hidden');
+  const sel = quoteStashSelection || selectionInReader();
+  quoteStashSelection = '';
+  if (sel) setQuoteText(sel);
+  if (isChatStory()) {
+    quoteSpeakerRow?.classList.remove('hidden');
+    quoteSpeakerRow?.classList.add('flex');
+  }
+  updateQuoteCount();
+  renderQuoteCanvas();
+}
+
+function closeQuotePanel() {
+  quotePanelOpen = false;
+  quotePanel?.classList.add('hidden');
+}
+
+// Dựng thẻ trích dẫn trên Canvas (1080x1350, không thư viện ngoài)
+function renderQuoteCanvas() {
+  const canvas = quoteCanvasEl;
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const th = QUOTE_THEMES[quoteTheme] || QUOTE_THEMES.dark;
+  const W = QUOTE_CARD_W, H = QUOTE_CARD_H;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, th.bg1);
+  grad.addColorStop(1, th.bg2);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Khung viền đôi cổ điển
+  ctx.strokeStyle = th.frame;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(36, 36, W - 72, H - 72);
+  ctx.lineWidth = 1;
+  ctx.strokeRect(52, 52, W - 104, H - 104);
+
+  const quote = cleanQuoteText(quoteTextEl?.value || '') || 'Hãy nhập hoặc chọn một câu trích dẫn…';
+  const speakerOn = !!quoteShowNameEl?.checked;
+  const speaker = stripCardEmoji(quoteSpeakerEl?.value || '');
+  const showSpeaker = speakerOn && !!speaker;
+
+  // Dấu mở trích dẫn khổ lớn
+  ctx.fillStyle = th.accent;
+  ctx.textAlign = 'left';
+  ctx.font = '150px Georgia, "Times New Roman", serif';
+  ctx.fillText('“', 96, 250);
+
+  const x = 110;
+  const maxW = W - 220;
+  const startY = 330;
+  const bottomReserve = 340 + (showSpeaker ? 84 : 0);
+  const availH = H - bottomReserve - startY;
+  let fontSize = 50;
+  let lines = [];
+  for (const size of [50, 46, 42, 38, 34, 30]) {
+    fontSize = size;
+    ctx.font = `${size}px Georgia, "Times New Roman", serif`;
+    lines = wrapCanvasLines(ctx, quote, maxW);
+    if (lines.length * size * 1.45 <= availH) break;
+  }
+  ctx.fillStyle = th.fg;
+  const lineH = fontSize * 1.45;
+  let y = startY;
+  for (const line of lines) {
+    ctx.fillText(line, x, y);
+    y += lineH;
+  }
+
+  if (showSpeaker) {
+    ctx.font = '600 36px Georgia, "Times New Roman", serif';
+    ctx.fillStyle = th.accent;
+    ctx.fillText(`— ${speaker}`, x, y + 8);
+  }
+
+  // Khối meta dưới đáy: đường kẻ + tên truyện + chương/bút danh + thương hiệu
+  ctx.strokeStyle = th.frame;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x, H - 318);
+  ctx.lineTo(W - x, H - 318);
+  ctx.stroke();
+
+  const fitLine = (text) => {
+    let t = String(text || '');
+    while (t.length > 8 && ctx.measureText(t).width > maxW) t = t.slice(0, -2).trimEnd();
+    return t.length && ctx.measureText(t).width > maxW ? '…' : t;
+  };
+
+  const storyTitle = stripCardEmoji(state.story?.title || 'Tài Văn Các');
+  ctx.font = '700 42px Georgia, "Times New Roman", serif';
+  ctx.fillStyle = th.fg;
+  ctx.fillText(fitLine(storyTitle), x, H - 244);
+
+  const chapNo = state.chapter?.chapter_number;
+  const author = stripCardEmoji(state.story?.author_name || '');
+  const metaParts = [];
+  if (chapNo) metaParts.push(`Chương ${chapNo}`);
+  if (author) metaParts.push(author);
+  ctx.font = '32px Georgia, "Times New Roman", serif';
+  ctx.fillStyle = th.sub;
+  ctx.fillText(fitLine(metaParts.join(' · ')), x, H - 186);
+
+  ctx.textAlign = 'center';
+  ctx.font = '700 30px Georgia, "Times New Roman", serif';
+  ctx.fillStyle = th.accent;
+  ctx.fillText('TÀI VĂN CÁC', W / 2, H - 96);
+  ctx.textAlign = 'left';
+}
+
+// Ngắt dòng theo chiều rộng đo được trên canvas (thuần text, kiểm thử được)
+function wrapCanvasLines(ctx, text, maxWidth) {
+  const words = String(text || '').split(/\s+/).filter(Boolean);
+  const lines = [];
+  let cur = '';
+  const piecesOf = (w) => {
+    if (ctx.measureText(w).width <= maxWidth) return [w];
+    const parts = [];
+    let chunk = '';
+    for (const ch of w) {
+      const test = chunk + ch;
+      if (ctx.measureText(test).width > maxWidth && chunk) { parts.push(chunk); chunk = ch; }
+      else chunk = test;
+    }
+    if (chunk) parts.push(chunk);
+    return parts;
+  };
+  for (const w of words) {
+    for (const piece of piecesOf(w)) {
+      const test = cur ? `${cur} ${piece}` : piece;
+      if (!cur || ctx.measureText(test).width <= maxWidth) cur = test;
+      else { lines.push(cur); cur = piece; }
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines.length ? lines : [''];
+}
+
+// Fallback phía client khi AI bận/chưa cấu hình: chấm điểm heuristic từng
+// câu (thoại có ngoặc kép, dấu cảm/than, từ cảm xúc, độ dài đẹp) và chọn
+// câu ấn tượng nhất; truyện chat bỏ tiền tố "Tên nhân vật:".
+function pickFallbackQuote(text, isChat) {
+  const candidates = [];
+  for (const rawLine of String(text || '').split(/\n+/)) {
+    let line = rawLine.trim();
+    if (!line) continue;
+    if (isChat) {
+      const m = line.match(/^[^:]{1,40}:\s+(.+)$/);
+      if (m) line = m[1].trim();
+    }
+    const sentences = line.split(/(?<=[.!?…])\s+/).map((s) => s.trim()).filter(Boolean);
+    for (const s of (sentences.length ? sentences : [line])) candidates.push(s);
+  }
+  let best = '';
+  let bestScore = -Infinity;
+  for (const raw of candidates) {
+    const cand = cleanQuoteText(raw);
+    if (cand.length < 25 || cand.length > QUOTE_MAX_LEN) continue;
+    let score = 0;
+    if (/["“”«»]/.test(cand)) score += 30;
+    if (/[!?]$/.test(cand)) score += 20;
+    if (/(yêu|thương|nhớ|hận|hứa|đợi|chờ|mãi mãi|không bao giờ|sống|chết|khóc|đau|buồn)/i.test(cand)) score += 15;
+    if (cand.length >= 60 && cand.length <= 150) score += 20;
+    else if (cand.length >= 40) score += 8;
+    if (/^\d/.test(cand)) score -= 10;
+    if (score > bestScore) { bestScore = score; best = cand; }
+  }
+  if (best) return best;
+  for (const rawLine of String(text || '').split(/\n+/)) {
+    const line = cleanQuoteText(rawLine);
+    if (line.length >= 15) return line;
+  }
+  return '';
+}
+
+// Gọi Trợ lý AI chọn câu đắt (mode pick_quote, #136) — cùng hợp đồng
+// { mode, text } -> { ok, text } và timeout như Tóm tắt nhanh (#114).
+async function callAiPickQuote(text) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_SUMMARY_TIMEOUT_MS);
+  try {
+    const res = await fetch('/api/ai-assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'pick_quote', text }),
+      signal: controller.signal,
+    });
+    let data = null;
+    try { data = await res.json(); } catch { /* môi trường chưa bật Pages Functions */ }
+    if (!res.ok || !data?.ok || !String(data.text || '').trim()) {
+      throw new Error(String(data?.error || AI_SUMMARY_FRIENDLY_ERROR));
+    }
+    return cleanQuoteText(data.text);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function onQuoteAiClick() {
+  if (quoteBusy) return;
+  const text = aiChapterPlainText();
+  if (text.trim().length < 40) {
+    setQuoteNote('Chương này còn quá ngắn để gợi ý câu trích dẫn.');
+    return;
+  }
+  quoteBusy = true;
+  if (quoteAiBtn) quoteAiBtn.disabled = true;
+  if (quoteAiLabel) quoteAiLabel.textContent = 'Đang chọn câu đắt…';
+  setQuoteNote('');
+  try {
+    const picked = await callAiPickQuote(text.slice(0, 12000)); // muc tran phia server (pick_quote: 12000)
+    if (!picked) throw new Error('AI không trả câu trích dẫn nào.');
+    setQuoteText(picked);
+    setQuoteNote('AI đã chọn một câu nổi bật — bạn sửa lại tùy ý trước khi tải thẻ.');
+  } catch (e) {
+    console.warn('[read] AI gợi ý trích dẫn lỗi, dùng câu nổi bật phía client:', e);
+    const fb = pickFallbackQuote(text, isChatStory());
+    if (fb) {
+      setQuoteText(fb);
+      setQuoteNote('AI đang bận — đã tự chọn câu nổi bật trong chương này.');
+    } else {
+      setQuoteNote('Chưa chọn được câu trích dẫn — hãy bôi đen một đoạn rồi mở lại thẻ này.');
+    }
+  } finally {
+    quoteBusy = false;
+    if (quoteAiBtn) quoteAiBtn.disabled = false;
+    if (quoteAiLabel) quoteAiLabel.textContent = 'Gợi ý câu đắt bằng AI';
+  }
+}
+
+function downloadQuotePng() {
+  if (!quoteCanvasEl) return;
+  renderQuoteCanvas();
+  quoteCanvasEl.toBlob((blob) => {
+    if (!blob) { showToast('Chưa tạo được ảnh thẻ, thử lại sau.'); return; }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `trich-dan-${storyId}-chuong-${state.chapter?.chapter_number || 'x'}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    showToast('Đã tải thẻ trích dẫn PNG');
+  }, 'image/png');
+}
+
+async function copyQuoteText() {
+  const quote = cleanQuoteText(quoteTextEl?.value || '');
+  if (!quote) { showToast('Chưa có nội dung trích dẫn để sao chép'); return; }
+  const lines = [`“${quote}”`];
+  const speaker = stripCardEmoji(quoteSpeakerEl?.value || '');
+  if (isChatStory() && quoteShowNameEl?.checked && speaker) lines.push(`— ${speaker}`);
+  const title = stripCardEmoji(state.story?.title || '');
+  const chapNo = state.chapter?.chapter_number;
+  if (title) lines.push(`— ${title}${chapNo ? ` · Chương ${chapNo}` : ''}`);
+  lines.push('Tài Văn Các');
+  const full = lines.join('\n');
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(full);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = full;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    showToast('Đã sao chép trích dẫn');
+  } catch {
+    showToast('Không sao chép được — hãy bôi đen đoạn trích rồi chép tay.');
+  }
+}
+
+function initQuoteUI() {
+  const setIcon = (id, name, cls) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = svgIcon(name, cls);
+  };
+  setIcon('quote-btn-icon', 'quote', 'h-4 w-4');
+  setIcon('quote-card-icon', 'image', 'h-4 w-4');
+  setIcon('quote-close-icon', 'close', 'h-4 w-4');
+  setIcon('quote-ai-icon', 'sparkles', 'h-4 w-4');
+  setIcon('quote-download-icon', 'arrowDown', 'h-4 w-4');
+  setIcon('quote-copy-icon', 'share', 'h-4 w-4');
+
+  // Giữ lại đoạn bôi đen trước khi click nút làm mất vùng chọn
+  quoteBtn?.addEventListener('mousedown', () => { quoteStashSelection = selectionInReader(); });
+  quoteBtn?.addEventListener('click', () => { quotePanelOpen ? closeQuotePanel() : openQuotePanel(); });
+  quoteCloseBtn?.addEventListener('click', closeQuotePanel);
+  quoteAiBtn?.addEventListener('click', onQuoteAiClick);
+  quoteDownloadBtn?.addEventListener('click', downloadQuotePng);
+  quoteCopyBtn?.addEventListener('click', copyQuoteText);
+  quoteTextEl?.addEventListener('input', () => { updateQuoteCount(); renderQuoteCanvas(); });
+  quoteSpeakerEl?.addEventListener('input', () => renderQuoteCanvas());
+  quoteShowNameEl?.addEventListener('change', () => renderQuoteCanvas());
+  quoteThemeBtns?.forEach((btn) => btn.addEventListener('click', () => {
+    quoteTheme = btn.dataset.qtheme || 'dark';
+    updateQuoteThemeButtons();
+    renderQuoteCanvas();
+  }));
+
+  // Chọn nhanh từ bong bóng thoại khi thẻ đang mở (#136): chặn capture để
+  // không kích hoạt "chạm để đọc tiếp" của truyện chat trong lúc lấy câu.
+  els.content?.addEventListener('click', (e) => {
+    if (!quotePanelOpen) return;
+    const bubble = e.target.closest('.chat-bubble');
+    if (!bubble || bubble.getAttribute('aria-hidden') === 'true') return;
+    e.stopPropagation();
+    e.preventDefault();
+    const { text, speaker } = extractBubbleQuote(bubble);
+    if (text) {
+      setQuoteText(text);
+      if (speaker) setQuoteSpeaker(speaker, true);
+      showToast('Đã lấy câu thoại vào thẻ trích dẫn');
+    }
+  }, true);
+
+  updateQuoteThemeButtons();
+}
+
+function resetQuoteUI() {
+  quoteBusy = false;
+  quotePanelOpen = false;
+  quoteStashSelection = '';
+  quotePanel?.classList.add('hidden');
+  if (quoteTextEl) quoteTextEl.value = '';
+  if (quoteSpeakerEl) quoteSpeakerEl.value = '';
+  if (quoteShowNameEl) quoteShowNameEl.checked = false;
+  quoteSpeakerRow?.classList.add('hidden');
+  quoteSpeakerRow?.classList.remove('flex');
+  if (quoteAiBtn) quoteAiBtn.disabled = false;
+  if (quoteAiLabel) quoteAiLabel.textContent = 'Gợi ý câu đắt bằng AI';
+  setQuoteNote('');
+  updateQuoteCount();
+  quoteTheme = 'dark';
+  updateQuoteThemeButtons();
+  renderQuoteCanvas(); // vẽ nền trống sẵn (panel đang ẩn) cho lần mở đầu
+}
+
 // ------------------------- Khởi động -------------------------
 
 // Chạy một bước khởi tạo mà không để lỗi của nó sập cả trang (#116):
@@ -2185,6 +2637,7 @@ async function init() {
   safeStep('Áp dụng nền đọc', applyTheme);
   safeStep('Áp dụng cỡ chữ', applyFont);
   safeStep('Khởi tạo khối AI tóm tắt', initAiSummaryUI);
+  safeStep('Khởi tạo thẻ trích dẫn', initQuoteUI); // (#136)
 
   if (!storyId || !chapterId) {
     renderMessage('Thiếu thông tin truyện hoặc chương. Hãy mở chương từ trang truyện để đọc tiếp.', true);
