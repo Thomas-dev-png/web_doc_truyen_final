@@ -1,5 +1,5 @@
 // ============================================================
-// functions/api/ai-assistant.js — Decision #114 + #115: Trợ Lý AI An Toàn
+// functions/api/ai-assistant.js — Decision #114 + #115 + #117: Trợ Lý AI
 // qua Cloudflare Pages Function (route POST /api/ai-assistant).
 //
 // Proxy bảo mật tới Google Gemini API: khóa GEMINI_API_KEY chỉ đọc từ
@@ -20,15 +20,30 @@
 // Google (400 khóa không hợp lệ / 429 giới hạn / 403 chưa bật quyền /
 // mã thực tế) thay vì thông báo chung chung; nội dung bị lọc an toàn
 // (finishReason/blockReason SAFETY) báo rõ để người dùng sửa đoạn văn.
+//
+// Decision #117 (sửa 400 Bad Request trên bản live): payload dùng sai
+// tên trường `system_instruction` (chuẩn v1beta là `systemInstruction`)
+// cùng lỗi khóa còn khoảng trắng/dấu ngoặc thừa khi cấu hình trên
+// Cloudflare khiến Google trả 400. Nay khóa luôn được làm sạch bằng
+// trim + bỏ dấu ngoặc đầu/cuối, payload chỉ dùng trường chuẩn
+// (systemInstruction + contents + generationConfig + safetySettings
+// BLOCK_ONLY_HIGH), gặp 400/404 tự thử lần lượt chuỗi model ổn định
+// rồi mới tới danh sách tự dò đã lọc loại trừ (embedding/imagen/veo/
+// aqa/tts/image/robotics), và lỗi 400 cuối cùng kèm lý do rút gọn từ
+// error.message của Google để dễ chẩn đoán.
 // ============================================================
 
 const GEMINI_TIMEOUT_MS = 15000;
-const MAX_TEXT_CHARS = 12000;
-// Danh sách model Flash ưu tiên (#115) — env.GEMINI_MODEL luôn đứng đầu
-// khi được đặt; tự dò thêm qua GET /v1beta/models nếu tất cả đều 404.
-const PREFERRED_MODELS = ['gemini-2.5-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash-lite'];
+// Giới hạn độ dài đầu vào theo chế độ (#117) — tránh vượt giới hạn token
+// của model Flash nhỏ: tóm tắt chương được gửi tối đa ~18.000 ký tự,
+// viết tiếp/chuốt văn/văn án tối đa ~8.000 ký tự.
+const MODE_TEXT_LIMITS = { synopsis: 8000, continue: 8000, polish: 8000, summarize: 18000 };
+// Danh sách model Flash ưu tiên (#117) — env.GEMINI_MODEL luôn đứng đầu
+// khi được đặt; gặp 400/404 tự chuyển model tiếp theo trong danh sách,
+// hết danh sách mới tự dò thêm qua GET /v1beta/models (đã lọc loại trừ).
+const PREFERRED_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'];
 const FRIENDLY_ERROR = 'Trợ lý AI đang tạm nghỉ hoặc chưa cấu hình khóa API, vui lòng thử lại sau.';
-const API_KEY_INVALID_ERROR = 'Khóa GEMINI_API_KEY không hợp lệ, vui lòng kiểm tra lại trong cài đặt Cloudflare.';
+const API_KEY_INVALID_ERROR = 'Khóa API Gemini chưa hợp lệ, vui lòng kiểm tra lại GEMINI_API_KEY trên Cloudflare.';
 const RATE_LIMIT_ERROR = 'Trợ lý AI đang chạm giới hạn lượt gọi miễn phí trong phút, vui lòng đợi 30 giây rồi thử lại.';
 const FORBIDDEN_ERROR = 'Khóa API chưa được bật quyền truy cập Gemini API hoặc bị giới hạn khu vực.';
 const SAFETY_ERROR = 'Nội dung bị bộ lọc an toàn của AI từ chối do có từ ngữ nhạy cảm, vui lòng sửa lại đoạn văn rồi thử lại.';
@@ -116,7 +131,7 @@ async function callGemini(model, apiKey, systemPrompt, userPrompt, generationCon
         'x-goog-api-key': apiKey,
       },
       body: JSON.stringify({
-        system_instruction: { parts: [{ text: systemPrompt }] },
+        systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
         generationConfig,
         safetySettings: SAFETY_SETTINGS,
@@ -144,12 +159,29 @@ async function callGemini(model, apiKey, systemPrompt, userPrompt, generationCon
   };
 }
 
-// Ánh xạ lỗi upstream Google thành thông điệp tiếng Việt chi tiết (#115)
+// Lý do rút gọn từ error.message của Google (#117) — gộp khoảng trắng,
+// cắt tối đa 120 ký tự để thông báo lỗi 400 vẫn gọn trên giao diện.
+function shortGoogleReason(message) {
+  const cleaned = String(message || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return '';
+  return cleaned.length > 120 ? `${cleaned.slice(0, 117).trimEnd()}...` : cleaned;
+}
+
+// Ánh xạ lỗi upstream Google thành thông điệp tiếng Việt chi tiết (#115/#117)
 // — giữ nguyên shape { ok: false, error } cho client.
 function upstreamErrorResponse(result) {
   const detail = `${result.errorStatus || ''} ${result.errorMessage || ''}`;
   if (result.status === 400 && /API_KEY_INVALID|API key not valid/i.test(detail)) {
     return failWith(API_KEY_INVALID_ERROR, 400);
+  }
+  if (result.status === 400) {
+    const reason = shortGoogleReason(result.errorMessage);
+    return failWith(
+      reason
+        ? `Không thể kết nối máy chủ AI (mã 400: ${reason})`
+        : 'Không thể kết nối máy chủ AI (mã 400), vui lòng thử lại sau.',
+      400,
+    );
   }
   if (result.status === 429) {
     return failWith(RATE_LIMIT_ERROR, 429);
@@ -176,29 +208,35 @@ function geminiResultResponse(result, mode) {
   return jsonResponse({ ok: true, mode, text: result.text }, 200);
 }
 
-// Tự dò model (#115): gọi GET /v1beta/models rồi chọn model đầu tiên có
-// tên chứa "flash" và hỗ trợ generateContent. Trả null khi không tìm
-// được / lỗi mạng — caller tự trả lỗi (mã 404) thân thiện.
-async function discoverGeminiFlashModel(apiKey, signal) {
+// Tự dò model (#115 + #117): gọi GET /v1beta/models rồi lọc lấy các model
+// Flash hỗ trợ generateContent, loại bỏ mọi model embedding / imagen /
+// veo / aqa / tts / image / robotics (gọi sai loại model là nguyên nhân
+// 400 kinh điển) — chuỗi model dò được nối tiếp sau danh sách ưu tiên.
+// Trả mảng rỗng khi không tìm được / lỗi mạng.
+const DISCOVER_EXCLUDED = ['embedding', 'imagen', 'veo', 'aqa', 'tts', 'image', 'robotics'];
+async function discoverGeminiFlashModels(apiKey, signal) {
   try {
     const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
       method: 'GET',
       headers: { 'x-goog-api-key': apiKey },
       signal,
     });
-    if (!res.ok) return null;
+    if (!res.ok) return [];
     let data = null;
-    try { data = await res.json(); } catch { return null; }
+    try { data = await res.json(); } catch { return []; }
     const models = Array.isArray(data?.models) ? data.models : [];
-    const found = models.find((m) => {
-      const name = String(m?.name || '');
-      const methods = Array.isArray(m?.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
-      return /flash/i.test(name) && methods.includes('generateContent');
-    });
-    return found ? String(found.name).replace(/^models\//, '') : null;
+    return models
+      .map((m) => ({
+        name: String(m?.name || ''),
+        methods: Array.isArray(m?.supportedGenerationMethods) ? m.supportedGenerationMethods : [],
+      }))
+      .filter((m) => /flash/i.test(m.name)
+        && m.methods.includes('generateContent')
+        && !DISCOVER_EXCLUDED.some((bad) => m.name.toLowerCase().includes(bad)))
+      .map((m) => m.name.replace(/^models\//, ''));
   } catch (e) {
     console.warn('[ai-assistant] Tự dò model Gemini lỗi:', e);
-    return null;
+    return [];
   }
 }
 
@@ -230,8 +268,9 @@ export async function onRequestPost(context) {
 
     const title = sliceInput(body?.title, 300).trim();
     const genre = sliceInput(body?.genre, 100).trim();
-    const text = sliceInput(body?.text, MAX_TEXT_CHARS);
-    const idea = sliceInput(body?.idea ?? body?.text, MAX_TEXT_CHARS);
+    const textLimit = MODE_TEXT_LIMITS[mode] || 8000;
+    const text = sliceInput(body?.text, textLimit);
+    const idea = sliceInput(body?.idea ?? body?.text, 8000);
 
     if (mode === 'synopsis') {
       if (!title && !idea.trim()) {
@@ -241,7 +280,10 @@ export async function onRequestPost(context) {
       return failWith('Chưa có nội dung để xử lý — hãy viết thêm rồi thử lại.', 400);
     }
 
-    const apiKey = String(env?.GEMINI_API_KEY || '').trim();
+    // Làm sạch khóa (#117): bỏ khoảng trắng và dấu ngoặc kép thừa hay gặp
+    // khi cấu hình biến môi trường trên Cloudflare — khóa "sạch" mới
+    // không bị Google trả 400 API key not valid oan.
+    const apiKey = String(env?.GEMINI_API_KEY || '').trim().replace(/^["']+|["']+$/g, '').trim();
     if (!apiKey) {
       return friendlyError(503);
     }
@@ -251,27 +293,45 @@ export async function onRequestPost(context) {
       temperature: prompt.temperature,
       maxOutputTokens: prompt.maxOutputTokens,
     };
-    // Tự chọn model (#115): thử lần lượt env.GEMINI_MODEL rồi các model
-    // Flash chuẩn; chỉ khi TẤT CẢ đều 404 (deprecated/không khả dụng với
-    // khóa mới) mới tự dò qua GET /v1beta/models. Lỗi khác 404 dùng chung
-    // khóa/hạn mức (400 khóa sai, 403 chưa bật quyền, 429 giới hạn...)
-    // nên trả thông báo chi tiết ngay, không thử model tiếp theo.
+    // Tự chọn model (#115 + #117): thử lần lượt env.GEMINI_MODEL rồi chuỗi
+    // model Flash ổn định; gặp 400 (tham số/model không hỗ trợ) hoặc 404
+    // thì TỰ ĐỘNG thử model tiếp theo thay vì trả lỗi ngay. Hết chuỗi ưu
+    // tiên mới tự dò thêm qua GET /v1beta/models (đã lọc loại trừ). Lỗi
+    // 429/403 dùng chung khóa/hạn mức nên thông báo chi tiết ngay; nội
+    // dung bị lọc an toàn cũng trả ngay vì đổi model không đổi kết quả.
     const envModel = String(env?.GEMINI_MODEL || '').trim();
     const preferredModels = [...new Set([envModel, ...PREFERRED_MODELS].filter(Boolean))];
+    const triedModels = new Set();
+    let lastResult = null;
 
-    for (const model of preferredModels) {
-      const result = await callGemini(model, apiKey, prompt.system, userPrompt, generationConfig, controller.signal);
-      if (result.status === 404) continue;
-      return geminiResultResponse(result, mode);
-    }
-
-    const discovered = await discoverGeminiFlashModel(apiKey, controller.signal);
-    if (discovered && !preferredModels.includes(discovered)) {
-      const result = await callGemini(discovered, apiKey, prompt.system, userPrompt, generationConfig, controller.signal);
-      if (result.status !== 404) {
-        return geminiResultResponse(result, mode);
+    const attemptModels = async (models) => {
+      for (const model of models) {
+        if (triedModels.has(model)) continue;
+        triedModels.add(model);
+        const result = await callGemini(model, apiKey, prompt.system, userPrompt, generationConfig, controller.signal);
+        if (result.blockReason === 'SAFETY' || result.finishReason === 'SAFETY') {
+          return geminiResultResponse(result, mode);
+        }
+        if (result.ok && result.text) {
+          return geminiResultResponse(result, mode);
+        }
+        if (!result.ok && result.status !== 400 && result.status !== 404) {
+          return geminiResultResponse(result, mode);
+        }
+        lastResult = result; // 400/404 (hoặc 200 rỗng): thử model tiếp theo
       }
-    }
+      return null;
+    };
+
+    const firstPass = await attemptModels(preferredModels);
+    if (firstPass) return firstPass;
+
+    const discoveredModels = await discoverGeminiFlashModels(apiKey, controller.signal);
+    const secondPass = await attemptModels(discoveredModels);
+    if (secondPass) return secondPass;
+
+    if (lastResult && !lastResult.ok) return upstreamErrorResponse(lastResult);
+    if (lastResult) return friendlyError(502);
     return failWith('Không thể kết nối máy chủ AI (mã 404), vui lòng thử lại sau.', 502);
   } catch (e) {
     // Timeout (AbortError) hoặc lỗi mạng: vẫn trả JSON thân thiện.

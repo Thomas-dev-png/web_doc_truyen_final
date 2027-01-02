@@ -1840,7 +1840,7 @@ async function onAiSummaryClick() {
   if (aiSummaryBtnIcon) aiSummaryBtnIcon.innerHTML = svgIcon('refresh', 'h-3.5 w-3.5 animate-spin');
   showAiSummaryError('');
   try {
-    const summary = await callAiSummarize(text.slice(0, 12000));
+    const summary = await callAiSummarize(text.slice(0, 18000)); // muc tran phia server (#117)
     aiSummaryCacheSet(summary);
     renderAiSummaryText(summary);
     aiSummaryCard?.classList.remove('hidden');

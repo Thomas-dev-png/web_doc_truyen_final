@@ -3354,6 +3354,10 @@ async function runAiChapter(mode) {
       rangeStart = range.start;
       rangeEnd = range.end;
     }
+    // Tran 8.000 ky tu thong nhat voi server (#117): vuot muc thi chi
+    // chuot phan dau va rangeEnd cung hep theo de khi Thay the khong
+    // nuot phan van ban chua gui AI.
+    if (rangeEnd - rangeStart > 8000) rangeEnd = rangeStart + 8000;
     payload = { mode, text: value.slice(rangeStart, rangeEnd) };
   }
 
