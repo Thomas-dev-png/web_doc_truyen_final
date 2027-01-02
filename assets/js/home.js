@@ -21,7 +21,7 @@ import {
   escapeHtml, storyUrl, readUrl, formatViews, formatDate, GENRES,
   getFollows, removeFollow, getReadingProgress, progressInfo, svgIcon, timeAgo,
   topStoryBadgeHtml, topStoryRankOf, topAuthorStyle, topAuthorBadgeHtml, coverCornerBadgesHtml,
-  featuredBadgeHtml, CURATED_TAGS, FEATURED_TAGS, canonicalStoryTag,
+  featuredBadgeHtml, CURATED_TAG_GROUPS, CURATED_TAGS, FEATURED_TAGS, canonicalStoryTag, normalizeStoryTags,
 } from './utils.js';
 
 const PAGE_SIZE = 12;
@@ -32,6 +32,36 @@ const state = { search: '', genre: '', progress: '', format: 'all', sort: 'updat
 // Chuẩn hóa tag về tên chuẩn rồi chữ thường (#131): so khớp không phân
 // biệt hoa/thường lẫn đồng nghĩa (đam mỹ == Yaoi == yaoi), phủ cả tag cũ.
 function normTag(t) { return canonicalStoryTag(t).toLowerCase(); }
+
+// (#133) Token màu pill thống nhất toàn thanh lọc: thường = nền trung
+// tính + viền mảnh; active = MỘT màu nhấn duy nhất (#b85c48) cho mọi nhóm.
+const FILTER_BTN_BASE = 'inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border px-3.5 text-xs font-medium transition';
+const FILTER_BTN_ON = 'border-transparent bg-[#b85c48] text-white shadow-sm';
+const FILTER_BTN_OFF = 'border-stone-300 bg-white text-stone-600 hover:border-[#b85c48] hover:text-[#b85c48] dark:border-white/15 dark:bg-white/5 dark:text-stone-300 dark:hover:text-[#d1745f]';
+
+// (#133) Bỏ emoji khỏi tiêu đề/mô tả ở tầng hiển thị trên card (không sửa
+// dữ liệu gốc) để thẻ gọn, nhất quán — gồm cả biến thể VS16 + nối ZWJ.
+function stripCardEmoji(text) {
+  return String(text ?? '')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// (#133) Tag hiển thị trên card: tối đa 3, ưu tiên tag khớp bộ lọc hiện
+// tại (theo tên chuẩn), còn lại theo thứ tự đã lưu; extra = số tag dư.
+function pickCardTags(storyTags, activeTags = []) {
+  const all = normalizeStoryTags(storyTags);
+  const active = new Set((activeTags || []).map((t) => canonicalStoryTag(t).toLowerCase()));
+  const matched = all.filter((t) => active.has(t.toLowerCase()));
+  const rest = all.filter((t) => !active.has(t.toLowerCase()));
+  const ordered = [...matched, ...rest];
+  return {
+    shown: ordered.slice(0, 3),
+    extra: Math.max(0, ordered.length - 3),
+    matchedKeys: new Set(matched.map((t) => t.toLowerCase())),
+  };
+}
 let leaderboardTab = 'views';
 let topStoryIds = []; // Top 1-3 theo lượt xem (#85) — huy hiệu TOP trên bìa thẻ
 let topAuthorRanks = new Map(); // author_id -> hạng Top tác giả (#85)
@@ -47,7 +77,7 @@ function cacheEls() {
     newStrip: document.getElementById('new-strip'),
     featuredStrip: document.getElementById('featured-strip'),
     meta: document.getElementById('result-meta'),
-    genreFilter: document.getElementById('genre-filter'),
+    genreSelect: document.getElementById('genre-select'),
     statusFilter: document.getElementById('status-filter'),
     formatFilter: document.getElementById('format-filter'),
     sortSelect: document.getElementById('sort-select'),
@@ -112,10 +142,12 @@ function coverHtml(story, showBadge = true) {
   return `${fallback}${img}${badgeHtml}`;
 }
 
-function progressPill(story) {
+// (#133) Trạng thái tiến độ xuống dòng metadata dạng chữ + chấm màu,
+// thay pill tô màu riêng để card bớt nhiễu.
+function progressMeta(story) {
   if (!story.progress_status) return '';
   const info = progressInfo(story.progress_status);
-  return `<span class="rounded-full px-2 py-0.5 text-[10px] font-semibold text-white ${info.cls}">${escapeHtml(info.label)}</span>`;
+  return `<span class="inline-flex items-center gap-1.5"><span class="h-1.5 w-1.5 shrink-0 rounded-full ${info.cls}"></span>${escapeHtml(info.label)}</span>`;
 }
 
 function cardActions(story, firstChapter) {
@@ -135,14 +167,15 @@ function renderCard(story, firstChapter) {
   const latestLine = lcFresh
     ? `<p class="mt-1.5 flex items-center gap-1.5 truncate text-xs font-medium text-emerald-600 dark:text-emerald-400">${svgIcon('sparkles', 'h-3.5 w-3.5 shrink-0')} Chương ${lc.chapter_number}${lc.title?.trim() ? ` · ${escapeHtml(lc.title.trim())}` : ''}<span class="shrink-0 font-normal text-stone-400 dark:text-stone-500">· ${freshTimeLabel(lc.created_at)}</span></p>`
     : '';
+  const cardTags = pickCardTags(story.tags, state.tags); // (#133) tối đa 3 tag, ưu tiên khớp bộ lọc
   const meta1 = [
     story.author_id
       ? `<span data-profile-id="${escapeHtml(story.author_id)}" title="Xem hồ sơ tác giả" class="inline-flex cursor-pointer items-center gap-1 transition hover:text-[#b85c48] dark:hover:text-[#d1745f]">${svgIcon('pen', 'h-3.5 w-3.5')} ${escapeHtml(story.author_name || 'Đang cập nhật')}</span>`
       : `<span class="inline-flex items-center gap-1">${svgIcon('pen', 'h-3.5 w-3.5')} ${escapeHtml(story.author_name || 'Đang cập nhật')}</span>`,
     story.genre ? `<span class="inline-flex items-center gap-1">${svgIcon('tag', 'h-3.5 w-3.5')} ${escapeHtml(story.genre)}</span>` : '',
-    progressPill(story),
+    progressMeta(story),
     featuredBadgeHtml(story),
-    story.story_type === 'chat' ? `<span class="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] text-amber-300 border border-amber-400/50 font-semibold">${svgIcon('message', 'h-3 w-3')} Truyện Chat</span>` : '',
+    story.story_type === 'chat' ? `<span class="inline-flex items-center gap-1">${svgIcon('message', 'h-3.5 w-3.5')} Truyện Chat</span>` : '',
   ].filter(Boolean).join('<span class="opacity-40">·</span>');
 
   const meta2 = [
@@ -156,22 +189,23 @@ function renderCard(story, firstChapter) {
 
   return `
     <article class="group flex gap-3 rounded-2xl border border-stone-200 bg-white p-3 shadow-sm transition duration-200 hover:shadow-md dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4">
-      <a href="${storyUrl(story.id)}" class="relative w-24 shrink-0 sm:w-28" aria-label="${escapeHtml(story.title)}">
+      <a href="${storyUrl(story.id)}" class="relative w-24 shrink-0 sm:w-28" aria-label="${escapeHtml(stripCardEmoji(story.title))}">
         <div class="relative aspect-[2/3] overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">
           ${coverHtml(story)}
         </div>
       </a>
       <div class="flex min-w-0 flex-1 flex-col">
         <a href="${storyUrl(story.id)}">
-          <h3 class="line-clamp-2 font-bold leading-snug text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(story.title)}</h3>
+          <h3 class="line-clamp-2 font-bold leading-snug text-stone-900 transition group-hover:text-[#b85c48] dark:text-white dark:group-hover:text-[#d1745f]">${escapeHtml(stripCardEmoji(story.title))}</h3>
         </a>
         <div class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-stone-500 dark:text-stone-400">${meta1}</div>
         <div class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-stone-400 dark:text-stone-500">${meta2}</div>
-        <p class="mt-1.5 line-clamp-2 text-sm leading-relaxed text-stone-500 dark:text-stone-400">${escapeHtml(story.description || '')}</p>
+        <p class="mt-1.5 line-clamp-2 text-sm leading-relaxed text-stone-500 dark:text-stone-400">${escapeHtml(stripCardEmoji(story.description || ''))}</p>
         ${latestLine}
-        ${(Array.isArray(story.tags) && story.tags.length) ? `
+        ${cardTags.shown.length ? `
           <div class="mt-1.5 flex flex-wrap gap-1.5">
-            ${story.tags.map((t) => `<a href="index.html?tag=${encodeURIComponent(t)}" class="inline-flex items-center gap-1 rounded-full border border-[#f59e0b]/40 px-2.5 py-0.5 text-[11px] font-medium text-amber-600 transition hover:bg-[#f59e0b]/10 dark:text-amber-400" title="Lọc truyện theo tag: ${escapeHtml(t)}">${svgIcon('tag', 'h-2.5 w-2.5')} ${escapeHtml(t)}</a>`).join('')}
+            ${cardTags.shown.map((t) => `<a href="index.html?tag=${encodeURIComponent(t)}" class="inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${cardTags.matchedKeys.has(t.toLowerCase()) ? 'border-[#b85c48]/50 text-[#b85c48] hover:bg-[#b85c48]/10 dark:text-[#d1745f]' : 'border-stone-300 text-stone-500 hover:border-[#b85c48]/50 hover:text-[#b85c48] dark:border-white/15 dark:text-stone-400 dark:hover:text-[#d1745f]'}" title="Lọc truyện theo tag: ${escapeHtml(t)}">${svgIcon('tag', 'h-2.5 w-2.5')} ${escapeHtml(t)}</a>`).join('')}
+            ${cardTags.extra ? `<span class="inline-flex min-h-8 items-center rounded-full border border-stone-200 px-2.5 py-1 text-[11px] font-medium text-stone-400 dark:border-white/10 dark:text-stone-500" title="Còn ${cardTags.extra} tag nữa">+${cardTags.extra}</span>` : ''}
           </div>` : ''}
         <div class="mt-auto flex flex-wrap gap-2 pt-2.5">${cardActions(story, firstChapter)}</div>
       </div>
@@ -321,16 +355,16 @@ function setShelfTab(tab) {
 
 // ------------------------- Lọc thể loại & phân trang -------------------------
 
-function renderGenreChips() {
-  if (!els.genreFilter) return;
-  const chip = (genre) => `
-    <button type="button" data-genre="${escapeHtml(genre)}" class="rounded-full border px-3.5 py-1.5 text-xs font-medium transition
-      ${state.genre === genre
-        ? 'border-[#b85c48] bg-[#b85c48] text-white shadow-sm'
-        : 'border-stone-300 text-stone-600 hover:bg-stone-100 dark:border-white/10 dark:text-stone-300 dark:hover:bg-white/5'}">
-      ${escapeHtml(genre || 'Tất cả')}
-    </button>`;
-  els.genreFilter.innerHTML = chip('') + GENRES.map((g) => chip(g)).join('');
+// (#133) Thể loại chuyển từ hàng chip sang select cao 44px đồng bộ với
+// các điều khiển khác — hàng lọc chính gọn hẳn một tầng.
+function renderGenreSelect() {
+  const sel = document.getElementById('genre-select');
+  if (!sel) return;
+  if (!sel.options.length) {
+    sel.innerHTML = `<option value="">Tất cả thể loại</option>`
+      + GENRES.map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
+  }
+  sel.value = state.genre || '';
 }
 
 function pageWindow(page, total, span = 2) {
@@ -446,24 +480,62 @@ export function loadTagFromUrl() {
   state.tags = parseTagListParam(params.get('tag') || '');
 }
 
-// (#131) Hàng lọc nhanh "Tag nổi bật": mặc định 10 tag phổ biến, bấm
-// "Xem tất cả tag" mở rộng đủ danh mục chuẩn; chọn nhiều tag = lọc
-// truyện chứa đồng thời mọi tag đã chọn (AND).
-let tagFilterExpanded = false;
+// (#133) Hàng Tag gọn: tối đa 8 tag nổi bật + nút mở Bảng Tag 3 nhóm.
+// Chọn nhiều tag = lọc truyện chứa đồng thời mọi tag đã chọn (AND).
+const FEATURED_VISIBLE = 8;
+let tagPanelOpen = false;
+let tagPanelQuery = '';
 
 function renderTagQuickFilter() {
   const wrap = document.getElementById('tag-quick-filter');
   if (!wrap) return;
-  const visible = tagFilterExpanded ? CURATED_TAGS : FEATURED_TAGS;
   const selected = new Set(state.tags.map((t) => t.toLowerCase()));
-  const chipCls = (active) => `inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition ${
-    active
-      ? 'border-[#f59e0b] bg-[#f59e0b]/15 font-semibold text-amber-600 dark:text-amber-400'
-      : 'border-stone-300 text-stone-600 hover:border-[#f59e0b]/60 hover:text-amber-600 dark:border-white/15 dark:text-stone-300 dark:hover:text-amber-400'}`;
-  wrap.innerHTML = `
-    <span class="inline-flex items-center gap-1 text-xs font-semibold text-stone-500 dark:text-stone-400">${svgIcon('tag', 'h-3.5 w-3.5')} Tag nổi bật</span>
-    ${visible.map((t) => `<button type="button" data-quick-tag="${escapeHtml(t)}" aria-pressed="${selected.has(t.toLowerCase())}" class="${chipCls(selected.has(t.toLowerCase()))}">${escapeHtml(t)}</button>`).join('')}
-    <button type="button" data-toggle-tag-list class="px-1 py-1 text-xs font-medium text-stone-400 underline-offset-2 transition hover:text-[#b85c48] hover:underline dark:text-stone-500">${tagFilterExpanded ? 'Thu gọn' : 'Xem tất cả tag'}</button>`;
+  wrap.innerHTML = FEATURED_TAGS.slice(0, FEATURED_VISIBLE).map((t) => {
+    const on = selected.has(t.toLowerCase());
+    return `<button type="button" data-quick-tag="${escapeHtml(t)}" aria-pressed="${on}" class="${FILTER_BTN_BASE} ${on ? FILTER_BTN_ON : FILTER_BTN_OFF}">${escapeHtml(t)}</button>`;
+  }).join('');
+  // Huy hiệu đếm trên nút mở Bảng Tag + dòng đếm trong panel
+  const countBadge = document.getElementById('tag-panel-count');
+  if (countBadge) {
+    countBadge.textContent = String(state.tags.length);
+    countBadge.classList.toggle('hidden', state.tags.length === 0);
+  }
+  const activeCount = document.getElementById('tag-panel-active-count');
+  if (activeCount) {
+    activeCount.textContent = state.tags.length ? `Đang lọc ${state.tags.length} tag` : 'Chưa lọc tag nào';
+  }
+}
+
+// (#133) Bảng Tag 3 nhóm: đủ 23 tag chuẩn theo CURATED_TAG_GROUPS, lọc
+// theo ô tìm nhanh (tagPanelQuery); nhóm trống bị ẩn, rỗng hoàn toàn
+// hiện dòng thông báo. Panel mở vẫn chọn/bỏ được nhiều tag liên tiếp.
+function renderTagPanel() {
+  const groupsWrap = document.getElementById('tag-panel-groups');
+  if (!groupsWrap) return;
+  const selected = new Set(state.tags.map((t) => t.toLowerCase()));
+  const q = tagPanelQuery.trim().toLowerCase();
+  const chip = (t) => {
+    const on = selected.has(t.toLowerCase());
+    return `<button type="button" data-panel-tag="${escapeHtml(t)}" aria-pressed="${on}" class="${FILTER_BTN_BASE} ${on ? FILTER_BTN_ON : FILTER_BTN_OFF}">${escapeHtml(t)}</button>`;
+  };
+  groupsWrap.innerHTML = CURATED_TAG_GROUPS.map((g) => {
+    const tags = q ? g.tags.filter((t) => t.toLowerCase().includes(q)) : g.tags;
+    if (!tags.length) return '';
+    return `<div>
+      <p class="text-[11px] font-semibold uppercase tracking-wide text-stone-400">${escapeHtml(g.name)}</p>
+      <div class="mt-1.5 flex flex-wrap gap-1.5">${tags.map(chip).join('')}</div>
+    </div>`;
+  }).join('') || '<p class="text-xs text-stone-400 dark:text-stone-500">Không có tag nào khớp tìm kiếm.</p>';
+}
+
+function setTagPanelOpen(open) {
+  tagPanelOpen = open;
+  document.getElementById('tag-panel')?.classList.toggle('hidden', !open);
+  document.getElementById('tag-panel-toggle')?.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) {
+    renderTagPanel();
+    document.getElementById('tag-panel-search')?.focus({ preventScroll: true });
+  }
 }
 
 function toggleQuickTag(tag) {
@@ -476,6 +548,7 @@ function toggleQuickTag(tag) {
   syncUrl();
   renderTagQuickFilter();
   renderTagFilter();
+  renderTagPanel(); // (#133) panel (nếu đang mở) đồng bộ chip vừa bấm
   loadStories();
 }
 
@@ -964,25 +1037,17 @@ function renderStatusFilter() {
   if (!els.statusFilter) return;
   els.statusFilter.querySelectorAll('button[data-status]').forEach((btn) => {
     const on = (btn.dataset.status || '') === state.progress;
-    btn.classList.toggle('border-[#b85c48]', on);
-    btn.classList.toggle('bg-[#b85c48]', on);
-    btn.classList.toggle('text-white', on);
-    btn.classList.toggle('text-stone-600', !on);
-    btn.classList.toggle('dark:text-stone-300', !on);
+    btn.className = `${FILTER_BTN_BASE} ${on ? FILTER_BTN_ON : FILTER_BTN_OFF}`; // (#133) một màu active duy nhất
   });
 }
 
-// Bộ lọc định dạng (#73): Tất cả định dạng / Truyện chữ / Truyện Chat — nút bật dùng hổ phách
+// Bộ lọc định dạng (#73): Tất cả định dạng / Truyện chữ / Truyện Chat —
+// (#133) nút bật dùng cùng màu nhấn #b85c48 như mọi nhóm khác.
 function renderFormatFilter() {
   if (!els.formatFilter) return;
   els.formatFilter.querySelectorAll('button[data-format]').forEach((btn) => {
     const on = (btn.dataset.format || 'all') === (state.format || 'all');
-    btn.classList.toggle('border-amber-400', on);
-    btn.classList.toggle('bg-amber-500', on);
-    btn.classList.toggle('text-white', on);
-    btn.classList.toggle('font-semibold', on);
-    btn.classList.toggle('text-stone-600', !on);
-    btn.classList.toggle('dark:text-stone-300', !on);
+    btn.className = `${FILTER_BTN_BASE} ${on ? FILTER_BTN_ON : FILTER_BTN_OFF}`;
   });
 }
 
@@ -1035,10 +1100,14 @@ function clearFilters() {
   state.sort = 'updated';
   state.page = 1;
   syncUrl();
-  renderGenreChips();
+  renderGenreSelect();
   renderStatusFilter();
   renderFormatFilter();
   renderTagQuickFilter(); // (#131)
+  tagPanelQuery = '';
+  const panelSearch = document.getElementById('tag-panel-search');
+  if (panelSearch) panelSearch.value = '';
+  renderTagPanel();
   if (els.sortSelect) els.sortSelect.value = 'updated';
   loadStories();
 }
@@ -1079,7 +1148,7 @@ function setGenre(genre) {
   if (genre) q.set('genre', genre); else q.delete('genre');
   const qs = q.toString();
   history.replaceState(null, '', 'index.html' + (qs ? `?${qs}` : ''));
-  renderGenreChips();
+  renderGenreSelect();
   loadStories();
 }
 
@@ -1129,10 +1198,9 @@ function bindEvents() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
 
-  els.genreFilter?.addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-genre]');
-    if (!btn || btn.dataset.genre === state.genre) return;
-    setGenre(btn.dataset.genre);
+  // (#133) Thể loại là select: đổi lựa chọn -> lọc ngay như chip cũ
+  document.getElementById('genre-select')?.addEventListener('change', (e) => {
+    setGenre(e.target.value);
   });
 
   // Bộ lọc nâng cao: Trạng thái + Sắp xếp + Xóa bộ lọc
@@ -1166,14 +1234,33 @@ function bindEvents() {
     loadStories();
   });
 
-  // Hàng Tag nổi bật: bấm chip chọn/bỏ tag, nút mở rộng xem tất cả (#131)
+  // Hàng Tag gọn: bấm chip nổi bật chọn/bỏ tag (#133)
   document.getElementById('tag-quick-filter')?.addEventListener('click', (e) => {
     const chip = e.target.closest('[data-quick-tag]');
-    if (chip) { toggleQuickTag(chip.dataset.quickTag); return; }
-    if (e.target.closest('[data-toggle-tag-list]')) {
-      tagFilterExpanded = !tagFilterExpanded;
+    if (chip) toggleQuickTag(chip.dataset.quickTag);
+  });
+
+  // (#133) Bảng Tag 3 nhóm: mở/đóng, chọn/bỏ tag, xóa lọc, tìm nhanh
+  document.getElementById('tag-panel-toggle')?.addEventListener('click', () => {
+    setTagPanelOpen(!tagPanelOpen);
+  });
+  document.getElementById('tag-panel')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-panel-tag]');
+    if (chip) { toggleQuickTag(chip.dataset.panelTag); return; }
+    if (e.target.closest('#tag-panel-clear')) {
+      if (!state.tags.length) return;
+      state.tags = [];
+      state.page = 1;
+      syncUrl();
+      renderTagFilter();
       renderTagQuickFilter();
+      renderTagPanel();
+      loadStories();
     }
+  });
+  document.getElementById('tag-panel-search')?.addEventListener('input', (e) => {
+    tagPanelQuery = e.target.value;
+    renderTagPanel();
   });
 
   els.clearFilters?.addEventListener('click', clearFilters);
@@ -1243,7 +1330,7 @@ async function init() {
   cacheEls();
   state.search = urlSearch;
   if (els.sortSelect) els.sortSelect.value = state.sort;
-  renderGenreChips();
+  renderGenreSelect();
   renderStatusFilter();
   renderFormatFilter();
   renderShelf();
