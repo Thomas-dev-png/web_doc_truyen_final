@@ -8,7 +8,7 @@
 //   lại từ email (PASSWORD_RECOVERY hoặc hash type=recovery)
 // ============================================================
 
-import { signIn, signUp, signOut, authErrorMessage, getCurrentUser, requestPasswordReset, updatePassword, onAuthEvent } from './auth.js';
+import { signIn, signUp, signOut, authErrorMessage, getCurrentUser, requestPasswordReset, updatePassword, onAuthEvent, signInWithGoogle, ensureProfileForUser } from './auth.js';
 import { updateProfile } from './api.js';
 
 const params = new URLSearchParams(location.search);
@@ -70,6 +70,10 @@ const els = {
   recoverySubmit: document.getElementById('recovery-submit'),
   recoverySubmitText: document.getElementById('recovery-submit-text'),
   recoverySpinner: document.getElementById('recovery-spinner'),
+  googleBlock: document.getElementById('google-block'),
+  googleLogin: document.getElementById('google-login'),
+  googleLoginText: document.getElementById('google-login-text'),
+  googleError: document.getElementById('google-error'),
 };
 
 // ?tab=register (hoặc legacy ?mode=signup) mở thẳng form Đăng ký
@@ -100,6 +104,7 @@ function applyView() {
   els.resetForm?.classList.toggle('hidden', view !== 'reset');
   els.recoveryForm?.classList.toggle('hidden', view !== 'recovery');
   els.authTabs?.classList.toggle('hidden', !loginOn && !signupOn);
+  els.googleBlock?.classList.toggle('hidden', view === 'reset' || view === 'recovery');
 }
 
 function showView(nextView) {
@@ -281,7 +286,11 @@ els.resetForm?.addEventListener('submit', async (e) => {
 });
 
 // --- Đặt lại mật khẩu mới từ link email (#123) ---
-onAuthEvent((event) => {
+onAuthEvent((event, session) => {
+  // (#124) Đăng nhập (kể cả từ Google) quay về trang này: bảo đảm hồ sơ.
+  if (event === 'SIGNED_IN' && session?.user) {
+    ensureProfileForUser(session.user).catch(() => { /* đã warn trong auth.js */ });
+  }
   if (event === 'PASSWORD_RECOVERY') {
     recoveryMode = true;
     showView('recovery');
@@ -320,6 +329,58 @@ els.recoveryForm?.addEventListener('submit', async (e) => {
     setError(els.recoveryError, authErrorMessage(err));
   } finally {
     setLoading(els.recoverySubmit, els.recoverySubmitText, els.recoverySpinner, false, 'Lưu mật khẩu mới');
+  }
+});
+
+// --- Tiếp tục với Google (#124) ---
+// Đích sau OAuth: ưu tiên ?redirect=..., không có thì dùng ?next= sẵn có
+// (chuẩn hóa về đường dẫn nội bộ tuyệt đối để signInWithGoogle kiểm tra).
+const rawRedirect = params.get('redirect') || next;
+const googleRedirect = rawRedirect.startsWith('/') ? rawRedirect : `/${rawRedirect}`;
+
+function setGoogleError(message) {
+  if (!els.googleError) return;
+  els.googleError.textContent = message;
+  els.googleError.classList.toggle('hidden', !message);
+}
+
+// Google/Supabase có thể trả lỗi ngược về login.html qua query hoặc hash
+// (error/error_description) — hiện lỗi tiếng Việt một lần rồi dọn tham
+// số lỗi khỏi URL (giữ nguyên hash khôi phục mật khẩu nếu có).
+(() => {
+  const fromSearch = new URLSearchParams(location.search);
+  const fromHash = new URLSearchParams(location.hash.replace(/^#/, ''));
+  const desc = fromSearch.get('error_description') || fromHash.get('error_description')
+    || fromSearch.get('error') || fromHash.get('error');
+  if (!desc) return;
+  const cleanDesc = desc.replace(/\+/g, ' ').trim().slice(0, 160);
+  setGoogleError(`Đăng nhập Google không thành công${cleanDesc ? `: ${cleanDesc}` : ''}. Vui lòng thử lại hoặc đăng nhập bằng email.`);
+  fromSearch.delete('error');
+  fromSearch.delete('error_description');
+  const qs = fromSearch.toString();
+  const keepHash = fromHash.get('type') === 'recovery' ? location.hash : '';
+  history.replaceState(null, '', 'login.html' + (qs ? `?${qs}` : '') + keepHash);
+})();
+
+els.googleLogin?.addEventListener('click', async () => {
+  setGoogleError('');
+  els.googleLogin.disabled = true;
+  els.googleLoginText.textContent = 'Đang chuyển hướng tới Google…';
+  try {
+    const { data, error } = await signInWithGoogle(googleRedirect);
+    if (error) {
+      setGoogleError(authErrorMessage(error));
+      els.googleLogin.disabled = false;
+      els.googleLoginText.textContent = 'Tiếp tục với Google';
+      return;
+    }
+    // Thường trình duyệt tự chuyển hướng tới Google; dự phòng khi SDK
+    // trả về URL mà chưa điều hướng.
+    if (data?.url) window.location.href = data.url;
+  } catch (err) {
+    setGoogleError(authErrorMessage(err));
+    els.googleLogin.disabled = false;
+    els.googleLoginText.textContent = 'Tiếp tục với Google';
   }
 });
 
