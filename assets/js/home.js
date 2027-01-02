@@ -20,7 +20,7 @@ import { fetchStories, fetchFirstChapters, fetchLatestChaptersBatch, fetchMyProf
 import {
   escapeHtml, storyUrl, readUrl, formatViews, formatDate, GENRES,
   getFollows, removeFollow, getReadingProgress, progressInfo, svgIcon, timeAgo,
-  topStoryBadgeHtml, topStoryRankOf, topAuthorStyle, topAuthorBadgeHtml,
+  topStoryBadgeHtml, topStoryRankOf, topAuthorStyle, topAuthorBadgeHtml, coverCornerBadgesHtml,
   featuredBadgeHtml,
 } from './utils.js';
 
@@ -71,19 +71,17 @@ function freshTimeLabel(ts) {
   return label ? label.charAt(0).toUpperCase() + label.slice(1) : '';
 }
 
-// Huy hiệu độ mới trên ảnh bìa (#80): truyện tạo < 24h -> MỚI (nền #b85c48);
-// cập nhật chương < 24h -> CHƯƠNG MỚI (nền emerald-600). Chưa đủ dữ kiện -> ''.
-function freshBadgeFor(story) {
+// Độ mới của truyện (#80, rút gọn nhãn bìa ở #121): truyện tạo < 24h ->
+// 'new' (nhãn MỚI nền #b85c48); cập nhật chương < 24h -> 'chapter' (nhãn
+// MỚI nền emerald-600). Chưa đủ dữ kiện -> ''. Nhãn bìa chỉ hiện ở góc
+// trên-trái khi truyện KHÔNG có huy hiệu TOP (xem coverCornerBadgesHtml).
+function freshKindFor(story) {
   const H24 = 24 * 60 * 60 * 1000;
   const now = Date.now();
   const created = story?.created_at ? new Date(story.created_at).getTime() : NaN;
-  if (!Number.isNaN(created) && now - created < H24) {
-    return `<span class="inline-flex items-center rounded-full bg-[#b85c48] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white shadow-md">Mới</span>`;
-  }
+  if (!Number.isNaN(created) && now - created < H24) return 'new';
   const lcAt = story?.latestChapter?.created_at ? new Date(story.latestChapter.created_at).getTime() : NaN;
-  if (!Number.isNaN(lcAt) && now - lcAt < H24) {
-    return `<span class="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white shadow-md">${svgIcon('sparkles', 'h-3 w-3')} Chương mới</span>`;
-  }
+  if (!Number.isNaN(lcAt) && now - lcAt < H24) return 'chapter';
   return '';
 }
 
@@ -99,25 +97,17 @@ function coverHtml(story, showBadge = true) {
            class="absolute inset-0 block h-full w-full object-cover transition duration-300 group-hover:scale-105"
            onerror="this.classList.add('hidden');" />`
     : '';
-  const badges = [];
-  // Huy hiệu TOP 1-3 theo lượt xem đứng đầu cột huy hiệu trên bìa (#85);
-  // TRUYỆN CHAT / MỚI / CHƯƠNG MỚI xếp ngay bên dưới, không chồng lấn.
-  if (showBadge) {
-    const topBadge = topStoryBadgeHtml(topStoryRankOf(topStoryIds, story.id));
-    if (topBadge) badges.push(topBadge);
-    // Huy hiệu ĐỀ CỬ 24h bằng Linh Thạch (#90) — ngay dưới TOP, trên TRUYỆN CHAT/MỚI.
-    const featuredBadge = featuredBadgeHtml(story);
-    if (featuredBadge) badges.push(featuredBadge);
-  }
-  if (showBadge && story.story_type === 'chat') {
-    badges.push(`<span class="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide text-[#251300] shadow-md">${svgIcon('message', 'h-3 w-3')} Truyện Chat</span>`);
-  }
-  if (showBadge) {
-    const fresh = freshBadgeFor(story);
-    if (fresh) badges.push(fresh);
-  }
-  const badgeHtml = badges.length
-    ? `<div class="absolute left-2 top-2 z-10 flex flex-col items-start gap-1">${badges.join('')}</div>` : '';
+  // Nhãn góc bìa (#121): tối đa 2 micro-badge ở 2 góc trái đối diện —
+  // trên-trái TOP (hoặc MỚI khi không có TOP), dưới-trái CHAT. Huy hiệu
+  // ĐỀ CỬ (#90) chuyển xuống cột thông tin bên phải (renderCard meta) để
+  // bìa thông thoáng, không che artwork trên mobile.
+  const badgeHtml = showBadge
+    ? coverCornerBadgesHtml({
+        rank: topStoryRankOf(topStoryIds, story.id),
+        freshKind: freshKindFor(story),
+        isChat: story.story_type === 'chat',
+      })
+    : '';
   return `${fallback}${img}${badgeHtml}`;
 }
 
@@ -150,6 +140,7 @@ function renderCard(story, firstChapter) {
       : `<span class="inline-flex items-center gap-1">${svgIcon('pen', 'h-3.5 w-3.5')} ${escapeHtml(story.author_name || 'Đang cập nhật')}</span>`,
     story.genre ? `<span class="inline-flex items-center gap-1">${svgIcon('tag', 'h-3.5 w-3.5')} ${escapeHtml(story.genre)}</span>` : '',
     progressPill(story),
+    featuredBadgeHtml(story),
     story.story_type === 'chat' ? `<span class="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] text-amber-300 border border-amber-400/50 font-semibold">${svgIcon('message', 'h-3 w-3')} Truyện Chat</span>` : '',
   ].filter(Boolean).join('<span class="opacity-40">·</span>');
 
@@ -164,8 +155,8 @@ function renderCard(story, firstChapter) {
 
   return `
     <article class="group flex gap-3 rounded-2xl border border-stone-200 bg-white p-3 shadow-sm transition duration-200 hover:shadow-md dark:border-white/10 dark:bg-[#1c1c1c] sm:gap-4 sm:p-4">
-      <a href="${storyUrl(story.id)}" class="relative w-28 shrink-0 sm:w-36" aria-label="${escapeHtml(story.title)}">
-        <div class="relative aspect-[3/4] overflow-hidden rounded-xl border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">
+      <a href="${storyUrl(story.id)}" class="relative w-24 shrink-0 sm:w-28" aria-label="${escapeHtml(story.title)}">
+        <div class="relative aspect-[2/3] overflow-hidden rounded-lg border border-stone-200 bg-stone-100 dark:border-white/10 dark:bg-white/5">
           ${coverHtml(story)}
         </div>
       </a>

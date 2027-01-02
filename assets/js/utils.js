@@ -764,10 +764,12 @@ export function isStoryFeatured(story, nowMs = Date.now()) {
   return Number.isFinite(until) && until > nowMs;
 }
 
-// Huy hiệu ĐỀ CỬ trên góc bìa (Trang chủ + Trang chi tiết).
+// Huy hiệu ĐỀ CỬ 24h bằng Linh Thạch (#90): từ #121 hiển thị ở CỘT THÔNG
+// TIN (thẻ truyện trang chủ, trang chi tiết, dải Đề Cử) thay vì đè lên
+// ảnh bìa — kích thước micro-badge siêu gọn như mọi nhãn bìa khác.
 export function featuredBadgeHtml(story) {
   if (!isStoryFeatured(story)) return '';
-  return `<span class="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide text-[#251300] shadow-md">${svgIcon('sparkles', 'h-3 w-3')} Đề Cử</span>`;
+  return `<span class="inline-flex items-center gap-1 whitespace-nowrap rounded bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none tracking-tight text-[#251300] shadow-md sm:text-[10px]">${svgIcon('sparkles', 'h-2.5 w-2.5')} Đề Cử</span>`;
 }
 
 // Ngày hôm nay theo giờ Việt Nam (YYYY-MM-DD) — khóa nhiệm vụ hằng ngày (#88).
@@ -875,13 +877,42 @@ const TOP_STORY_BADGE_STYLES = {
   3: 'bg-[#b85c48] text-white shadow-md ring-1 ring-[#d1745f]/70',
 };
 
-export function topStoryBadgeHtml(rank, opts = {}) {
+export function topStoryBadgeHtml(rank) {
   const cls = TOP_STORY_BADGE_STYLES[Number(rank)];
   if (!cls) return '';
-  const small = opts.size === 'sm';
-  const pad = small ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]';
-  const iconCls = small ? 'h-2.5 w-2.5' : 'h-3 w-3';
-  return `<span class="inline-flex items-center gap-1 rounded-full ${cls} ${pad} font-extrabold uppercase tracking-wide">${svgIcon('crown', iconCls)} TOP ${Number(rank)}</span>`;
+  // Micro-badge (#121): chữ 9px mobile / 10px desktop, leading-none,
+  // whitespace-nowrap (không bao giờ xuống 2 dòng), cao ~16-18px.
+  return `<span class="inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none tracking-tight sm:text-[10px] ${cls}">${svgIcon('crown', 'h-2.5 w-2.5')} TOP ${Number(rank)}</span>`;
+}
+
+// Nhãn góc bìa chuẩn #121: TỐI ĐA 2 micro-badge ở 2 góc đối diện bên TRÁI
+// ảnh bìa (chiếm <15% diện tích bìa, không che artwork):
+// - Góc trên-trái: huy hiệu TOP nếu có hạng; KHÔNG có hạng mới hiện MỚI.
+// - Góc dưới-trái: CHAT nếu là truyện chat (icon message h-2.5 w-2.5).
+// Cụm nhãn chi tiết (Truyện Chat / Chương mới / tình trạng / Đề Cử) nằm
+// ở cột thông tin bên phải bìa nên không bị mất khi bìa thu gọn nhãn.
+export function coverFreshBadgeHtml(freshKind) {
+  const base = 'inline-flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none tracking-tight shadow-md sm:text-[10px]';
+  if (freshKind === 'new') {
+    return `<span class="${base} bg-[#b85c48] text-white">Mới</span>`;
+  }
+  if (freshKind === 'chapter') {
+    return `<span class="${base} bg-emerald-600 text-white">${svgIcon('sparkles', 'h-2.5 w-2.5')} Mới</span>`;
+  }
+  return '';
+}
+
+export function coverChatBadgeHtml() {
+  return `<span class="inline-flex items-center gap-1 whitespace-nowrap rounded bg-gradient-to-r from-[#f59e0b] to-[#d97706] px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none tracking-tight text-[#251300] shadow-md sm:text-[10px]">${svgIcon('message', 'h-2.5 w-2.5')} Chat</span>`;
+}
+
+// Cụm nhãn góc bìa (#121) — trả HTML đã neo vị trí tuyệt đối để ghép
+// thẳng vào khung bìa `relative`. freshKind: 'new' | 'chapter' | ''.
+export function coverCornerBadgesHtml({ rank = null, freshKind = '', isChat = false } = {}) {
+  const topBadge = topStoryBadgeHtml(rank) || coverFreshBadgeHtml(freshKind);
+  const topLeft = topBadge ? `<span class="absolute left-1.5 top-1.5 z-10">${topBadge}</span>` : '';
+  const bottomLeft = isChat ? `<span class="absolute bottom-1.5 left-1.5 z-10">${coverChatBadgeHtml()}</span>` : '';
+  return `${topLeft}${bottomLeft}`;
 }
 
 // Tìm hạng Top (1-3) của một truyện trong danh sách id đã xếp hạng sẵn.

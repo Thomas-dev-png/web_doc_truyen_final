@@ -1059,7 +1059,7 @@ export async function fetchStoriesByAuthorId(authorId) {
   if (!authorId) return { stories: [], error: null };
   try {
     const selectTries = [
-      'id, title, cover_url, author_id, author_name, genre, progress_status, views, created_at',
+      'id, title, cover_url, author_id, author_name, genre, progress_status, views, story_type, created_at',
       'id, title, cover_url, author_id, author_name, genre, progress_status, views',
       'id, title, cover_url, genre, views',
     ];
