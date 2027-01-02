@@ -8,7 +8,7 @@
 // ============================================================
 
 import { supabase } from './config.js';
-import { toProgressValue, normalizeUnicode, parseChatContent, hasQuestFlag, questFlagSet, showToast } from './utils.js';
+import { toProgressValue, normalizeUnicode, parseChatContent, hasQuestFlag, questFlagSet, showToast, normalizeStoryTags, canonicalStoryTag } from './utils.js';
 
 // Timeout an toàn cho truy vấn đọc: quá 8 giây thì coi như lỗi (throw) để
 // các trang tự hiện thông báo nhẹ thay vì kẹt "Đang tải..." vô tận khi
@@ -40,7 +40,7 @@ const STORY_COLS =
 const STORY_COLS_BASE =
   'id, title, description, cover_url, author_id, status, author_name, genre, progress_status, views, tags, story_type';
 
-export async function fetchStories({ search = '', genre = '', progress = '', tag = '', story_type = '', sort = '', page = 1, pageSize = 12, all = false } = {}) {
+export async function fetchStories({ search = '', genre = '', progress = '', tag = '', tags = [], story_type = '', sort = '', page = 1, pageSize = 12, all = false } = {}) {
   const limit = all ? 60 : pageSize;
   const from = (page - 1) * limit;
   const to = from + limit - 1;
@@ -62,9 +62,14 @@ export async function fetchStories({ search = '', genre = '', progress = '', tag
     // Lọc theo định dạng truyện (#73): 'novel' (truyện chữ) / 'chat' (hội thoại)
     if (useType && story_type) query = query.eq('story_type', story_type === 'chat' ? 'chat' : 'novel');
 
-    // Lọc theo tag tự do (TEXT[]): PostgREST over — chỉ lọc khi có tag
-    // hợp lệ (đã trim, loại ký tự đặc biệt nguy hiểm).
-    if (tag) {
+    // Lọc theo tag (TEXT[]): PostgREST over.
+    // - tags[] (#131): tiền lọc bằng ov (khớp BẤT KỲ tag nào trong danh
+    //   sách gồm cả dạng thường để phủ tag cũ) rồi client lọc AND toàn bộ.
+    // - tag đơn: giữ nguyên eq. như trước cho các nơi gọi cũ (khối sự kiện).
+    const overFilter = buildTagsOverFilter(tags);
+    if (overFilter) {
+      query = query.over('tags', overFilter);
+    } else if (tag) {
       const safeTag = String(tag).trim().replace(/[%_\\]/g, '');
       if (safeTag) query = query.over('tags', `eq.${safeTag}`);
     }
@@ -394,18 +399,30 @@ const PROGRESS_WARNING = 'Truyện đã lưu nhưng "Tình trạng" bị bỏ tr
 
 // Map mọi giá trị (kể cả legacy tiếng Việt) về enum tiếng Anh của DB;
 // không nhận diện được / chuỗi rỗng -> NULL (CHECK luôn chấp nhận NULL).
-// Chuẩn hóa danh sách tag tự do: split theo dấu phẩy (,/,), trim,
-// chống trùng, loại ký tự đặc biệt, tối đa 6 tag/truyện (yêu cầu Product).
+// Chuẩn hóa tag dùng chung với utils (#131): ánh xạ đồng nghĩa/viết
+// thường về tên chuẩn, chống trùng, tối đa 6 tag/truyện.
 function normalizeTags(tags) {
-  const raw = Array.isArray(tags) ? tags : String(tags ?? '').split(/[,\uff0c]/);
-  const out = [];
-  for (const t of raw) {
-    const v = String(t ?? '').trim().replace(/[%_\\]/g, '');
-    if (!v) continue;
-    if (!out.includes(v)) out.push(v);
-    if (out.length >= 6) break;
+  return normalizeStoryTags(tags);
+}
+
+// Dựng chuỗi tiền lọc PostgREST `ov.{...}` cho danh sách tag (#131):
+// mỗi tag chuẩn kèm cả dạng chữ thường để phủ dữ liệu cũ chưa chuẩn
+// hóa; phần tử có khoảng trắng được đặt trong ngoặc kép theo cú pháp
+// mảng của PostgREST. Trả null khi không còn tag hợp lệ.
+function buildTagsOverFilter(tags) {
+  if (!Array.isArray(tags) || !tags.length) return null;
+  const values = [];
+  const seen = new Set();
+  for (const raw of tags) {
+    const canonical = canonicalStoryTag(raw).replace(/["\\%_]/g, '').trim();
+    if (!canonical) continue;
+    for (const v of [canonical, canonical.toLowerCase()]) {
+      if (seen.has(v)) continue;
+      seen.add(v);
+      values.push(/\s/.test(v) ? `"${v}"` : v);
+    }
   }
-  return out;
+  return values.length ? `ov.{${values.join(',')}}` : null;
 }
 
 function normalizeProgress(v) {

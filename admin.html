@@ -484,12 +484,17 @@
         </div>
         <div>
           <label for="story-tags" class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Tags (tối đa 6)</label>
-          <input id="story-tags" placeholder="Nhập tag, bấm Enter hoặc dấu phẩy để thêm"
+          <div id="story-tag-groups" class="mb-2 space-y-2"></div>
+          <input id="story-tags" list="story-tag-suggestions" placeholder="Nhập tag tùy chỉnh, bấm Enter hoặc dấu phẩy để thêm"
                  class="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-800 transition
                         placeholder:text-stone-400 focus:border-[#b85c48] focus:outline-none focus:ring-2 focus:ring-[#b85c48]/40
                         dark:border-stone-600 dark:bg-stone-800 dark:text-stone-100" />
+          <datalist id="story-tag-suggestions"></datalist>
           <div id="story-tags-chips" class="mt-1.5 flex flex-wrap gap-1.5"></div>
-          <p class="mt-1 text-xs text-stone-400 dark:text-stone-500">Tối đa 6 tag. Dấu phẩy / Enter thêm tag, bấm chip để bỏ.</p>
+          <div class="mt-1 flex flex-wrap items-center justify-between gap-2">
+            <p class="text-xs text-stone-400 dark:text-stone-500">Tối đa 6 tag. Dấu phẩy / Enter thêm tag, bấm chip để bỏ.</p>
+            <span id="story-tags-count" class="shrink-0 text-xs font-semibold text-stone-500 dark:text-stone-400">Đã chọn 0/6 tag</span>
+          </div>
         </div>
         <div>
           <span class="mb-1 block text-sm font-medium text-stone-700 dark:text-stone-300">Ảnh bìa</span>

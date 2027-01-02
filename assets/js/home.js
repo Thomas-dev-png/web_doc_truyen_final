@@ -21,16 +21,17 @@ import {
   escapeHtml, storyUrl, readUrl, formatViews, formatDate, GENRES,
   getFollows, removeFollow, getReadingProgress, progressInfo, svgIcon, timeAgo,
   topStoryBadgeHtml, topStoryRankOf, topAuthorStyle, topAuthorBadgeHtml, coverCornerBadgesHtml,
-  featuredBadgeHtml,
+  featuredBadgeHtml, CURATED_TAGS, FEATURED_TAGS, canonicalStoryTag,
 } from './utils.js';
 
 const PAGE_SIZE = 12;
 const SHELF_LIMIT = 4; // mỗi tab tủ sách hiển thị tối đa số thẻ để giữ gọn dọc
 
-const state = { search: '', genre: '', progress: '', format: 'all', sort: 'updated', page: 1, tag: '', ratings: {}, leaderboard: null, shelfTab: 'reading' };
+const state = { search: '', genre: '', progress: '', format: 'all', sort: 'updated', page: 1, tags: [], ratings: {}, leaderboard: null, shelfTab: 'reading' };
 
-// Chuẩn hóa tag: trim + chữ thường — so sánh không phân biệt hoa/thường (Cool-writer == cool-writer)
-function normTag(t) { return String(t ?? '').trim().toLowerCase(); }
+// Chuẩn hóa tag về tên chuẩn rồi chữ thường (#131): so khớp không phân
+// biệt hoa/thường lẫn đồng nghĩa (đam mỹ == Yaoi == yaoi), phủ cả tag cũ.
+function normTag(t) { return canonicalStoryTag(t).toLowerCase(); }
 let leaderboardTab = 'views';
 let topStoryIds = []; // Top 1-3 theo lượt xem (#85) — huy hiệu TOP trên bìa thẻ
 let topAuthorRanks = new Map(); // author_id -> hạng Top tác giả (#85)
@@ -208,12 +209,12 @@ function renderMeta(count, shown) {
   const n = shown ?? count;
   els.meta.textContent = keyword
     ? `Tìm "${keyword}": ${n} kết quả`
-    : state.tag ? `Tag \"${state.tag}\": ${n} kết quả` : `Hiển thị ${n} tác phẩm`;
+    : state.tags.length ? `Tag ${state.tags.join(', ')}: ${n} kết quả` : `Hiển thị ${n} tác phẩm`;
 }
 
 // Nút "Xóa bộ lọc" chỉ hiện khi có ít nhất 1 điều kiện lọc/sắp xếp đang bật
 function renderClearButton() {
-  const active = !!(state.search.trim() || state.genre || state.progress || state.format !== 'all' || state.tag || state.sort !== 'updated');
+  const active = !!(state.search.trim() || state.genre || state.progress || state.format !== 'all' || state.tags.length || state.sort !== 'updated');
   els.clearFilters?.classList.toggle('hidden', !active);
 }
 
@@ -410,23 +411,72 @@ function mergeRatings(stories) {
   });
 }
 
-// Hiển thị chip lọc tag hiện tại (có nút x bỏ lọc)
+// (#131) Đọc danh sách tag lọc từ URL (?tag=A,B): chuẩn hóa từng tag về
+// tên chuẩn, loại trùng — không giới hạn 6 như tag của truyện.
+function parseTagListParam(value) {
+  const seen = new Set();
+  const out = [];
+  for (const part of String(value ?? '').split(',')) {
+    const canonical = canonicalStoryTag(part);
+    if (!canonical) continue;
+    const key = canonical.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(canonical);
+  }
+  return out;
+}
+
+// Hiển thị chip các tag đang lọc (mỗi chip 1 nút x bỏ riêng) (#131)
 export function renderTagFilter() {
   const wrap = document.getElementById('tag-filter');
   if (!wrap) return;
-  if (!state.tag) { wrap.innerHTML = ''; return; }
-  wrap.innerHTML = `
-    <div class="inline-flex items-center gap-1.5 rounded-full border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-3 py-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
-      ${svgIcon('tag', 'h-3 w-3')} Tag: ${escapeHtml(state.tag)}
-      <button type="button" data-clear-tag aria-label="Bỏ lọc theo tag"
+  if (!state.tags.length) { wrap.innerHTML = ''; return; }
+  wrap.innerHTML = state.tags.map((t) => `
+    <span class="inline-flex items-center gap-1.5 rounded-full border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-3 py-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+      ${svgIcon('tag', 'h-3 w-3')} Tag: ${escapeHtml(t)}
+      <button type="button" data-clear-tag="${escapeHtml(t)}" aria-label="Bỏ lọc tag ${escapeHtml(t)}"
               class="ml-0.5 inline-flex items-center justify-center rounded-full text-amber-600 transition hover:bg-[#f59e0b]/20 dark:text-amber-400">${svgIcon('x', 'h-3 w-3')}</button>
-    </div>`;
+    </span>`).join('');
 }
 
 // Đọc tag từ URL (?tag=...) khi vào trang
 export function loadTagFromUrl() {
   const params = new URLSearchParams(window.location.search);
-  state.tag = (params.get('tag') || '').trim();
+  state.tags = parseTagListParam(params.get('tag') || '');
+}
+
+// (#131) Hàng lọc nhanh "Tag nổi bật": mặc định 10 tag phổ biến, bấm
+// "Xem tất cả tag" mở rộng đủ danh mục chuẩn; chọn nhiều tag = lọc
+// truyện chứa đồng thời mọi tag đã chọn (AND).
+let tagFilterExpanded = false;
+
+function renderTagQuickFilter() {
+  const wrap = document.getElementById('tag-quick-filter');
+  if (!wrap) return;
+  const visible = tagFilterExpanded ? CURATED_TAGS : FEATURED_TAGS;
+  const selected = new Set(state.tags.map((t) => t.toLowerCase()));
+  const chipCls = (active) => `inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition ${
+    active
+      ? 'border-[#f59e0b] bg-[#f59e0b]/15 font-semibold text-amber-600 dark:text-amber-400'
+      : 'border-stone-300 text-stone-600 hover:border-[#f59e0b]/60 hover:text-amber-600 dark:border-white/15 dark:text-stone-300 dark:hover:text-amber-400'}`;
+  wrap.innerHTML = `
+    <span class="inline-flex items-center gap-1 text-xs font-semibold text-stone-500 dark:text-stone-400">${svgIcon('tag', 'h-3.5 w-3.5')} Tag nổi bật</span>
+    ${visible.map((t) => `<button type="button" data-quick-tag="${escapeHtml(t)}" aria-pressed="${selected.has(t.toLowerCase())}" class="${chipCls(selected.has(t.toLowerCase()))}">${escapeHtml(t)}</button>`).join('')}
+    <button type="button" data-toggle-tag-list class="px-1 py-1 text-xs font-medium text-stone-400 underline-offset-2 transition hover:text-[#b85c48] hover:underline dark:text-stone-500">${tagFilterExpanded ? 'Thu gọn' : 'Xem tất cả tag'}</button>`;
+}
+
+function toggleQuickTag(tag) {
+  const canonical = canonicalStoryTag(tag);
+  if (!canonical) return;
+  const idx = state.tags.findIndex((t) => t.toLowerCase() === canonical.toLowerCase());
+  if (idx >= 0) state.tags.splice(idx, 1);
+  else state.tags.push(canonical);
+  state.page = 1;
+  syncUrl();
+  renderTagQuickFilter();
+  renderTagFilter();
+  loadStories();
 }
 
 // ============================================================
@@ -645,7 +695,7 @@ async function loadStories() {
       progress: state.progress,
       story_type: state.format && state.format !== 'all' ? state.format : '',
       sort: state.sort,
-      tag: state.tag,
+      tags: state.tags, // (#131) tiền lọc server bằng ov, lọc AND ở client bên dưới
       page: state.page,
       pageSize: PAGE_SIZE,
       all: wantAll,
@@ -663,11 +713,12 @@ async function loadStories() {
     return;
   }
 
-  // Lọc tag không phân biệt hoa/thường (phủ thêm server-side filter):
-  // chuẩn hóa cả tag lọc lẫn story.tags trước khi so sánh
-  if (state.tag) {
-    const want = normTag(state.tag);
-    stories = (stories || []).filter((st) => Array.isArray(st.tags) && st.tags.some((t) => normTag(t) === want));
+  // Lọc nhiều tag (#131): truyện phải chứa ĐỒNG THỜI mọi tag đã chọn;
+  // so khớp qua tên chuẩn nên phủ cả dữ liệu tag cũ (đam mỹ == Yaoi).
+  if (state.tags.length) {
+    const wants = state.tags.map((t) => normTag(t));
+    stories = (stories || []).filter((st) => Array.isArray(st.tags)
+      && wants.every((w) => st.tags.some((t) => normTag(t) === w)));
   }
 
   // Lọc định dạng (#73), phủ thêm server-side: truyện thiếu story_type coi như 'novel'
@@ -726,6 +777,7 @@ async function loadStories() {
     renderGrid(enriched, firstChapters);
     renderMeta(count, sorted.length);
     renderTagFilter();
+    renderTagQuickFilter(); // (#131) chip Tag nổi bật khớp trạng thái lọc hiện tại
     renderPagination(state.page, total);
     renderHeaderPagination(state.page, total);
     renderClearButton();
@@ -948,7 +1000,7 @@ function syncUrl() {
   const q = new URLSearchParams(location.search);
   if (state.search) q.set('search', state.search); else q.delete('search');
   if (state.genre) q.set('genre', state.genre); else q.delete('genre');
-  if (state.tag) q.set('tag', state.tag); else q.delete('tag');
+  if (state.tags.length) q.set('tag', state.tags.join(',')); else q.delete('tag'); // (#131) ?tag=A,B
   if (state.progress) q.set('status', state.progress); else q.delete('status');
   if (state.format && state.format !== 'all') q.set('format', state.format); else q.delete('format');
   if (state.sort && state.sort !== 'updated') q.set('sort', state.sort); else q.delete('sort');
@@ -976,7 +1028,7 @@ function setSort(sort) {
 
 function clearFilters() {
   state.search = '';
-  state.tag = '';
+  state.tags = []; // (#131)
   state.genre = '';
   state.progress = '';
   state.format = 'all';
@@ -986,6 +1038,7 @@ function clearFilters() {
   renderGenreChips();
   renderStatusFilter();
   renderFormatFilter();
+  renderTagQuickFilter(); // (#131)
   if (els.sortSelect) els.sortSelect.value = 'updated';
   loadStories();
 }
@@ -1100,13 +1153,26 @@ function bindEvents() {
     setSort(e.target.value);
   });
 
-  // Bỏ lọc theo tag
+  // Bỏ 1 tag khỏi bộ lọc (nút x trên từng chip tag đang lọc) (#131)
   document.getElementById('tag-filter')?.addEventListener('click', (e) => {
-    if (e.target.closest('[data-clear-tag]')) {
-      state.tag = '';
-      state.page = 1;
-      syncUrl();
-      loadStories();
+    const btn = e.target.closest('[data-clear-tag]');
+    if (!btn) return;
+    const removing = normTag(btn.dataset.clearTag);
+    state.tags = state.tags.filter((t) => normTag(t) !== removing);
+    state.page = 1;
+    syncUrl();
+    renderTagFilter();
+    renderTagQuickFilter();
+    loadStories();
+  });
+
+  // Hàng Tag nổi bật: bấm chip chọn/bỏ tag, nút mở rộng xem tất cả (#131)
+  document.getElementById('tag-quick-filter')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-quick-tag]');
+    if (chip) { toggleQuickTag(chip.dataset.quickTag); return; }
+    if (e.target.closest('[data-toggle-tag-list]')) {
+      tagFilterExpanded = !tagFilterExpanded;
+      renderTagQuickFilter();
     }
   });
 
@@ -1155,6 +1221,7 @@ async function init() {
   const urlSort = urlParams.get('sort') || '';
   if (['updated', 'views', 'rating', 'chapters'].includes(urlSort)) state.sort = urlSort;
   loadTagFromUrl();
+  renderTagQuickFilter(); // (#131) hiện hàng Tag nổi bật ngay khi vào trang
 
   // Header (có ô tìm kiếm) + footer dùng chung
   await mountHeader({
